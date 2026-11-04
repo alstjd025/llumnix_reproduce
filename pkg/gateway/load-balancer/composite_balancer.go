@@ -182,6 +182,7 @@ func (bp *CompositeBalancer) Release(req *types.RequestContext, instance *types.
 // balance modes; the local modes keep no scheduler-side state to update.
 func (bp *CompositeBalancer) NotifyComplete(req *types.RequestContext) {
 	if bp.balanceMode != RemoteBalancer && bp.balanceMode != PDRemoteBalancer {
+		klog.Warningf("dbg145 notify skipped by balance mode %d: %s", bp.balanceMode, req.Id)
 		return
 	}
 	if n, ok := bp.remoteBalancer.(interface {

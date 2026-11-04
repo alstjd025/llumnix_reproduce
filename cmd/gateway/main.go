@@ -31,7 +31,7 @@ func waitAndClean() {
 		cnt := 0
 		for s := range signalCh {
 			cnt += 1
-			klog.Infof("received Signal[%v], stopping lb-gateway services ...", s.String())
+			klog.Warningf("dbg145 received Signal[%v], stopping lb-gateway services ...", s.String())
 			if cnt == 2 {
 				done <- true
 			}

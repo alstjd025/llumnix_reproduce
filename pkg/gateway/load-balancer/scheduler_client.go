@@ -184,6 +184,7 @@ func (cb *SchedulerClient) Get(req *types.RequestContext) (types.SchedulingResul
 	for {
 		result, err := cb.doSchedule(req)
 		if err == nil {
+			klog.Warningf("dbg145 scheduled %s", req.Id)
 			if waits > 0 {
 				metrics.Counter("gateway_scheduling_waited_total", metrics.Labels{}).Inc()
 				metrics.Histogram("gateway_scheduling_wait_milliseconds",
@@ -319,6 +320,7 @@ func (cb *SchedulerClient) NotifyComplete(req *types.RequestContext) {
 	if req == nil {
 		return
 	}
+	klog.Warningf("dbg145 notify-start %s", req.Id)
 	localEndpoint := cb.kac.GetLocalEndpoint().String()
 	// EXP-145: these two returns used to be silent, so a notice that was never
 	// sent left no trace and its registry record could not be told apart from
@@ -351,6 +353,7 @@ func (cb *SchedulerClient) NotifyComplete(req *types.RequestContext) {
 				io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()
 				if resp.StatusCode == http.StatusOK {
+					klog.Warningf("dbg145 notify-ok %s to %s", req.Id, url)
 					return
 				}
 				klog.Warningf("complete notice for request %s: status %d", req.Id, resp.StatusCode)

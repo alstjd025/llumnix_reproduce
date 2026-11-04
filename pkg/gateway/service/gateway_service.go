@@ -948,6 +948,7 @@ func (h *RequestStateManagementHooks) OnPostRequest(req *types.RequestContext) {
 	// --notify-completion: the response has ended either way, so the request no
 	// longer occupies its instance. Independent of the release logic above.
 	if h.gateway.config.NotifyCompletion {
+		klog.Warningf("dbg145 post-request %s", req.Id)
 		if n, ok := h.balancer.(interface {
 			NotifyComplete(*types.RequestContext)
 		}); ok {
