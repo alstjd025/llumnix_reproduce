@@ -169,6 +169,11 @@ type dispatchRecord struct {
 	stalledSteps int64
 	lastStepSeen int64
 	waitingNow   bool
+	// runSeen counts status observations, since dispatch or since the last
+	// preemption, in which this request was NOT in the engine's waiting queue.
+	// Read only by the KV window (fluidserve_kvwindow.go): a later appearance in
+	// the waiting queue after at least fsKvWindowRunSeen of them is a preemption.
+	runSeen int
 }
 
 // liveRequest is the per-request view the decision path consumes.
@@ -387,6 +392,19 @@ type requestRegistry struct {
 	// waitingNow[instanceID] is the set of request ids the engine last reported
 	// as waiting, trimmed to registry ids. Set by noteWaiting before reconcile.
 	waitingNow map[string]map[string]struct{}
+
+	// KV window events (EXP-172 candidate 1), per instance, accumulated by
+	// reconcile and drained by takeWindowEvents. preemptedSince counts residents
+	// seen back in the waiting queue after running (needs exactProgress);
+	// completedSince counts records retired as finished, by whichever rule the
+	// registry uses (gateway completion notice under exactResidency, survival or
+	// count trim otherwise). Engine restarts and age-outs are not completions.
+	preemptedSince map[string]int
+	completedSince map[string]int
+	// lateSince counts placed requests whose first token was first seen after
+	// their first-token budget (measured from arrival at the gateway), the
+	// alternative loss signal (--fluidserve-kv-window-signal=ttftmiss).
+	lateSince map[string]int
 }
 
 // trimEngineRequestID turns an id as the engine reports it ("cmpl-<uuid>",
@@ -637,6 +655,7 @@ func (r *requestRegistry) reconcile(
 		if r.exactResidency && Residency().Completed(id) {
 			delete(recs, id)
 			r.retiredByCompletion++
+			r.noteWindowCompletionLocked(instanceID, 1)
 			continue
 		}
 		if r.exactProgress {
@@ -649,6 +668,14 @@ func (r *requestRegistry) reconcile(
 				// status: a coarse attribution at the status interval (0.5 s).
 				if isWaiting {
 					rec.stalledSteps += stepID - rec.lastStepSeen
+					// Back in the waiting queue after having run: vLLM puts a
+					// preempted request there. Counted for the KV window only.
+					if !rec.waitingNow && rec.runSeen >= fsKvWindowRunSeen {
+						r.noteWindowPreemptionLocked(instanceID)
+						rec.runSeen = 0
+					}
+				} else {
+					rec.runSeen++
 				}
 				rec.lastStepSeen = stepID
 			}
@@ -664,6 +691,12 @@ func (r *requestRegistry) reconcile(
 			// budget be measured against elapsed time rather than a modelled
 			// step time.
 			rec.decodeStartMs = nowMs
+			if rec.ttftMs > 0 && float64(nowMs-rec.firstSeenMs) > rec.ttftMs {
+				if r.lateSince == nil {
+					r.lateSince = map[string]int{}
+				}
+				r.lateSince[instanceID]++
+			}
 			// The RESIDUAL, not the whole delay: what happened between the
 			// placement and the first token beyond the prefill the decision
 			// path had already priced. See notePlacementDelayLocked.
@@ -734,6 +767,7 @@ func (r *requestRegistry) reconcile(
 		if !r.exactResidency && prof != nil && prof.survivalAt(j) < fsRetireSurvival {
 			delete(recs, id)
 			r.retiredBySurvival++
+			r.noteWindowCompletionLocked(instanceID, 1)
 			continue
 		}
 		entries = append(entries, entry{rec, j})
@@ -747,6 +781,7 @@ func (r *requestRegistry) reconcile(
 			delete(recs, entries[i].rec.id)
 			r.retiredByCount++
 		}
+		r.noteWindowCompletionLocked(instanceID, len(entries)-engineRunning)
 		entries = entries[len(entries)-engineRunning:]
 	}
 
@@ -1078,3 +1113,36 @@ func (r *requestRegistry) logSummary() {
 }
 
 func nowMillis() int64 { return time.Now().UnixMilli() }
+
+// noteWindowPreemptionLocked and noteWindowCompletionLocked accumulate the KV
+// window's events; r.mu must be held.
+func (r *requestRegistry) noteWindowPreemptionLocked(instanceID string) {
+	if r.preemptedSince == nil {
+		r.preemptedSince = map[string]int{}
+	}
+	r.preemptedSince[instanceID]++
+}
+
+func (r *requestRegistry) noteWindowCompletionLocked(instanceID string, n int) {
+	if n <= 0 {
+		return
+	}
+	if r.completedSince == nil {
+		r.completedSince = map[string]int{}
+	}
+	r.completedSince[instanceID] += n
+}
+
+// takeWindowEvents returns and clears the preemptions, late first tokens and
+// completions seen on an instance since the previous call.
+func (r *requestRegistry) takeWindowEvents(instanceID string) (preempted, late, completed int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	preempted = r.preemptedSince[instanceID]
+	late = r.lateSince[instanceID]
+	completed = r.completedSince[instanceID]
+	delete(r.preemptedSince, instanceID)
+	delete(r.lateSince, instanceID)
+	delete(r.completedSince, instanceID)
+	return preempted, late, completed
+}

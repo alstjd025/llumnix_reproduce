@@ -283,6 +283,17 @@ type fluidserveConfig struct {
 	// 0.95 is 2.3-4.8 occupancy points conservative and lowering it trades
 	// admissions for distance from that onset. EXP-114.
 	memorySafety float64
+	// kvWindow replaces the fixed memorySafety by a per-instance AIMD window
+	// cut on observed engine preemption (fluidserve_kvwindow.go, EXP-172
+	// candidate 1). Off by default, which is v0.6. Needs exact progress, which
+	// is what makes a preempted resident visible.
+	kvWindow bool
+	// kvWindowBeta is the window's multiplicative decrease. Zero means CUBIC's
+	// 0.7.
+	kvWindowBeta float64
+	// kvWindowSignal is the loss signal: "preempt" (default, also when empty)
+	// or "ttftmiss". See fluidserve_kvwindow.go.
+	kvWindowSignal string
 	// prefillFullIteration prices the observed prefill queue's drain at the
 	// full cost of a chunk-carrying iteration, t_pre + t_dec - c0, instead of
 	// dividing the prefill-only cost by the instance's unconditional prefill
@@ -512,6 +523,9 @@ type fluidserveDispatchPolicy struct {
 	// priceMu guards the per-instance KV prices (fluidserve_price.go).
 	priceMu  sync.Mutex
 	kvPrices map[string]*kvPriceState
+
+	// kvWindow is nil unless cfg.kvWindow. See fluidserve_kvwindow.go.
+	kvWindow *kvWindowController
 }
 
 // cachedFlux is one instance's state as of a particular engine status and a
@@ -1456,6 +1470,11 @@ func (p *fluidserveDispatchPolicy) buildFlux(
 	if safety <= 0 {
 		safety = fsMemorySafety
 	}
+	if p.kvWindow != nil {
+		// The fixed fraction becomes the instance's window, which starts at
+		// the same value. See fluidserve_kvwindow.go.
+		safety = p.applyKvWindow(f, ratio)
+	}
 	f.capMem = f.kvCapacity * safety / ratio
 	f.sharing = ratio
 
@@ -2360,6 +2379,11 @@ func (p *fluidserveDispatchPolicy) evaluate(
 		memLimit = math.Min(f.capKv, f.capMem)
 	}
 	overMemory := memKv > memLimit
+	if overMemory && p.kvWindow != nil && memKv > f.capMem {
+		// The window, not only the pace ceiling, refused this candidate: the
+		// window is in use and may grow on the next completion (RFC 7661).
+		p.kvWindow.noteLimited(f.id)
+	}
 	// The four conditions above are all about per-token pace and KV. None of them
 	// asks when THIS request would see its own first token, and a pace inside the
 	// gate is compatible with a long prefill queue ahead of it -- measured, an
@@ -3458,6 +3482,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		deadlineFeasible:      p.FluidserveDeadlineFeasible,
 		memLevelTest:          p.FluidserveMemLevelTest,
 		memorySafety:          p.FluidserveMemorySafety,
+		kvWindow:              p.FluidserveKvWindow,
+		kvWindowBeta:          p.FluidserveKvWindowBeta,
+		kvWindowSignal:        p.FluidserveKvWindowSignal,
 		prefillFullIteration:  p.FluidservePrefillFullIteration,
 		prefillResidentQueue:  p.FluidservePrefillResidentQueue,
 		arrivalHorizons:       p.FluidserveArrivalHorizons,
@@ -3525,6 +3552,16 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		tierArr:   map[int]*tierArrivalState{},
 	}
 	activeRegistry.Store(policy.registry)
+	if cfg.kvWindow {
+		if s := effectiveKvWindowSignal(cfg); s != kvWindowSignalPreempt && s != kvWindowSignalTtftMiss {
+			panic("--fluidserve-kv-window-signal must be preempt or ttftmiss")
+		}
+		if !p.ExactProgress && effectiveKvWindowSignal(cfg) == kvWindowSignalPreempt {
+			klog.Warningf("FluidServe --fluidserve-kv-window is on without exact progress: " +
+				"preempted residents are not visible, so the window can grow but never cut")
+		}
+		policy.kvWindow = newKvWindowController(cfg.kvWindowBeta, effectiveMemorySafety(cfg))
+	}
 	policy.registry.exactResidency = p.ExactResidency
 	policy.registry.exactProgress = p.ExactProgress
 	policy.preRegisterCapMetrics()
@@ -3574,7 +3611,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"classpin=%v, budgets %q, instancecap=%v, capmult=%.1f, enableforce=%v, "+
 		"capcost=%v, memlevel=%v, memsafety=%.3f, prefillfulliter=%v, prefillresidentq=%v, arrivalhorizons=%d, "+
 		// exactresidency goes last, after everything the deployment script parses.
-		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvprice=%s",
+		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvprice=%s, kvwindow=%v, kvwindowbeta=%.2f, kvwindowsignal=%s",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3590,7 +3627,8 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.classInstanceCap, cfg.capWindowMult, cfg.enableForce,
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
-		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice)
+		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice,
+		cfg.kvWindow, effectiveKvWindowBeta(cfg), effectiveKvWindowSignal(cfg))
 
 	go policy.reportLoop()
 	return policy
@@ -3724,4 +3762,12 @@ func effectiveMemorySafety(cfg fluidserveConfig) float64 {
 		return cfg.memorySafety
 	}
 	return fsMemorySafety
+}
+
+// effectiveKvWindowBeta is the multiplicative decrease the window uses.
+func effectiveKvWindowBeta(cfg fluidserveConfig) float64 {
+	if cfg.kvWindowBeta > 0 && cfg.kvWindowBeta < 1 {
+		return cfg.kvWindowBeta
+	}
+	return fsKvWindowBetaDefault
 }

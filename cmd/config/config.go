@@ -334,6 +334,9 @@ type FullModeSchedulingConfig struct {
 	FluidserveDeadlineFeasible       bool
 	FluidserveMemLevelTest           bool
 	FluidserveMemorySafety           float64
+	FluidserveKvWindow               bool
+	FluidserveKvWindowBeta           float64
+	FluidserveKvWindowSignal         string
 	FluidservePrefillFullIteration   bool
 	FluidservePrefillResidentQueue   bool
 	FluidserveArrivalHorizons        int
@@ -902,6 +905,24 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"eight-instance fleet is 0.973-0.998, so 0.95 is 2.3-4.8 occupancy "+
 			"points conservative; lowering this trades admissions for distance "+
 			"from that onset. EXP-114.")
+	flags.BoolVar(&c.FluidserveKvWindow, "fluidserve-kv-window", false,
+		"Replace the fixed memory safety fraction by a per-instance admission "+
+			"window on the physical KV pool, updated like a TCP congestion window: "+
+			"cut by --fluidserve-kv-window-beta when a resident that had been "+
+			"running is reported back in the engine's waiting queue (preemption), "+
+			"no further cut until the residents at the cut have turned over once "+
+			"(NewReno recovery), and grown by one resident's KV per turnover while "+
+			"the window is what refuses candidates (Reno congestion avoidance). "+
+			"Starts at the memory safety value and is capped at the whole pool. "+
+			"Needs exact progress. Off by default, which is v0.6. EXP-172.")
+	flags.Float64Var(&c.FluidserveKvWindowBeta, "fluidserve-kv-window-beta", 0,
+		"Multiplicative decrease of --fluidserve-kv-window. Zero keeps CUBIC's "+
+			"0.7 (RFC 9438); Reno's value is 0.5. EXP-172.")
+	flags.StringVar(&c.FluidserveKvWindowSignal, "fluidserve-kv-window-signal", "preempt",
+		"Loss signal of --fluidserve-kv-window: preempt (a resident that had been "+
+			"running is reported back in the engine's waiting queue) or ttftmiss (a "+
+			"request placed on the instance sees its first token after its "+
+			"first-token budget). EXP-172.")
 	flags.BoolVar(&c.FluidservePrefillFullIteration, "fluidserve-prefill-full-iteration", false,
 		"Price the observed prefill queue's drain at the full cost of a "+
 			"chunk-carrying iteration, t_pre + t_dec - c0, which is the "+
