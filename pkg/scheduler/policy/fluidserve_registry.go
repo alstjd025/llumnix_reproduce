@@ -207,6 +207,9 @@ type liveRequest struct {
 	// +Inf when not measurable. Read only by the shadow ledger.
 	slackDecodeMs float64
 	slackLadderMs float64
+	// dispatchedMs is when the scheduler placed this request, so the KV risk
+	// estimator can tell committed work from later admissions (EXP-172).
+	dispatchedMs int64
 }
 
 const (
@@ -945,6 +948,7 @@ func (r *requestRegistry) liveViewLocked(rec *dispatchRecord, j int, nowMs int64
 
 		slackDecodeMs: slackDecode,
 		slackLadderMs: slackLadder,
+		dispatchedMs:  rec.dispatchedMs,
 	}
 }
 

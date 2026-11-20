@@ -270,6 +270,12 @@ type fluidserveConfig struct {
 	// not only the tightest nominal one. False removes that condition and
 	// leaves the nominal gate, which is the form the baselines use.
 	incumbentBalance bool
+	// kvEpsilon > 0 replaces the memory predicate by the committed-work KV test
+	// with a measured margin (fluidserve_kvrisk.go, EXP-172 candidate 2): the
+	// peak of residents + queued prefill + this request over the trajectory
+	// must fit the whole pool less the (1 - kvEpsilon) quantile of the
+	// instance's own forecast error. Zero (the default) is v0.6.
+	kvEpsilon float64
 	// memLevelTest makes the memory predicate compare kvLogical + cost against
 	// capMem instead of proj + cost. See where memKv is computed. EXP-114.
 	memLevelTest bool
@@ -435,6 +441,15 @@ type instanceFlux struct {
 	// the last status interval, or -1 if it could not be measured. Comparing it
 	// with meanStep is a live check on the capacity model.
 	observedStep float64
+	// Committed-work KV test (kvEpsilon > 0, fluidserve_kvrisk.go):
+	// commitTraj is D(tau) on kvRiskGrid, commitPeak its maximum at
+	// commitPeakTau iterations, pool the whole pool in logical units, kvMargin
+	// the measured margin as a fraction of pool.
+	commitTraj    [len(kvRiskGrid)]float64
+	commitPeak    float64
+	commitPeakTau float64
+	pool          float64
+	kvMargin      float64
 	// vPeakMean, vPeakZ: the peak KV forecast without arrivals, for the shadow
 	// variants M0/M1/U+M0 only (--fluidserve-shadow-variants). No decision reads them.
 	vPeakMean, vPeakZ float64
@@ -446,6 +461,7 @@ type fluidserveDispatchPolicy struct {
 	cfg      fluidserveConfig
 	capacity *capacityModel
 	forecast forecastState
+	kvRisk   kvRiskState
 	// vforecast, vledger: state of the shadow variants (fluidserve_variants.go).
 	vforecast forecastState
 	vledgerMu sync.Mutex
@@ -715,6 +731,14 @@ func (p *fluidserveDispatchPolicy) calculateMetrics(
 				metrics.Gauge("scheduler_fluidserve_cap_mem_tokens", lbl).
 					Set(finiteOrMinusOne(f.capMem))
 				metrics.Gauge("scheduler_fluidserve_projected_kv_tokens", lbl).Set(f.proj)
+				if p.cfg.kvEpsilon > 0 {
+					m, matured := p.kvRiskMarginOf(f.id)
+					metrics.Gauge("scheduler_fluidserve_committed_peak_tokens", lbl).Set(f.commitPeak)
+					metrics.Gauge("scheduler_fluidserve_committed_peak_tau", lbl).Set(f.commitPeakTau)
+					metrics.Gauge("scheduler_fluidserve_kv_pool_tokens", lbl).Set(f.pool)
+					metrics.Gauge("scheduler_fluidserve_kv_margin_frac", lbl).Set(m)
+					metrics.Gauge("scheduler_fluidserve_kv_margin_matured", lbl).Set(float64(matured))
+				}
 				metrics.Gauge("scheduler_fluidserve_outflow_tokens", lbl).Set(f.outflow)
 				metrics.Gauge("scheduler_fluidserve_live_requests", lbl).Set(float64(len(f.live)))
 				metrics.Gauge("scheduler_fluidserve_unachievable_requests", lbl).
@@ -1446,6 +1470,15 @@ func (p *fluidserveDispatchPolicy) buildFlux(
 	}
 	f.capMem = f.kvCapacity * safety / ratio
 	f.sharing = ratio
+	if p.cfg.kvEpsilon > 0 {
+		// EXP-172 candidate 2: the whole pool less the measured margin replaces
+		// the 0.95 safety; the memory predicate in evaluate compares the
+		// committed peak (not proj + cost) against it.
+		f.pool = f.kvCapacity / ratio
+		f.commitPeak, f.commitPeakTau = p.committedTrajectory(f)
+		f.kvMargin = p.kvRiskObserve(f, nowMs)
+		f.capMem = f.pool * (1 - f.kvMargin)
+	}
 
 	limit := math.Min(f.capKv, f.capMem)
 	f.headroom = limit - f.proj
@@ -2188,6 +2221,13 @@ func (p *fluidserveDispatchPolicy) evaluate(
 	if p.cfg.memLevelTest {
 		memKv = f.kvLogical + cost
 	}
+	// EXP-172 candidate 2: the peak of the committed trajectory with this
+	// request added. Only the memory ceiling reads it; the pace ceiling capKv
+	// still compares newKv, because that is a pace question.
+	kvNeed := memKv
+	if p.cfg.kvEpsilon > 0 {
+		kvNeed = kvRiskNeed(f, req)
+	}
 	c.meanBefore = f.meanStep
 	c.meanAfter = p.capacity.meanStepMs(f.id, newKv, newN, newPending, f.chunk, p.paceHorizonSteps())
 	c.headroomAfter = math.Min(f.capKv, f.capMem) - newKv
@@ -2327,6 +2367,9 @@ func (p *fluidserveDispatchPolicy) evaluate(
 		memLimit = math.Min(f.capKv, f.capMem)
 	}
 	overMemory := memKv > memLimit
+	if p.cfg.kvEpsilon > 0 {
+		overMemory = kvNeed > f.capMem || (p.cfg.memoryUsesPaceCap && memKv > f.capKv)
+	}
 	// The four conditions above are all about per-token pace and KV. None of them
 	// asks when THIS request would see its own first token, and a pace inside the
 	// gate is compatible with a long prefill queue ahead of it -- measured, an
@@ -2384,7 +2427,7 @@ func (p *fluidserveDispatchPolicy) evaluate(
 			// indistinguishable from the shipped one in the counters, and the
 			// experiment cannot show that the condition fired at all. Both are
 			// counted when both bind, for the reason the block above gives.
-			if memKv > f.capMem {
+			if kvNeed > f.capMem {
 				reason("memory")
 			}
 			if p.cfg.memoryUsesPaceCap && memKv > f.capKv {
@@ -3410,6 +3453,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		incumbentBalance:      p.FluidserveIncumbentBalance,
 		deadlineFeasible:      p.FluidserveDeadlineFeasible,
 		memLevelTest:          p.FluidserveMemLevelTest,
+		kvEpsilon:             p.FluidserveKvEpsilon,
 		memorySafety:          p.FluidserveMemorySafety,
 		prefillFullIteration:  p.FluidservePrefillFullIteration,
 		prefillResidentQueue:  p.FluidservePrefillResidentQueue,
@@ -3519,7 +3563,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"classpin=%v, budgets %q, instancecap=%v, capmult=%.1f, enableforce=%v, "+
 		"capcost=%v, memlevel=%v, memsafety=%.3f, prefillfulliter=%v, prefillresidentq=%v, arrivalhorizons=%d, "+
 		// exactresidency goes last, after everything the deployment script parses.
-		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f",
+		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kveps=%.3f",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3535,7 +3579,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.classInstanceCap, cfg.capWindowMult, cfg.enableForce,
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
-		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil())
+		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvEpsilon)
 
 	go policy.reportLoop()
 	return policy
