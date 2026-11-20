@@ -20,11 +20,13 @@ import (
 // Committed demand on instance i, tau iterations ahead (all in the logical
 // KV units the rest of the policy uses):
 //
-//	D_i(tau) = kvLogical + queuedPrefill + nDecode*tau - sum_k q_k(tau)*kv_k
+//	D_i(tau) = level + nDecode*tau - sum_k q_k(tau)*kv_k
+//	level    = max(kvLogical + queuedPrefill, sum over live records of prompt + produced)
 //
 // queuedPrefill is the engine's waiting and running prefill plus the prompts
 // dispatched but not yet in the engine report (the CMS local account), i.e.
-// prompts the engine must still allocate. q_k(tau) is the class-profile
+// prompts the engine must still allocate; the registry sum covers preempted
+// requests (see committedLevel). q_k(tau) is the class-profile
 // probability that decoding resident k finishes within tau iterations; it is
 // the mean release, with no lower confidence bound (the margin carries risk).
 // The arriving request r adds A_r(tau) = prompt + min(tau, E[L_c]).
@@ -38,10 +40,9 @@ import (
 //
 // where peak = max_tau D_i(tau) recorded at time t, and R_max is the largest
 // realised committed demand seen at the status refreshes in (t, t + 2*tau*]
-// (tau* = argmax, at least the next refresh): R = kvLogical + queuedPrefill
-// minus the footprint (prompt + produced) of requests dispatched to the
-// instance after t, so later admissions, which are tested on their own, do not
-// enter the error.
+// (tau* = argmax, at least the next refresh): R = level minus the footprint
+// (prompt + produced) of requests dispatched to the instance after t, so
+// later admissions, which are tested on their own, do not enter the error.
 //
 // The horizon is not a parameter here: the grid reaches 512 iterations (19 s
 // at 8B decode speed), well past where the residents-only trajectory peaks
@@ -93,7 +94,7 @@ type kvRiskState struct {
 // committedTrajectory fills f.commitTraj with D_i(tau) on kvRiskGrid and
 // returns the peak and its offset. One pass over the residents.
 func (p *fluidserveDispatchPolicy) committedTrajectory(f *instanceFlux) (peak, peakTau float64) {
-	base := f.kvLogical + f.pendingPrefill
+	base := committedLevel(f)
 	var rel [len(kvRiskGrid)]float64
 	for _, r := range f.live {
 		if r.waiting {
@@ -119,6 +120,22 @@ func (p *fluidserveDispatchPolicy) committedTrajectory(f *instanceFlux) (peak, p
 		}
 	}
 	return peak, peakTau
+}
+
+// committedLevel is the committed demand now: the engine's resident KV plus
+// the prefill it must still allocate, or the registry's own sum of
+// prompt + produced over every request placed on the instance and not yet
+// completed, whichever is larger. The second covers requests the engine has
+// preempted: vLLM frees their blocks and the CMS local account counts their
+// recompute as zero uncomputed tokens, so the engine-side sum drops exactly
+// when the pool is over-committed.
+func committedLevel(f *instanceFlux) float64 {
+	level := f.kvLogical + f.pendingPrefill
+	reg := 0.0
+	for _, r := range f.live {
+		reg += r.kvTokens
+	}
+	return math.Max(level, reg)
 }
 
 // kvRiskObserve scores the forecasts on f's instance that have come due,
@@ -155,7 +172,7 @@ func (p *fluidserveDispatchPolicy) kvRiskObserve(f *instanceFlux, nowMs int64) f
 		for k := len(ds) - 1; k >= 0; k-- {
 			suffix[k] = suffix[k+1] + ds[k].kv
 		}
-		level := f.kvLogical + f.pendingPrefill
+		level := committedLevel(f)
 		changed := false
 		keep := st.pending[:0]
 		for _, smp := range st.pending {

@@ -160,3 +160,14 @@ func TestQuantileUpper(t *testing.T) {
 	}
 	assert.InDelta(t, 0.094, quantileUpper(xs, 0.95), 1e-12)
 }
+
+// A preempted request leaves the engine's KV and is not counted in its queued
+// prefill, but it is still committed: the registry sum keeps it in the level.
+func TestCommittedLevelKeepsPreemptedRequests(t *testing.T) {
+	f := &instanceFlux{kvLogical: 300000, pendingPrefill: 0,
+		live: []liveRequest{{kvTokens: 300000}, {kvTokens: 80000, waiting: true}}}
+	assert.InDelta(t, 380000, committedLevel(f), 1e-9)
+	g := &instanceFlux{kvLogical: 300000, pendingPrefill: 50000,
+		live: []liveRequest{{kvTokens: 300000}}}
+	assert.InDelta(t, 350000, committedLevel(g), 1e-9)
+}
