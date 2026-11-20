@@ -345,6 +345,7 @@ type FullModeSchedulingConfig struct {
 	FluidserveGateSlack              float64
 
 	// EXP-107
+	FluidserveKvPrice                    string
 	FluidserveClassInstanceCap           bool
 	FluidserveClassInstanceCapWindowMult float64
 	FluidserveCapCostsCapacity           bool
@@ -1027,6 +1028,13 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"38 placements per one the physical pool refused. Separate from "+
 			"--fluidserve-class-instance-cap so that flag keeps naming the "+
 			"mechanism every earlier run was measured with.")
+	flags.StringVar(&c.FluidserveKvPrice, "fluidserve-kv-price", "off",
+		"FluidServe (EXP-172 candidate 3): per-instance KV price. off = v0.6 exactly. on = an instance "+
+			"admits a request only if price x its expected lifetime KV-token-steps (prompt after prefix "+
+			"hits x E[L] + E[L^2]/2) <= 1, and lower price x cost breaks affinity ties; the price rises "+
+			"multiplicatively by the measured shortage (KV in use + queued prefill over the physical pool, "+
+			"minus 1) per planning horizon and is zero when there is none. shadow = computed and counted "+
+			"(scheduler_fluidserve_kv_price_*), decisions unchanged.")
 	flags.Float64Var(&c.FluidserveClassInstanceCapWindowMult,
 		"fluidserve-class-instance-cap-window-mult", 3.0,
 		"Smoothing horizon of the cap's demand estimate, in residence times of "+

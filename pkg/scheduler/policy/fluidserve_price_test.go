@@ -1,0 +1,100 @@
+package policy
+
+import (
+	"math"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// --fluidserve-kv-price (fluidserve_price.go). The first test is the update
+// rule; the decision tests check that off and shadow leave v0.6's decision
+// unchanged and that on refuses by cost, not by class or arrival order.
+
+func TestKvPriceUpdateRule(t *testing.T) {
+	const entry = 1e6 // largest remaining resident cost, KV-token-steps
+	floor := 1 / entry
+
+	// No shortage, no price.
+	assert.Equal(t, 0.0, nextKvPrice(0, 0.99, 1, 4, entry))
+	assert.Equal(t, 0.0, nextKvPrice(0, 1.0, 1, 4, entry))
+
+	// Shortage: the price enters at the level where only an arrival costlier
+	// than every resident's remaining use is refused.
+	assert.InDelta(t, floor, nextKvPrice(0, 1.1, 0, 4, entry), 1e-15)
+
+	// Self-normalising step: over one planning horizon the price grows by the
+	// relative shortage, exp(u-1).
+	l := nextKvPrice(2*floor, 1.1, 4, 4, entry)
+	assert.InDelta(t, 2*floor*math.Exp(0.1), l, 1e-15)
+
+	// A gap in status reports applies at most one horizon of change.
+	assert.InDelta(t, l, nextKvPrice(2*floor, 1.1, 60, 4, entry), 1e-15)
+
+	// No shortage: the price decays and returns to zero below the entry level.
+	d := nextKvPrice(2*floor, 0.8, 4, 4, entry)
+	assert.InDelta(t, 2*floor*math.Exp(-0.2), d, 1e-15)
+	assert.Equal(t, 0.0, nextKvPrice(1.05*floor, 0.5, 4, 4, entry))
+
+	// Nothing to set a level from: the price is kept, not invented.
+	assert.Equal(t, 3*floor, nextKvPrice(3*floor, 1.5, 1, 4, 0))
+	assert.Equal(t, 0.0, nextKvPrice(0, 1.5, 1, 0, entry))
+}
+
+func TestLifetimeKvCostUsesTheClassSecondMoment(t *testing.T) {
+	// Uniform length on [0, 400]: E[L] = 200, E[L^2]/2 = 400^2/6 = 26,667.
+	short := testLengths().forTier(50)
+	require.NotNil(t, short)
+	assert.InDelta(t, 400.0*400/6, short.halfSecondMoment(), 400.0*400/6*0.06)
+
+	p := &fluidserveDispatchPolicy{lengths: testLengths()}
+	req := &fluidserveRequest{tier: 50, expectedToks: 200}
+	got := p.lifetimeKvCost(req, 1000)
+	assert.InDelta(t, 1000*200+short.halfSecondMoment(), got, 1e-6)
+	// Prefix hits on an instance lower the cost there and nowhere else.
+	assert.Less(t, p.lifetimeKvCost(req, 100), got)
+}
+
+// Two instances: `busy` holds deep research (tier 100) and its engine reports
+// more work than its pool (u = (580k used + 40k queued prefill) / 600k = 1.03);
+// `calm` is empty. Every other condition admits a deep research request on
+// either, and affinity prefers `busy`.
+func priceViews() map[string]*instanceViewScheduling {
+	return map[string]*instanceViewScheduling{
+		"busy": fsView(fsViewOpts{id: "busy", decodeReqs: 10, decodeTokens: 300_000,
+			usedGpu: 580_000, pendingPre: 40_000, stepID: 5000}),
+		"calm": fsView(fsViewOpts{id: "calm", stepID: 5000}),
+	}
+}
+
+func priceDecide(t *testing.T, mode string, tier, prompt int) string {
+	t.Helper()
+	p := fsPolicy(t, "25:decode,50:decode,100:decode", func(c *fluidserveConfig) {
+		c.kvPrice = mode
+		c.gateUtil = 1.0
+	})
+	now := nowMillis()
+	fill(p, "busy", 100, 1000, 10, 4990, now)
+	got := decide(p, fsRequest("arrival", tier, 10000, prompt), priceViews())
+	require.NotNil(t, got, "mode %s tier %d prompt %d was not placed", mode, tier, prompt)
+	return got.GetInstanceId()
+}
+
+func TestKvPriceOffAndShadowKeepTheV06Decision(t *testing.T) {
+	// The expensive request goes where its class already is, as in v0.6.
+	assert.Equal(t, "busy", priceDecide(t, kvPriceOff, 100, 5000))
+	assert.Equal(t, "busy", priceDecide(t, "", 100, 5000))
+	assert.Equal(t, "busy", priceDecide(t, kvPriceShadow, 100, 5000))
+}
+
+func TestKvPriceMovesTheExpensiveRequestAndKeepsTheCheapOne(t *testing.T) {
+	// Residents: prompt 1,000, E[R] = 400 (uniform [0, 800] fallback), so the
+	// entry level is 1 / (1,000 x 400 + 400^2/2) = 1 / 480,000.
+	// A 5,000-token prompt costs 5,000 x 400 + 800^2/6 = 2.1M: refused on busy,
+	// placed on calm.
+	assert.Equal(t, "calm", priceDecide(t, kvPriceOn, 100, 5000))
+	// The same class with a 100-token prompt costs 147k: still admitted where
+	// its class is. The price refuses by cost, not by class.
+	assert.Equal(t, "busy", priceDecide(t, kvPriceOn, 100, 100))
+}

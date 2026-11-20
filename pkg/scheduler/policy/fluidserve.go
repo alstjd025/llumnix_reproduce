@@ -175,6 +175,10 @@ type fluidserveConfig struct {
 	// classInstanceCap caps, per class, the number of instances whose gate
 	// that class sets, at a demand-derived limit. Mechanism and constants are
 	// in fluidserve_instancecap.go.
+	// kvPrice is off|shadow|on: the per-instance KV price of
+	// fluidserve_price.go (EXP-172 candidate 3). Empty means off.
+	kvPrice string
+
 	classInstanceCap bool
 	// capCostsCapacity makes the cap ask, before removing a candidate, whether
 	// placing this class there would cost that instance any admissible capacity
@@ -438,6 +442,11 @@ type instanceFlux struct {
 	// vPeakMean, vPeakZ: the peak KV forecast without arrivals, for the shadow
 	// variants M0/M1/U+M0 only (--fluidserve-shadow-variants). No decision reads them.
 	vPeakMean, vPeakZ float64
+	// kvPrice is the instance's KV price (value per KV-token-step, 0 = none) and
+	// kvShortage the measured demand over the physical pool it was updated from
+	// (--fluidserve-kv-price, fluidserve_price.go). Zero / unset when off.
+	kvPrice    float64
+	kvShortage float64
 }
 
 type fluidserveDispatchPolicy struct {
@@ -500,6 +509,9 @@ type fluidserveDispatchPolicy struct {
 	// by applyInstanceCap. See fluidserve_instancecap.go.
 	capMu   sync.Mutex
 	tierArr map[int]*tierArrivalState
+	// priceMu guards the per-instance KV prices (fluidserve_price.go).
+	priceMu  sync.Mutex
+	kvPrices map[string]*kvPriceState
 }
 
 // cachedFlux is one instance's state as of a particular engine status and a
@@ -1449,6 +1461,13 @@ func (p *fluidserveDispatchPolicy) buildFlux(
 
 	limit := math.Min(f.capKv, f.capMem)
 	f.headroom = limit - f.proj
+
+	// The KV price advances once per engine status (fluidserve_price.go).
+	statusKey, statusMs := int64(st.TimestampMs), int64(st.TimestampMs)
+	if statusKey == 0 {
+		statusKey, statusMs = f.stepID, nowMs
+	}
+	p.updateKvPrice(f, statusKey, statusMs)
 	return f
 }
 
@@ -1614,6 +1633,13 @@ type candidate struct {
 	// worth its two hours.
 	snapFeasible bool
 	snapRoom     float64
+	// priceCost is the request's expected lifetime KV use on this instance and
+	// priceCharge the price times it, set only with --fluidserve-kv-price=on
+	// (priceCharge also breaks affinity ties there). pricedOut: the candidate was
+	// feasible on every other condition and the price refused it (on or shadow).
+	priceCost   float64
+	priceCharge float64
+	pricedOut   bool
 }
 
 func (s *fluidserveSelector) selectInstance(
@@ -1666,6 +1692,7 @@ func (s *fluidserveSelector) selectInstance(
 		}
 	}
 	cands = p.applyInstanceCap(cands, req)
+	p.countPriceDecision(cands, req)
 	if feasibleBeforeCap {
 		feasibleAfterCap := false
 		for i := range cands {
@@ -2021,6 +2048,12 @@ func sortCandidates(c []candidate, w float64, metric string) {
 		} else if c[a].harm != c[b].harm {
 			return c[a].harm < c[b].harm
 		}
+		// The KV price (--fluidserve-kv-price=on): among equally preferred
+		// instances, the one where this request costs least at current prices.
+		// Zero everywhere when the price is off, so this never decides there.
+		if c[a].feasible && c[a].priceCharge != c[b].priceCharge {
+			return c[a].priceCharge < c[b].priceCharge
+		}
 		if c[a].room != c[b].room {
 			return c[a].room > c[b].room
 		}
@@ -2342,6 +2375,17 @@ func (p *fluidserveDispatchPolicy) evaluate(
 	c.feasible = !unpredictable && !overGate && !overIncumbents && !overMemory &&
 		!overDeadline
 
+	// The KV price (fluidserve_price.go). Off: nothing here runs.
+	priceRefuses := p.priceCandidate(f, req, &c)
+	c.pricedOut = c.feasible && priceRefuses
+	overPrice := p.cfg.kvPrice == kvPriceOn && priceRefuses
+	if p.cfg.kvPrice != kvPriceOn {
+		c.priceCharge = 0
+	}
+	if overPrice {
+		c.feasible = false
+	}
+
 	// Which of the four conditions refused this placement. Instrumentation only;
 	// no decision reads it.
 	//
@@ -2393,6 +2437,9 @@ func (p *fluidserveDispatchPolicy) evaluate(
 		}
 		if overDeadline {
 			reason("deadline")
+		}
+		if overPrice {
+			reason("price")
 		}
 		// And whether this condition was the ONLY one refusing the candidate.
 		// The counters above answer "did this term fire"; they cannot answer
@@ -3432,6 +3479,14 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		capWindowMult:    p.FluidserveClassInstanceCapWindowMult,
 		capCostsCapacity: p.FluidserveCapCostsCapacity,
 		enableForce:      p.FluidserveEnableForce,
+		kvPrice:          p.FluidserveKvPrice,
+	}
+	switch cfg.kvPrice {
+	case "":
+		cfg.kvPrice = kvPriceOff
+	case kvPriceOff, kvPriceShadow, kvPriceOn:
+	default:
+		panic("--fluidserve-kv-price must be off, shadow or on, got " + cfg.kvPrice)
 	}
 	if cfg.prefixAware && cfg.prefixBlockToks <= 0 {
 		panic("--fluidserve-prefix-block-tokens must be positive")
@@ -3519,7 +3574,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"classpin=%v, budgets %q, instancecap=%v, capmult=%.1f, enableforce=%v, "+
 		"capcost=%v, memlevel=%v, memsafety=%.3f, prefillfulliter=%v, prefillresidentq=%v, arrivalhorizons=%d, "+
 		// exactresidency goes last, after everything the deployment script parses.
-		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f",
+		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvprice=%s",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3535,7 +3590,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.classInstanceCap, cfg.capWindowMult, cfg.enableForce,
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
-		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil())
+		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice)
 
 	go policy.reportLoop()
 	return policy
