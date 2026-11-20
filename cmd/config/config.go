@@ -333,6 +333,7 @@ type FullModeSchedulingConfig struct {
 	FluidserveOracleFlux             bool
 	FluidserveDeadlineFeasible       bool
 	FluidserveMemLevelTest           bool
+	FluidserveKvEpsilon              float64
 	FluidserveMemorySafety           float64
 	FluidservePrefillFullIteration   bool
 	FluidservePrefillResidentQueue   bool
@@ -888,6 +889,12 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"answers; on a fixed-rate condition the same disagreement is 38-45%% "+
 			"and 2.2-3.8 ms, so a static benchmark understates this axis. On by "+
 			"default, which is the shipped behaviour.")
+	flags.Float64Var(&c.FluidserveKvEpsilon, "fluidserve-kv-epsilon", 0,
+		"FluidServe (EXP-172 candidate 2): when > 0, judge memory on the peak of the committed "+
+			"KV trajectory (resident KV + queued and in-flight prefill + residents' growth - expected "+
+			"departures, taken at the peak; plus this request) against the whole pool less the "+
+			"(1 - eps) quantile of the instance's own measured forecast error. Replaces the 0.95 "+
+			"memory safety and the z outflow bound in the memory test. 0 (default) is v0.6.")
 	flags.BoolVar(&c.FluidserveMemLevelTest, "fluidserve-mem-level-test", false,
 		"Compare kvLogical + cost against capMem instead of proj + cost, making "+
 			"the memory predicate a level test. The projection prices departures "+
