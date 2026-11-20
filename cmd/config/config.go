@@ -336,6 +336,7 @@ type FullModeSchedulingConfig struct {
 	FluidserveMemorySafety           float64
 	FluidserveKvWindow               bool
 	FluidserveKvWindowBeta           float64
+	FluidserveKvWindowSignal         string
 	FluidservePrefillFullIteration   bool
 	FluidservePrefillResidentQueue   bool
 	FluidserveArrivalHorizons        int
@@ -916,6 +917,11 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 	flags.Float64Var(&c.FluidserveKvWindowBeta, "fluidserve-kv-window-beta", 0,
 		"Multiplicative decrease of --fluidserve-kv-window. Zero keeps CUBIC's "+
 			"0.7 (RFC 9438); Reno's value is 0.5. EXP-172.")
+	flags.StringVar(&c.FluidserveKvWindowSignal, "fluidserve-kv-window-signal", "preempt",
+		"Loss signal of --fluidserve-kv-window: preempt (a resident that had been "+
+			"running is reported back in the engine's waiting queue) or ttftmiss (a "+
+			"request placed on the instance sees its first token after its "+
+			"first-token budget). EXP-172.")
 	flags.BoolVar(&c.FluidservePrefillFullIteration, "fluidserve-prefill-full-iteration", false,
 		"Price the observed prefill queue's drain at the full cost of a "+
 			"chunk-carrying iteration, t_pre + t_dec - c0, which is the "+

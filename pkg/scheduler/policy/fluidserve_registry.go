@@ -401,6 +401,10 @@ type requestRegistry struct {
 	// count trim otherwise). Engine restarts and age-outs are not completions.
 	preemptedSince map[string]int
 	completedSince map[string]int
+	// lateSince counts placed requests whose first token was first seen after
+	// their first-token budget (measured from arrival at the gateway), the
+	// alternative loss signal (--fluidserve-kv-window-signal=ttftmiss).
+	lateSince map[string]int
 }
 
 // trimEngineRequestID turns an id as the engine reports it ("cmpl-<uuid>",
@@ -687,6 +691,12 @@ func (r *requestRegistry) reconcile(
 			// budget be measured against elapsed time rather than a modelled
 			// step time.
 			rec.decodeStartMs = nowMs
+			if rec.ttftMs > 0 && float64(nowMs-rec.firstSeenMs) > rec.ttftMs {
+				if r.lateSince == nil {
+					r.lateSince = map[string]int{}
+				}
+				r.lateSince[instanceID]++
+			}
 			// The RESIDUAL, not the whole delay: what happened between the
 			// placement and the first token beyond the prefill the decision
 			// path had already priced. See notePlacementDelayLocked.
@@ -1123,14 +1133,16 @@ func (r *requestRegistry) noteWindowCompletionLocked(instanceID string, n int) {
 	r.completedSince[instanceID] += n
 }
 
-// takeWindowEvents returns and clears the preemptions and completions seen on
-// an instance since the previous call.
-func (r *requestRegistry) takeWindowEvents(instanceID string) (preempted, completed int) {
+// takeWindowEvents returns and clears the preemptions, late first tokens and
+// completions seen on an instance since the previous call.
+func (r *requestRegistry) takeWindowEvents(instanceID string) (preempted, late, completed int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	preempted = r.preemptedSince[instanceID]
+	late = r.lateSince[instanceID]
 	completed = r.completedSince[instanceID]
 	delete(r.preemptedSince, instanceID)
+	delete(r.lateSince, instanceID)
 	delete(r.completedSince, instanceID)
-	return preempted, completed
+	return preempted, late, completed
 }

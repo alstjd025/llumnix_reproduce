@@ -65,6 +65,16 @@ const (
 	// half a second apart mean it was in the running set. Not a tuning knob: it
 	// filters a measurement race and 2 is the smallest value that does.
 	fsKvWindowRunSeen = 2
+
+	// The two loss signals (--fluidserve-kv-window-signal). "preempt": a
+	// running resident reported back in the waiting queue. "ttftmiss": a
+	// request placed on the instance whose first token was first seen after
+	// its first-token budget, i.e. congestion that actually cost an SLO. On the
+	// 70B mixed trace the deep-research engines preempt in 16-20 % of seconds
+	// while first-token failures stay at 0.03-0.04 points of arrivals; on the
+	// 8B fleet 98-100 % of first-token failures happen while preempting.
+	kvWindowSignalPreempt  = "preempt"
+	kvWindowSignalTtftMiss = "ttftmiss"
 )
 
 // kvWindowState is one instance's window.
@@ -180,14 +190,27 @@ func (c *kvWindowController) window(id string) float64 {
 	return c.stateLocked(id).w
 }
 
+// effectiveKvWindowSignal is the loss signal the window uses; empty means
+// preemption.
+func effectiveKvWindowSignal(cfg fluidserveConfig) string {
+	if cfg.kvWindowSignal == "" {
+		return kvWindowSignalPreempt
+	}
+	return cfg.kvWindowSignal
+}
+
 // applyKvWindow is called from buildFlux after reconcile. It feeds the events
 // the registry collected since the previous status into the window and returns
 // the fraction of the physical pool the memory test should admit up to.
 func (p *fluidserveDispatchPolicy) applyKvWindow(f *instanceFlux, ratio float64) float64 {
-	pre, done := p.registry.takeWindowEvents(f.id)
+	pre, late, done := p.registry.takeWindowEvents(f.id)
+	loss := pre
+	if effectiveKvWindowSignal(p.cfg) == kvWindowSignalTtftMiss {
+		loss = late
+	}
 	poolLog := f.kvCapacity / ratio
 	w, cut, grew := p.kvWindow.update(f.id, kvWindowUpdate{
-		preempted: pre,
+		preempted: loss,
 		completed: done,
 		residents: len(f.live),
 		kvLogical: f.kvLogical,
@@ -198,6 +221,9 @@ func (p *fluidserveDispatchPolicy) applyKvWindow(f *instanceFlux, ratio float64)
 	metrics.Gauge("scheduler_fluidserve_kv_window", lbl).Set(w)
 	if pre > 0 {
 		metrics.Counter("scheduler_fluidserve_preemptions_seen_total", lbl).Add(pre)
+	}
+	if late > 0 {
+		metrics.Counter("scheduler_fluidserve_first_token_late_seen_total", lbl).Add(late)
 	}
 	if cut {
 		metrics.Counter("scheduler_fluidserve_kv_window_cuts_total", lbl).Inc()

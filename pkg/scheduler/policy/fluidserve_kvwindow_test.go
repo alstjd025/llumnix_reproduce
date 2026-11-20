@@ -109,18 +109,18 @@ func TestRegistryDetectsPreemptionOfARunningResident(t *testing.T) {
 	r.noteWaiting("e0", []string{"cmpl-fresh-0"})
 	r.reconcile("e0", 1, 1010, now+500)
 	r.reconcile("e0", 1, 1020, now+1000)
-	pre, _ := r.takeWindowEvents("e0")
+	pre, _, _ := r.takeWindowEvents("e0")
 	assert.Equal(t, 0, pre, "a request waiting for its first prefill is not a preemption")
 
 	// runner is put back in the waiting queue.
 	r.noteWaiting("e0", []string{"cmpl-fresh-0", "cmpl-runner-0"})
 	r.reconcile("e0", 0, 1030, now+1500)
-	pre, _ = r.takeWindowEvents("e0")
+	pre, _, _ = r.takeWindowEvents("e0")
 	assert.Equal(t, 1, pre)
 
 	// Staying in the queue is the same preemption, not a new one.
 	r.reconcile("e0", 0, 1040, now+2000)
-	pre, _ = r.takeWindowEvents("e0")
+	pre, _, _ = r.takeWindowEvents("e0")
 	assert.Equal(t, 0, pre)
 
 	// Seen only once out of the queue (e.g. still in transit) and then
@@ -130,7 +130,7 @@ func TestRegistryDetectsPreemptionOfARunningResident(t *testing.T) {
 	r.reconcile("e0", 2, 1050, now+2500)
 	r.noteWaiting("e0", []string{"cmpl-transit-0"})
 	r.reconcile("e0", 2, 1060, now+3000)
-	pre, _ = r.takeWindowEvents("e0")
+	pre, _, _ = r.takeWindowEvents("e0")
 	assert.Equal(t, 0, pre)
 }
 
@@ -150,10 +150,26 @@ func TestRegistryCountsCompletionsForTheWindow(t *testing.T) {
 	res.Complete("q0")
 	res.Complete("q2")
 	r.reconcile("e0", 1, 1100, now+1000)
-	_, done := r.takeWindowEvents("e0")
+	_, _, done := r.takeWindowEvents("e0")
 	assert.Equal(t, 2, done)
-	_, done = r.takeWindowEvents("e0")
+	_, _, done = r.takeWindowEvents("e0")
 	assert.Equal(t, 0, done)
+}
+
+// A request whose first token is first seen after its first-token budget is
+// counted as a late first token for the ttftmiss signal; one on time is not.
+func TestRegistryCountsLateFirstTokens(t *testing.T) {
+	r := testRegistry(t)
+	now := int64(1_000_000)
+	r.noteArrival("late", 100, now)
+	r.onDispatch("e0", "late", 50, 100, 8192, 1000, now, 0, 0, 0)
+	r.noteTtftBudget("e0", "late", 5000)
+	r.noteArrival("ok", 100, now)
+	r.onDispatch("e0", "ok", 50, 100, 8192, 1000, now, 0, 0, 0)
+	r.noteTtftBudget("e0", "ok", 10000)
+	r.reconcile("e0", -1, 1010, now+6000)
+	_, late, _ := r.takeWindowEvents("e0")
+	assert.Equal(t, 1, late)
 }
 
 // Off (the default), capMem is the v0.6 value whatever the registry saw; on,

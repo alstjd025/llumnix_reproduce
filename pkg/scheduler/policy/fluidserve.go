@@ -287,6 +287,9 @@ type fluidserveConfig struct {
 	// kvWindowBeta is the window's multiplicative decrease. Zero means CUBIC's
 	// 0.7.
 	kvWindowBeta float64
+	// kvWindowSignal is the loss signal: "preempt" (default, also when empty)
+	// or "ttftmiss". See fluidserve_kvwindow.go.
+	kvWindowSignal string
 	// prefillFullIteration prices the observed prefill queue's drain at the
 	// full cost of a chunk-carrying iteration, t_pre + t_dec - c0, instead of
 	// dividing the prefill-only cost by the instance's unconditional prefill
@@ -3434,6 +3437,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		memorySafety:          p.FluidserveMemorySafety,
 		kvWindow:              p.FluidserveKvWindow,
 		kvWindowBeta:          p.FluidserveKvWindowBeta,
+		kvWindowSignal:        p.FluidserveKvWindowSignal,
 		prefillFullIteration:  p.FluidservePrefillFullIteration,
 		prefillResidentQueue:  p.FluidservePrefillResidentQueue,
 		arrivalHorizons:       p.FluidserveArrivalHorizons,
@@ -3494,7 +3498,10 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 	}
 	activeRegistry.Store(policy.registry)
 	if cfg.kvWindow {
-		if !p.ExactProgress {
+		if s := effectiveKvWindowSignal(cfg); s != kvWindowSignalPreempt && s != kvWindowSignalTtftMiss {
+			panic("--fluidserve-kv-window-signal must be preempt or ttftmiss")
+		}
+		if !p.ExactProgress && effectiveKvWindowSignal(cfg) == kvWindowSignalPreempt {
 			klog.Warningf("FluidServe --fluidserve-kv-window is on without exact progress: " +
 				"preempted residents are not visible, so the window can grow but never cut")
 		}
@@ -3549,7 +3556,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"classpin=%v, budgets %q, instancecap=%v, capmult=%.1f, enableforce=%v, "+
 		"capcost=%v, memlevel=%v, memsafety=%.3f, prefillfulliter=%v, prefillresidentq=%v, arrivalhorizons=%d, "+
 		// exactresidency goes last, after everything the deployment script parses.
-		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvwindow=%v, kvwindowbeta=%.2f",
+		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvwindow=%v, kvwindowbeta=%.2f, kvwindowsignal=%s",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3566,7 +3573,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
 		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(),
-		cfg.kvWindow, effectiveKvWindowBeta(cfg))
+		cfg.kvWindow, effectiveKvWindowBeta(cfg), effectiveKvWindowSignal(cfg))
 
 	go policy.reportLoop()
 	return policy
