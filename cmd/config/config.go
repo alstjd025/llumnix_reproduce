@@ -337,6 +337,7 @@ type FullModeSchedulingConfig struct {
 	FluidservePrefillFullIteration   bool
 	FluidservePrefillResidentQueue   bool
 	FluidserveArrivalHorizons        int
+	FluidserveInflowMemory           bool
 	FluidservePrefixAware            bool
 	FluidservePrefixCalibration      bool
 	FluidservePrefixBlockTokens      int
@@ -932,6 +933,15 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"The per-instance correlation between one horizon's arrival mass and "+
 			"the next is +0.76 at N=1, +0.83 at N=10 and falls again at N=20. "+
 			"EXP-124.")
+	flags.BoolVar(&c.FluidserveInflowMemory, "fluidserve-inflow-memory", false,
+		"Add to the MEMORY test (and only to it) the prompt tokens this scheduler "+
+			"placed on the instance during the instance's last h engine iterations, "+
+			"as the forecast of the prompt mass that will flow in during the next h. "+
+			"The window is counted in the engine's own step ids, so it is exactly h "+
+			"iterations at whatever pace the instance ran, with no time constant. "+
+			"Unlike --fluidserve-arrival-horizons the term does not enter the KV "+
+			"projection that the per-token pace model, the gate, the incumbent "+
+			"test and the ranking read. Off by default, which is v0.6. EXP-173.")
 	flags.BoolVar(&c.FluidserveDeadlineFeasible, "fluidserve-deadline-feasible", false,
 		"Make the first-token deadline part of the feasibility test, not only of "+
 			"the refusal test. Feasibility is otherwise four conditions about "+

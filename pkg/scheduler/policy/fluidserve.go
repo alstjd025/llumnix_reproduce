@@ -305,6 +305,18 @@ type fluidserveConfig struct {
 	// at one horizon of averaging, rising to +0.83 at ten and falling again at
 	// twenty -- so this term needs no new measurement, only a window.
 	arrivalHorizons int
+	// inflowMemory adds the forecast inflow to the memory test only: the prompt
+	// tokens this scheduler placed on the instance during the instance's last
+	// horizonSteps engine iterations (counted in engine step ids, so the window
+	// is h iterations at the pace the instance actually ran). EXP-173 cand A.
+	// It differs from arrivalHorizons in two ways, both found by reading that
+	// term: arrivalHorizons is added to f.proj, which the pace model (gate and
+	// incumbent tests), the ranking and the headroom also read, so it changes
+	// three tests instead of the one it was written for; and its window is a
+	// time span rebuilt from the latest one-interval pace and pruned in place, so
+	// one short pace reading permanently drops placements a later, longer window
+	// would include. Default false, which is v0.6.
+	inflowMemory bool
 	// deadlineFeasible makes the first-token deadline part of feasibility rather
 	// than only of the shed test. Off reproduces every measurement before EXP-87.
 	deadlineFeasible bool
@@ -426,11 +438,14 @@ type instanceFlux struct {
 	// arrivals is the mean prompt mass this instance received per horizon over
 	// the last arrivalHorizons horizons. Zero when the term is off.
 	arrivals float64
-	proj     float64
-	capKv    float64
-	capMem   float64
-	headroom float64
-	meanStep float64
+	// memInflow is the inflow forecast the memory test adds (inflowMemory).
+	// Zero when the flag is off.
+	memInflow float64
+	proj      float64
+	capKv     float64
+	capMem    float64
+	headroom  float64
+	meanStep  float64
 	// observedStep is the mean iteration time the engine actually achieved over
 	// the last status interval, or -1 if it could not be measured. Comparing it
 	// with meanStep is a live check on the capacity model.
@@ -494,6 +509,10 @@ type fluidserveDispatchPolicy struct {
 	// order, which is the gain-and-delay condition to watch.
 	arrivalMu  sync.Mutex
 	arrivalLog map[string][]arrivalRec
+	// inflowLog is the same record for inflowMemory, keyed by the engine step id
+	// the placement was judged against instead of by wall-clock time. Guarded by
+	// arrivalMu.
+	inflowLog map[string][]inflowRec
 
 	// capMu guards the per-tier demand estimates behind the class-instance
 	// cap. Fed once per request (first sighting) from calculateMetrics, read
@@ -715,6 +734,9 @@ func (p *fluidserveDispatchPolicy) calculateMetrics(
 				metrics.Gauge("scheduler_fluidserve_cap_mem_tokens", lbl).
 					Set(finiteOrMinusOne(f.capMem))
 				metrics.Gauge("scheduler_fluidserve_projected_kv_tokens", lbl).Set(f.proj)
+				if p.cfg.inflowMemory {
+					metrics.Gauge("scheduler_fluidserve_mem_inflow_tokens", lbl).Set(f.memInflow)
+				}
 				metrics.Gauge("scheduler_fluidserve_outflow_tokens", lbl).Set(f.outflow)
 				metrics.Gauge("scheduler_fluidserve_live_requests", lbl).Set(float64(len(f.live)))
 				metrics.Gauge("scheduler_fluidserve_unachievable_requests", lbl).
@@ -1397,6 +1419,9 @@ func (p *fluidserveDispatchPolicy) buildFlux(
 	// the two count different requests and neither contains the other, so this is
 	// added rather than substituted. Off by default.
 	f.arrivals = p.arrivalsPerHorizon(f.id, horizonMs, nowMs)
+	if p.cfg.inflowMemory {
+		f.memInflow = p.inflowOver(f.id, f.stepID, int64(p.cfg.horizonSteps))
+	}
 	f.proj = f.kvLogical + f.inflow + f.arrivals - f.outflow
 	if f.proj < 0 {
 		f.proj = 0
@@ -1518,6 +1543,9 @@ type candidate struct {
 	flux     *instanceFlux
 	view     *instanceViewScheduling
 	feasible bool
+	// inflowOverMemory: the memory test refused with the inflowMemory term in
+	// it. Only for the per-decision reason; false when the flag is off.
+	inflowOverMemory bool
 	// shadow is the verdict of the shadow judge per variant (fluidserve_shadow.go);
 	// shadowOn says whether it was computed.
 	shadow   [nShadowVariants]bool
@@ -1966,7 +1994,7 @@ func infeasibleReasons(c *candidate) []string {
 	if c.flux != nil && c.meanAfter > c.incumbentAfter {
 		out = append(out, "incumbents")
 	}
-	if c.headroomAfter < 0 {
+	if c.headroomAfter < 0 || c.inflowOverMemory {
 		out = append(out, "memory")
 	}
 	if len(out) == 0 {
@@ -2188,6 +2216,12 @@ func (p *fluidserveDispatchPolicy) evaluate(
 	if p.cfg.memLevelTest {
 		memKv = f.kvLogical + cost
 	}
+	// The fourth flow term, for the memory test alone (inflowMemory). newKv
+	// already holds what is resident, what the residents will generate and the
+	// lower bound on what completions release over h; this adds what will be
+	// placed during h, forecast by what was placed during the last h. Zero when
+	// the flag is off.
+	memKv += f.memInflow
 	c.meanBefore = f.meanStep
 	c.meanAfter = p.capacity.meanStepMs(f.id, newKv, newN, newPending, f.chunk, p.paceHorizonSteps())
 	c.headroomAfter = math.Min(f.capKv, f.capMem) - newKv
@@ -2327,6 +2361,10 @@ func (p *fluidserveDispatchPolicy) evaluate(
 		memLimit = math.Min(f.capKv, f.capMem)
 	}
 	overMemory := memKv > memLimit
+	// So that the per-decision reason (infeasibleReasons, read from headroomAfter,
+	// which does not contain the inflow) names the memory test when the inflow is
+	// what made it refuse. Always false when the flag is off.
+	c.inflowOverMemory = p.cfg.inflowMemory && overMemory
 	// The four conditions above are all about per-token pace and KV. None of them
 	// asks when THIS request would see its own first token, and a pace inside the
 	// gate is compatible with a long prefill queue ahead of it -- measured, an
@@ -3228,6 +3266,57 @@ func (p *fluidserveDispatchPolicy) arrivalsPerHorizon(id string, horizonMs float
 	return sum / float64(k)
 }
 
+// inflowRec is one placement for the inflowMemory term: the engine step id the
+// placement was judged against and the prompt tokens it committed.
+type inflowRec struct {
+	step   int64
+	tokens float64
+}
+
+// noteInflow records a placement for the inflowMemory term.
+func (p *fluidserveDispatchPolicy) noteInflow(id string, step int64, tokens float64) {
+	if !p.cfg.inflowMemory || tokens <= 0 {
+		return
+	}
+	p.arrivalMu.Lock()
+	if p.inflowLog == nil {
+		p.inflowLog = map[string][]inflowRec{}
+	}
+	p.inflowLog[id] = append(p.inflowLog[id], inflowRec{step: step, tokens: tokens})
+	p.arrivalMu.Unlock()
+}
+
+// inflowOver is the prompt tokens placed on this instance during its last h
+// engine iterations: placements judged against a step id in (step-h, step].
+//
+// The window is the horizon itself, measured in the unit the horizon is defined
+// in, so it needs no conversion through a pace estimate and no constant. Step ids
+// only increase while an engine lives, so an entry that has left the window can
+// never re-enter it and pruning it is exact. An entry with a step id ABOVE the
+// current one can only come from an engine that restarted and began counting
+// again; it describes work the restarted engine does not hold and is dropped.
+func (p *fluidserveDispatchPolicy) inflowOver(id string, step, h int64) float64 {
+	if !p.cfg.inflowMemory || h <= 0 {
+		return 0
+	}
+	p.arrivalMu.Lock()
+	defer p.arrivalMu.Unlock()
+	rec := p.inflowLog[id]
+	keep := rec[:0]
+	sum := 0.0
+	for _, r := range rec {
+		if r.step <= step-h || r.step > step {
+			continue
+		}
+		keep = append(keep, r)
+		sum += r.tokens
+	}
+	if len(keep) != len(rec) {
+		p.inflowLog[id] = keep
+	}
+	return sum
+}
+
 // placementProbe is the previous placement on one instance: which engine step it
 // was judged against, how many placements that step has now carried, and the
 // headroom the decision read.
@@ -3267,6 +3356,7 @@ func (p *fluidserveDispatchPolicy) commit(c candidate, req *fluidserveRequest, k
 		metrics.Labels{}).Observe(float64(ord))
 
 	p.noteArrival(c.flux.id, req.nowMs, float64(req.promptTokens))
+	p.noteInflow(c.flux.id, c.flux.stepID, float64(req.promptTokens))
 	if p.cfg.peakForecast {
 		p.noteArrivalRate(c.flux.id, req.nowMs, float64(req.promptTokens))
 	}
@@ -3414,6 +3504,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		prefillFullIteration:  p.FluidservePrefillFullIteration,
 		prefillResidentQueue:  p.FluidservePrefillResidentQueue,
 		arrivalHorizons:       p.FluidserveArrivalHorizons,
+		inflowMemory:          p.FluidserveInflowMemory,
 
 		kvSlopeProjection: p.FluidserveKvSlopeProjection,
 		gateSlack:         p.FluidserveGateSlack,
@@ -3519,7 +3610,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"classpin=%v, budgets %q, instancecap=%v, capmult=%.1f, enableforce=%v, "+
 		"capcost=%v, memlevel=%v, memsafety=%.3f, prefillfulliter=%v, prefillresidentq=%v, arrivalhorizons=%d, "+
 		// exactresidency goes last, after everything the deployment script parses.
-		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f",
+		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, inflowmemory=%v",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3535,7 +3626,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.classInstanceCap, cfg.capWindowMult, cfg.enableForce,
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
-		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil())
+		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.inflowMemory)
 
 	go policy.reportLoop()
 	return policy
