@@ -3020,7 +3020,18 @@ func (p *fluidserveDispatchPolicy) prefillEstimateParts(
 	if p.cfg.prefillFlow && f != nil {
 		// Candidate C: the wait from the measured net drain rate. Falls through
 		// to the v0.6 estimate only until the instance's rate is first measured.
-		if total, own, queued, ok := p.flowWaitParts(req, f); ok {
+		//
+		// An empty backlog has no queue for Little's law to describe: the wait is
+		// this prompt's own prefill alone, priced by the capacity model exactly as
+		// v0.6 prices `own` below. Without this branch a drain rate that once hit
+		// zero could never recover -- an infinite wait refuses everything, the
+		// backlog empties, and an empty-to-empty interval carries no drain sample
+		// (EXP-173 C r1: every arrival refused from minute 20 to the end).
+		if f.pendingPrefill <= 0 {
+			if own, ok := p.flowOwnModelMs(req, f, id, chunk); ok {
+				return own, own, 0
+			}
+		} else if total, own, queued, ok := p.flowWaitParts(req, f); ok {
 			return total, own, queued
 		}
 	}

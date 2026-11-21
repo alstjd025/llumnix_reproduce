@@ -203,3 +203,20 @@ func (p *fluidserveDispatchPolicy) flowBaseDelayMs(id string) float64 {
 	}
 	return 0
 }
+
+// flowOwnModelMs is this prompt's own prefill as the capacity model prices it,
+// the same `own` term prefillEstimateParts computes for v0.6. ok=false when the
+// model cannot price it, in which case the caller falls through to v0.6.
+func (p *fluidserveDispatchPolicy) flowOwnModelMs(req *fluidserveRequest, f *instanceFlux,
+	id string, chunk float64) (float64, bool) {
+	charge, _ := p.prefillChargeFor(req, id)
+	steps := prefillSteps(charge, chunk)
+	if steps <= 0 {
+		return 0, true
+	}
+	per := p.capacity.prefillStepMs(math.Min(float64(req.promptTokens), chunk))
+	if math.IsInf(per, 0) {
+		return 0, false
+	}
+	return steps * per, true
+}

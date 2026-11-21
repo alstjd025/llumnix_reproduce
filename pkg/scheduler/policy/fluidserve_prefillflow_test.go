@@ -157,3 +157,20 @@ func TestPrefillFlow_RouteAndHoldAgree(t *testing.T) {
 		t.Fatal("just past the deadline must fail on both paths")
 	}
 }
+
+// An empty backlog is priced as the prompt's own prefill whatever the drain
+// estimate holds, so a drain rate stuck at zero cannot refuse every arrival
+// for ever (EXP-173 C r1 locked out from minute 20).
+func TestPrefillFlow_EmptyBacklogNeverLocksOut(t *testing.T) {
+	p := fsPolicy(t, "25:e2e:30000,50:decode", func(c *fluidserveConfig) { c.prefillFlow = true })
+	p.flow.by = map[string]*prefillFlowState{"a": {seen: true, nu: 0, nuSet: true}}
+	req := &fluidserveRequest{promptTokens: 1000, ttftSloMs: 5000}
+	total, own, queued := p.prefillEstimateParts(req, flowFlux("a", 0))
+	if math.IsInf(total, 0) || queued != 0 || total != own {
+		t.Fatalf("empty backlog with nu=0 gave total=%v own=%v queued=%v, want a finite own-only wait", total, own, queued)
+	}
+	// With a backlog the zero drain rate still means no first token can be promised.
+	if total, _, _ := p.prefillEstimateParts(req, flowFlux("a", 59000)); !math.IsInf(total, 1) {
+		t.Fatalf("nu=0 with a backlog gave a finite wait %v", total)
+	}
+}
