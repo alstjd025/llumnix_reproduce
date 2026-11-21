@@ -86,15 +86,16 @@ func TestKvBucketStatusIntervalIsMeasured(t *testing.T) {
 }
 
 func TestKvBucketForecastErrorCountsTheAdmissionsMadeInBetween(t *testing.T) {
-	b := kvBucket{sampleMs: math.MinInt64 / 2}
+	var b kvBucket
 	// At t=0 the projection one horizon (5 s) ahead is 100,000.
 	b.score(0, 90000, 100000, 5000)
 	require.Len(t, b.pending, 1)
 	// 20,000 prompt tokens are admitted in between.
 	b.setRate(0, 100, 500)
 	b.draw(1000, 20000)
-	// Not yet due.
-	b.score(4000, 110000, 0, 0)
+	// Not yet due, and no second forecast while one is outstanding.
+	b.score(4000, 110000, 1, 5000)
+	require.Len(t, b.pending, 1)
 	assert.Equal(t, int64(0), b.matured)
 	// Due: the instance holds 125,000; forecast plus admissions was 120,000.
 	b.score(6000, 125000, 0, 0)

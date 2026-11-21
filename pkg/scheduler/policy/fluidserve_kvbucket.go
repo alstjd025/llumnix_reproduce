@@ -104,13 +104,12 @@ type kvBucket struct {
 	statusMs   int64   // last engine status timestamp seen
 	intervalMs float64 // average status interval, 0 until two statuses are seen
 
-	drawn    float64 // cumulative tokens drawn, for scoring forecasts
-	dev      float64 // mean absolute forecast error at the horizon, tokens
-	bias     float64 // mean signed error (actual - forecast), telemetry only
-	matured  int64
-	pending  []kvBucketSample
-	sampleMs int64
-	started  bool
+	drawn   float64 // cumulative tokens drawn, for scoring forecasts
+	dev     float64 // mean absolute forecast error at the horizon, tokens
+	bias    float64 // mean signed error (actual - forecast), telemetry only
+	matured int64
+	pending []kvBucketSample
+	started bool
 }
 
 type kvBucketState struct {
@@ -212,7 +211,11 @@ func (b *kvBucket) noteStatus(statusMs int64) {
 }
 
 // score matures every forecast whose time has come against the stock held
-// now, and records a new one at most every fsForecastSampleMs.
+// now, and records a new one only when none is outstanding: one measurement
+// per horizon, so successive errors come from windows that do not overlap and
+// the average with gain 1/4 spans about four horizons. This is RFC 6298's rule
+// of timing one segment per round trip; overlapping windows would make the
+// average follow the last error instead of measuring its spread.
 func (b *kvBucket) score(nowMs int64, stockNow, projected, horizonMs float64) {
 	keep := b.pending[:0]
 	for _, s := range b.pending {
@@ -232,10 +235,9 @@ func (b *kvBucket) score(nowMs int64, stockNow, projected, horizonMs float64) {
 		b.matured++
 	}
 	b.pending = keep
-	if horizonMs > 0 && nowMs-b.sampleMs >= fsForecastSampleMs && len(b.pending) < 4096 {
+	if horizonMs > 0 && len(b.pending) == 0 {
 		b.pending = append(b.pending, kvBucketSample{
 			dueMs: nowMs + int64(horizonMs), pred: projected, drawn0: b.drawn})
-		b.sampleMs = nowMs
 	}
 }
 
@@ -246,7 +248,7 @@ func (p *fluidserveDispatchPolicy) kvBucketOf(id string) *kvBucket {
 	}
 	b := s.inst[id]
 	if b == nil {
-		b = &kvBucket{sampleMs: math.MinInt64 / 2}
+		b = &kvBucket{}
 		s.inst[id] = b
 	}
 	return b
