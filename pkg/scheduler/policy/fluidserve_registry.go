@@ -274,6 +274,10 @@ type requestRegistry struct {
 	// instance since the last time the measurement read it, which is what the
 	// prefill-fraction estimate is measured against.
 	promptTokensSince map[string]float64
+	// flowPromptSince is the same accumulation, drained by the prefill flow
+	// estimator (--fluidserve-prefill-flow) on its own schedule so that it never
+	// takes from promptTokensSince, which feeds the prefill-fraction calibration.
+	flowPromptSince map[string]float64
 	// chargedPrefillSince[instanceID] accumulates the same placements' PREDICTED
 	// prefill charge, which is the prompt minus whatever the prefix index said
 	// the instance already held.
@@ -445,6 +449,7 @@ func newRequestRegistry(lengths *lengthModel, budgets *classBudgets) *requestReg
 		lastSeenMs:        map[string]int64{},
 		dispatchVersion:   map[string]uint64{},
 		promptTokensSince: map[string]float64{},
+		flowPromptSince:   map[string]float64{},
 
 		chargedPrefillSince: map[string]float64{},
 		promptHashes:        map[string][]uint64{},
@@ -587,6 +592,9 @@ func (r *requestRegistry) onDispatch(
 	}
 	r.dispatchVersion[instanceID]++
 	r.promptTokensSince[instanceID] += float64(promptTokens)
+	if r.flowPromptSince != nil {
+		r.flowPromptSince[instanceID] += float64(promptTokens)
+	}
 	r.chargedPrefillSince[instanceID] += chargedPrefill
 	m[requestID] = &dispatchRecord{
 		id:             requestID,
@@ -1026,6 +1034,19 @@ func (r *requestRegistry) takePromptTokens(instanceID string) float64 {
 	defer r.mu.Unlock()
 	v := r.promptTokensSince[instanceID]
 	r.promptTokensSince[instanceID] = 0
+	return v
+}
+
+// takeFlowPromptTokens returns and clears the prompt tokens placed on an
+// instance since the previous call, for the prefill flow estimator.
+func (r *requestRegistry) takeFlowPromptTokens(instanceID string) float64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.flowPromptSince == nil {
+		return 0
+	}
+	v := r.flowPromptSince[instanceID]
+	r.flowPromptSince[instanceID] = 0
 	return v
 }
 
