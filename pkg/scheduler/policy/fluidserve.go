@@ -294,6 +294,10 @@ type fluidserveConfig struct {
 	// kvWindowSignal is the loss signal: "preempt" (default, also when empty)
 	// or "ttftmiss". See fluidserve_kvwindow.go.
 	kvWindowSignal string
+	// ttftEpsilon > 0 replaces the fixed first-token margin and the z-based
+	// placement-delay bound by the measured (1 - ttftEpsilon) quantile of the
+	// first-token forecast error (fluidserve_ttftcal.go). Zero is v0.6.
+	ttftEpsilon float64
 	// prefillFullIteration prices the observed prefill queue's drain at the
 	// full cost of a chunk-carrying iteration, t_pre + t_dec - c0, instead of
 	// dividing the prefill-only cost by the instance's unconditional prefill
@@ -2575,7 +2579,14 @@ func (p *fluidserveDispatchPolicy) missesTtftDeadline(
 	}
 	waited := float64(req.nowMs - req.arrivedMs)
 	after := c.prefillMs
-	if p.cfg.deadlineUsesDelay {
+	if q, ok := p.ttftCalibration(req.tier); ok {
+		// --fluidserve-ttft-epsilon: the measured (1 - epsilon) quantile of
+		// (observed - predicted) first-token time, signed, so a pessimistic
+		// predictor makes this negative. It replaces, never adds to, the
+		// margins below: stacking a measured margin on a fixed one is what
+		// EXP-155 lost on.
+		after += q
+	} else if p.cfg.deadlineUsesDelay {
 		// c.prefillMs is the work, not the wait: it is the time to push this
 		// prompt through prefill given what is already queued, computed as if
 		// the engine did nothing else, while the engine interleaves decode and
@@ -3003,7 +3014,14 @@ func (p *fluidserveDispatchPolicy) canWait(best candidate, req *fluidserveReques
 	// mix that is 76.9% chat, and applying chat's number to an agent request with
 	// a ten-times-longer prompt moved that class the wrong way.
 	after := best.prefillMs
-	if queue, samples := p.registry.PlacementDelayBound(best.flux.id, p.cfg.zSafety); samples >= fsMinPlacementDelaySamples {
+	if q, ok := p.ttftCalibration(req.tier); ok {
+		// --fluidserve-ttft-epsilon: the same calibrated first-token estimate
+		// missesTtftDeadline uses, in place of the z bound and the fixed
+		// margin, so that holding and placing ask one question and differ only
+		// by the re-decision interval. A second margin here would spend the
+		// same slack twice (EXP-157).
+		after += q
+	} else if queue, samples := p.registry.PlacementDelayBound(best.flux.id, p.cfg.zSafety); samples >= fsMinPlacementDelaySamples {
 		after += queue
 	} else {
 		after += p.cfg.ttftSafetyMs
@@ -3485,6 +3503,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		kvWindow:              p.FluidserveKvWindow,
 		kvWindowBeta:          p.FluidserveKvWindowBeta,
 		kvWindowSignal:        p.FluidserveKvWindowSignal,
+		ttftEpsilon:           p.FluidserveTtftEpsilon,
 		prefillFullIteration:  p.FluidservePrefillFullIteration,
 		prefillResidentQueue:  p.FluidservePrefillResidentQueue,
 		arrivalHorizons:       p.FluidserveArrivalHorizons,
@@ -3514,6 +3533,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 	case kvPriceOff, kvPriceShadow, kvPriceOn:
 	default:
 		panic("--fluidserve-kv-price must be off, shadow or on, got " + cfg.kvPrice)
+	}
+	if cfg.ttftEpsilon < 0 || cfg.ttftEpsilon >= 1 {
+		panic("--fluidserve-ttft-epsilon must be in [0, 1)")
 	}
 	if cfg.prefixAware && cfg.prefixBlockToks <= 0 {
 		panic("--fluidserve-prefix-block-tokens must be positive")
@@ -3552,6 +3574,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		tierArr:   map[int]*tierArrivalState{},
 	}
 	activeRegistry.Store(policy.registry)
+	if cfg.ttftEpsilon > 0 {
+		policy.registry.ttftCal = newTtftResidualTracker(fsTtftCalWindow)
+	}
 	if cfg.kvWindow {
 		if s := effectiveKvWindowSignal(cfg); s != kvWindowSignalPreempt && s != kvWindowSignalTtftMiss {
 			panic("--fluidserve-kv-window-signal must be preempt or ttftmiss")
@@ -3611,7 +3636,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"classpin=%v, budgets %q, instancecap=%v, capmult=%.1f, enableforce=%v, "+
 		"capcost=%v, memlevel=%v, memsafety=%.3f, prefillfulliter=%v, prefillresidentq=%v, arrivalhorizons=%d, "+
 		// exactresidency goes last, after everything the deployment script parses.
-		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvprice=%s, kvwindow=%v, kvwindowbeta=%.2f, kvwindowsignal=%s",
+		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvprice=%s, kvwindow=%v, kvwindowbeta=%.2f, kvwindowsignal=%s, ttfteps=%.3f",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3628,7 +3653,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
 		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice,
-		cfg.kvWindow, effectiveKvWindowBeta(cfg), effectiveKvWindowSignal(cfg))
+		cfg.kvWindow, effectiveKvWindowBeta(cfg), effectiveKvWindowSignal(cfg), cfg.ttftEpsilon)
 
 	go policy.reportLoop()
 	return policy
@@ -3667,6 +3692,7 @@ func (p *fluidserveDispatchPolicy) reportLoop() {
 			metrics.Labels{{Name: "reason", Value: "age"}}).Set(float64(byAge))
 		metrics.Gauge("scheduler_fluidserve_retired_total",
 			metrics.Labels{{Name: "reason", Value: "completion"}}).Set(float64(p.registry.completions()))
+		p.publishTtftCalibration()
 		p.registry.logSummary()
 	}
 }

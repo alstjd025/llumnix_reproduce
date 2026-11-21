@@ -337,6 +337,7 @@ type FullModeSchedulingConfig struct {
 	FluidserveKvWindow               bool
 	FluidserveKvWindowBeta           float64
 	FluidserveKvWindowSignal         string
+	FluidserveTtftEpsilon            float64
 	FluidservePrefillFullIteration   bool
 	FluidservePrefillResidentQueue   bool
 	FluidserveArrivalHorizons        int
@@ -923,6 +924,16 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"running is reported back in the engine's waiting queue) or ttftmiss (a "+
 			"request placed on the instance sees its first token after its "+
 			"first-token budget). EXP-172.")
+	flags.Float64Var(&c.FluidserveTtftEpsilon, "fluidserve-ttft-epsilon", 0,
+		"Calibrate the first-token deadline test by measurement: add to the "+
+			"predicted first-token time (waited + predicted prefill) the "+
+			"(1 - epsilon) quantile of the scheduler's own signed forecast error "+
+			"(observed first token minus predicted), kept per class over the last "+
+			"512 placements whose first token was seen, with a fleet-wide window "+
+			"while a class has fewer than 200. Replaces the fixed first-token "+
+			"margin (--fluidserve-ttft-safety-ms) and the z-based placement-delay "+
+			"bound on both the deadline test and the holding test. Zero disables "+
+			"it, which is v0.6. EXP-172.")
 	flags.BoolVar(&c.FluidservePrefillFullIteration, "fluidserve-prefill-full-iteration", false,
 		"Price the observed prefill queue's drain at the full cost of a "+
 			"chunk-carrying iteration, t_pre + t_dec - c0, which is the "+

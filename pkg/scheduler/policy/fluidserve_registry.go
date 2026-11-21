@@ -405,6 +405,10 @@ type requestRegistry struct {
 	// their first-token budget (measured from arrival at the gateway), the
 	// alternative loss signal (--fluidserve-kv-window-signal=ttftmiss).
 	lateSince map[string]int
+	// ttftCal (--fluidserve-ttft-epsilon) collects the signed first-token
+	// forecast error of every placement whose first token is seen. Nil when
+	// the flag is off, and then nothing is recorded.
+	ttftCal *ttftResidualTracker
 }
 
 // trimEngineRequestID turns an id as the engine reports it ("cmpl-<uuid>",
@@ -702,6 +706,16 @@ func (r *requestRegistry) reconcile(
 			// path had already priced. See notePlacementDelayLocked.
 			realised := float64(nowMs - rec.dispatchedMs)
 			r.notePlacementDelayLocked(instanceID, realised-rec.prefillEstMs)
+			if r.ttftCal != nil {
+				// The decision predicted waited + prefillEstMs from arrival,
+				// with waited = dispatchedMs - firstSeenMs, and the first token
+				// is seen now, also from arrival; the signed difference is
+				// observed - predicted. Unlike the queue residual above it is
+				// NOT clamped at zero: the pessimism is what it measures.
+				actual := float64(nowMs - rec.firstSeenMs)
+				predicted := float64(rec.dispatchedMs-rec.firstSeenMs) + rec.prefillEstMs
+				r.ttftCal.note(rec.tier, actual-predicted)
+			}
 			// Published so that "is the first-token estimate right" can be
 			// answered from a run instead of by joining the client's records
 			// afterwards. The decision path compares waited+prefillEstMs
