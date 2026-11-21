@@ -308,6 +308,11 @@ type fluidserveConfig struct {
 	// deadlineFeasible makes the first-token deadline part of feasibility rather
 	// than only of the shed test. Off reproduces every measurement before EXP-87.
 	deadlineFeasible bool
+	// prefillFlow replaces the queue term of the first-token estimate with the
+	// Little's-law wait on the measured net prefill drain rate, and adds the
+	// measured base delay on both the routing and the holding path. EXP-173
+	// candidate C; see fluidserve_prefillflow.go. Off reproduces v0.6.
+	prefillFlow bool
 	// kvSlopeProjection replaces the modelled inflow/outflow balance with the
 	// instance's own observed rate of change of KV occupancy. Candidate H2.
 	kvSlopeProjection bool
@@ -456,6 +461,9 @@ type fluidserveDispatchPolicy struct {
 
 	obsMu   sync.Mutex
 	lastObs map[string]stepObservation
+
+	// flow is the per-instance prefill flow estimator (--fluidserve-prefill-flow).
+	flow prefillFlowTracker
 
 	// shedMu guards the ids the selector decided to reject. The gateway holds a
 	// request across many scheduling calls, so "no endpoint" on its own cannot
@@ -670,6 +678,14 @@ func (p *fluidserveDispatchPolicy) calculateMetrics(
 
 	for _, view := range instanceViews {
 		observed := p.observeInstance(view)
+		if p.cfg.prefillFlow && view.cmsView != nil && view.cmsView.Status != nil {
+			st := view.cmsView.Status
+			kv, n := decodeBatchOf(st, view.cmsView)
+			q := math.Max(0, float64(st.NumUncomputedTokensAllWaitingPrefills+
+				st.NumUncomputedTokensSchedulerRunningPrefills+
+				view.cmsView.NumUncomputedTokensInflightDispatchPrefillRequests))
+			p.observePrefillFlow(view.GetInstanceId(), int64(st.StepId), st.TimestampMs, q, kv, n)
+		}
 		view.schedulingCtx.fluidserveRequest = ctx
 		f := p.flux(view, now, len(instanceViews))
 		if f != nil {
@@ -727,6 +743,18 @@ func (p *fluidserveDispatchPolicy) calculateMetrics(
 					Set(f.arrivingPrefill)
 				metrics.Gauge("scheduler_fluidserve_queued_prefill_tokens", lbl).
 					Set(f.pendingPrefill)
+				if p.cfg.prefillFlow {
+					// The wait a zero-length prompt joining now is predicted to
+					// see: Q / nu plus the measured base delay (-1 before nu).
+					if nu, ok := p.flowRate(f.id); ok && nu > 0 {
+						metrics.Gauge("scheduler_fluidserve_flow_wait_ms", lbl).
+							Set(math.Max(0, f.pendingPrefill)/nu + p.flowBaseDelayMs(f.id))
+					} else {
+						metrics.Gauge("scheduler_fluidserve_flow_wait_ms", lbl).Set(-1)
+					}
+					metrics.Gauge("scheduler_fluidserve_flow_base_delay_ms", lbl).
+						Set(p.flowBaseDelayMs(f.id))
+				}
 				metrics.Gauge("scheduler_fluidserve_prefill_duty", lbl).
 					Set(p.prefillDutyOf(f.id))
 				// The remaining two terms of the prediction.
@@ -2504,7 +2532,11 @@ func (p *fluidserveDispatchPolicy) missesTtftDeadline(
 	}
 	waited := float64(req.nowMs - req.arrivedMs)
 	after := c.prefillMs
-	if p.cfg.deadlineUsesDelay {
+	if p.cfg.prefillFlow {
+		// Same quantity canWait uses under this flag: the fluid wait plus the
+		// measured base delay, so routing and holding ask one question.
+		after += p.flowBaseDelayMs(c.flux.id)
+	} else if p.cfg.deadlineUsesDelay {
 		// c.prefillMs is the work, not the wait: it is the time to push this
 		// prompt through prefill given what is already queued, computed as if
 		// the engine did nothing else, while the engine interleaves decode and
@@ -2932,7 +2964,9 @@ func (p *fluidserveDispatchPolicy) canWait(best candidate, req *fluidserveReques
 	// mix that is 76.9% chat, and applying chat's number to an agent request with
 	// a ten-times-longer prompt moved that class the wrong way.
 	after := best.prefillMs
-	if queue, samples := p.registry.PlacementDelayBound(best.flux.id, p.cfg.zSafety); samples >= fsMinPlacementDelaySamples {
+	if p.cfg.prefillFlow {
+		after += p.flowBaseDelayMs(best.flux.id)
+	} else if queue, samples := p.registry.PlacementDelayBound(best.flux.id, p.cfg.zSafety); samples >= fsMinPlacementDelaySamples {
 		after += queue
 	} else {
 		after += p.cfg.ttftSafetyMs
@@ -2982,6 +3016,13 @@ func (p *fluidserveDispatchPolicy) prefillEstimateParts(
 	id := ""
 	if f != nil {
 		id = f.id
+	}
+	if p.cfg.prefillFlow && f != nil {
+		// Candidate C: the wait from the measured net drain rate. Falls through
+		// to the v0.6 estimate only until the instance's rate is first measured.
+		if total, own, queued, ok := p.flowWaitParts(req, f); ok {
+			return total, own, queued
+		}
 	}
 	charge, _ := p.prefillChargeFor(req, id)
 	steps := prefillSteps(charge, chunk)
@@ -3409,6 +3450,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		ownBudgetGate:         p.FluidserveOwnBudgetGate,
 		incumbentBalance:      p.FluidserveIncumbentBalance,
 		deadlineFeasible:      p.FluidserveDeadlineFeasible,
+		prefillFlow:           p.FluidservePrefillFlow,
 		memLevelTest:          p.FluidserveMemLevelTest,
 		memorySafety:          p.FluidserveMemorySafety,
 		prefillFullIteration:  p.FluidservePrefillFullIteration,
@@ -3519,7 +3561,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"classpin=%v, budgets %q, instancecap=%v, capmult=%.1f, enableforce=%v, "+
 		"capcost=%v, memlevel=%v, memsafety=%.3f, prefillfulliter=%v, prefillresidentq=%v, arrivalhorizons=%d, "+
 		// exactresidency goes last, after everything the deployment script parses.
-		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f",
+		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, prefillflow=%v",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3535,7 +3577,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.classInstanceCap, cfg.capWindowMult, cfg.enableForce,
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
-		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil())
+		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.prefillFlow)
 
 	go policy.reportLoop()
 	return policy

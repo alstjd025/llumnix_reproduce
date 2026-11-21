@@ -332,6 +332,7 @@ type FullModeSchedulingConfig struct {
 	FluidserveIncumbentBalance       bool
 	FluidserveOracleFlux             bool
 	FluidserveDeadlineFeasible       bool
+	FluidservePrefillFlow            bool
 	FluidserveMemLevelTest           bool
 	FluidserveMemorySafety           float64
 	FluidservePrefillFullIteration   bool
@@ -912,6 +913,13 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"1/duty asserts 3.0-3.6, and the floor under the divisor makes the "+
 			"estimate jump 5.4x-7.9x across a continuous input while the measured "+
 			"first token moves 11-27%. Off by default. EXP-117.")
+	flags.BoolVar(&c.FluidservePrefillFlow, "fluidserve-prefill-flow", false,
+		"First-token test as a flow balance on each instance's prefill backlog: "+
+			"wait = (queued prompt tokens + own prompt) / measured net drain rate "+
+			"(prefill service minus preemption recompute, from consecutive status "+
+			"reports), plus the measured mean placement residual, on both the routing "+
+			"and the holding path. Replaces the 1/duty stretch, the duty x horizon "+
+			"floor, the z spread and the 300 ms fallback. Off reproduces v0.6. EXP-173 C.")
 	flags.BoolVar(&c.FluidservePrefillResidentQueue, "fluidserve-prefill-resident-queue", false,
 		"Let a prompt believed wholly resident in the prefix index still carry the "+
 			"instance-level queue term in the first-token estimate. A prefix hit "+
