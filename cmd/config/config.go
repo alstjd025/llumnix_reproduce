@@ -333,6 +333,7 @@ type FullModeSchedulingConfig struct {
 	FluidserveOracleFlux             bool
 	FluidserveDeadlineFeasible       bool
 	FluidserveMemLevelTest           bool
+	FluidserveKvBucket               string
 	FluidserveMemorySafety           float64
 	FluidservePrefillFullIteration   bool
 	FluidservePrefillResidentQueue   bool
@@ -895,6 +896,15 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"the model predicts 49,321 - 153,968 = -104,647, so it forecasts a "+
 			"drain the arrivals then fill. That optimism is 5.3% where the safety "+
 			"factor is 5%, and the two cancel. Off by default. EXP-114.")
+	flags.StringVar(&c.FluidserveKvBucket, "fluidserve-kv-bucket", "off",
+		"FluidServe (EXP-173 candidate B): KV admission valve. off = v0.6 exactly. on = the memory "+
+			"test's proj + cost <= capMem comparison is replaced by a per-instance token bucket: it "+
+			"refills at r = (K* - Kproj)/T_h, where Kproj = logical KV + engine-queued prefill + "+
+			"decode growth over h - mean release over h, T_h = h x pace, and K* = physical pool in "+
+			"logical units - z x the measured mean absolute error of Kproj at the horizon; it holds "+
+			"at most r x one status interval, admitted prompts draw from it, and an instance is "+
+			"feasible on memory while it is positive. The pace-cap half of the memory test is kept. "+
+			"shadow = computed, drawn and counted (scheduler_fluidserve_kv_bucket_*), decisions unchanged.")
 	flags.Float64Var(&c.FluidserveMemorySafety, "fluidserve-memory-safety", 0,
 		"Fraction of the physical KV pool capMem admits up to. Zero keeps the "+
 			"compiled 0.95. The engine's measured preemption onset on the "+

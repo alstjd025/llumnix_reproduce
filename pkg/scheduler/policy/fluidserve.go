@@ -273,6 +273,13 @@ type fluidserveConfig struct {
 	// memLevelTest makes the memory predicate compare kvLogical + cost against
 	// capMem instead of proj + cost. See where memKv is computed. EXP-114.
 	memLevelTest bool
+	// kvBucket is off|shadow|on: the KV admission valve of fluidserve_kvbucket.go
+	// (EXP-173 candidate B). on replaces the memory test's proj + cost <= capMem
+	// comparison by "the instance's KV token bucket is positive"; the pace-cap
+	// half of the memory test (memoryUsesPaceCap) is kept. shadow computes and
+	// draws the bucket and counts what it would refuse, deciding as off. Empty
+	// means off, which is v0.6.
+	kvBucket string
 	// memorySafety is the fraction of the physical pool capMem admits up to.
 	// Zero means the compiled default, fsMemorySafety = 0.95. The engine's
 	// measured preemption onset on the eight-instance fleet is 0.973-0.998, so
@@ -438,6 +445,14 @@ type instanceFlux struct {
 	// vPeakMean, vPeakZ: the peak KV forecast without arrivals, for the shadow
 	// variants M0/M1/U+M0 only (--fluidserve-shadow-variants). No decision reads them.
 	vPeakMean, vPeakZ float64
+	// kvb*: the KV valve (--fluidserve-kv-bucket, fluidserve_kvbucket.go), zero
+	// when off. Stock K (logical KV + engine-queued prefill), the mean release
+	// over the horizon, the projection K + n*h - release, the target K*, the
+	// allowed inflow rate r (tokens per ms), the bucket level and depth after
+	// this build, the forecast error at the horizon (mean absolute, and signed),
+	// and the horizon in ms.
+	kvbStock, kvbRelease, kvbProj, kvbTarget, kvbRate float64
+	kvbLevel, kvbDepth, kvbDev, kvbBias, kvbHorizonMs float64
 }
 
 type fluidserveDispatchPolicy struct {
@@ -500,6 +515,9 @@ type fluidserveDispatchPolicy struct {
 	// by applyInstanceCap. See fluidserve_instancecap.go.
 	capMu   sync.Mutex
 	tierArr map[int]*tierArrivalState
+
+	// kvBuckets is the per-instance KV valve state (fluidserve_kvbucket.go).
+	kvBuckets kvBucketState
 }
 
 // cachedFlux is one instance's state as of a particular engine status and a
@@ -715,6 +733,20 @@ func (p *fluidserveDispatchPolicy) calculateMetrics(
 				metrics.Gauge("scheduler_fluidserve_cap_mem_tokens", lbl).
 					Set(finiteOrMinusOne(f.capMem))
 				metrics.Gauge("scheduler_fluidserve_projected_kv_tokens", lbl).Set(f.proj)
+				if p.cfg.kvBucket == kvBucketOn || p.cfg.kvBucket == kvBucketShadow {
+					// The KV valve (fluidserve_kvbucket.go): allowed inflow rate in
+					// tokens per second, bucket level, target K*, the stock it is
+					// compared with, and the forecast error that sets K*.
+					metrics.Gauge("scheduler_fluidserve_kv_bucket_rate_tokens_per_s", lbl).
+						Set(f.kvbRate * 1000)
+					metrics.Gauge("scheduler_fluidserve_kv_bucket_level_tokens", lbl).Set(f.kvbLevel)
+					metrics.Gauge("scheduler_fluidserve_kv_bucket_target_tokens", lbl).
+						Set(finiteOrMinusOne(f.kvbTarget))
+					metrics.Gauge("scheduler_fluidserve_kv_bucket_stock_tokens", lbl).Set(f.kvbStock)
+					metrics.Gauge("scheduler_fluidserve_kv_bucket_proj_tokens", lbl).Set(f.kvbProj)
+					metrics.Gauge("scheduler_fluidserve_kv_bucket_forecast_dev_tokens", lbl).Set(f.kvbDev)
+					metrics.Gauge("scheduler_fluidserve_kv_bucket_forecast_bias_tokens", lbl).Set(f.kvbBias)
+				}
 				metrics.Gauge("scheduler_fluidserve_outflow_tokens", lbl).Set(f.outflow)
 				metrics.Gauge("scheduler_fluidserve_live_requests", lbl).Set(float64(len(f.live)))
 				metrics.Gauge("scheduler_fluidserve_unachievable_requests", lbl).
@@ -1449,6 +1481,10 @@ func (p *fluidserveDispatchPolicy) buildFlux(
 
 	limit := math.Min(f.capKv, f.capMem)
 	f.headroom = limit - f.proj
+
+	// The KV valve re-plans on every rebuild (off: returns at once).
+	p.updateKvBucket(f, float64(st.NumUncomputedTokensAllWaitingPrefills+
+		st.NumUncomputedTokensSchedulerRunningPrefills), st.TimestampMs, nowMs)
 	return f
 }
 
@@ -1614,6 +1650,12 @@ type candidate struct {
 	// worth its two hours.
 	snapFeasible bool
 	snapRoom     float64
+	// kvbLevel / kvbRefillMs: this instance's KV bucket level at the decision
+	// and the time it needs to become positive (--fluidserve-kv-bucket);
+	// kvbRefuses: the bucket is not positive. Zero / false when off.
+	kvbLevel    float64
+	kvbRefillMs float64
+	kvbRefuses  bool
 }
 
 func (s *fluidserveSelector) selectInstance(
@@ -1746,6 +1788,11 @@ func (s *fluidserveSelector) selectInstance(
 	if realPend {
 		metrics.Counter("scheduler_fluidserve_decisions_total",
 			metrics.Labels{{Name: "decision", Value: "pend"}}).Inc()
+		if best.kvbRefuses && !math.IsInf(best.kvbRefillMs, 0) {
+			// Instrumentation: how long the best instance's KV bucket needs.
+			metrics.Histogram("scheduler_fluidserve_kv_bucket_refill_ms",
+				metrics.Labels{}).Observe(best.kvbRefillMs)
+		}
 		klog.V(5).Infof("FluidServe pends request %s (tier %dms, waited %dms): best "+
 			"instance %s would run at %.1fms per token against a gate of %.1fms",
 			req.id, req.tier, req.nowMs-req.arrivedMs, best.flux.id,
@@ -2327,6 +2374,17 @@ func (p *fluidserveDispatchPolicy) evaluate(
 		memLimit = math.Min(f.capKv, f.capMem)
 	}
 	overMemory := memKv > memLimit
+	// EXP-173 candidate B. The capMem half of the memory test is replaced by the
+	// KV valve: the instance is feasible on memory while its token bucket, filled
+	// at the rate the flow balance allows, is positive. The pace-cap half
+	// (memKv > capKv under memoryUsesPaceCap) is a pace condition and stays.
+	if p.cfg.kvBucket == kvBucketOn || p.cfg.kvBucket == kvBucketShadow {
+		c.kvbLevel, c.kvbRefillMs = p.kvBucketPeek(f.id, req.nowMs)
+		c.kvbRefuses = !(c.kvbLevel > 0)
+	}
+	if p.cfg.kvBucket == kvBucketOn {
+		overMemory = (p.cfg.memoryUsesPaceCap && memKv > f.capKv) || c.kvbRefuses
+	}
 	// The four conditions above are all about per-token pace and KV. None of them
 	// asks when THIS request would see its own first token, and a pace inside the
 	// gate is compatible with a long prefill queue ahead of it -- measured, an
@@ -2384,7 +2442,11 @@ func (p *fluidserveDispatchPolicy) evaluate(
 			// indistinguishable from the shipped one in the counters, and the
 			// experiment cannot show that the condition fired at all. Both are
 			// counted when both bind, for the reason the block above gives.
-			if memKv > f.capMem {
+			if p.cfg.kvBucket == kvBucketOn {
+				if c.kvbRefuses {
+					reason("kv_bucket")
+				}
+			} else if memKv > f.capMem {
 				reason("memory")
 			}
 			if p.cfg.memoryUsesPaceCap && memKv > f.capKv {
@@ -3267,6 +3329,18 @@ func (p *fluidserveDispatchPolicy) commit(c candidate, req *fluidserveRequest, k
 		metrics.Labels{}).Observe(float64(ord))
 
 	p.noteArrival(c.flux.id, req.nowMs, float64(req.promptTokens))
+	if p.cfg.kvBucket == kvBucketOn || p.cfg.kvBucket == kvBucketShadow {
+		// The prompt, in logical tokens like the stock. Shadow draws as well, so
+		// the bucket it reports is the one the actual admissions would leave.
+		verdict := "pass"
+		if c.kvbRefuses {
+			verdict = "refuse"
+		}
+		metrics.Counter("scheduler_fluidserve_kv_bucket_placements_total",
+			metrics.Labels{{Name: "verdict", Value: verdict},
+				{Name: "tier", Value: strconv.Itoa(req.tier)}}).Inc()
+		p.kvBucketDraw(c.flux.id, req.nowMs, float64(req.promptTokens))
+	}
 	if p.cfg.peakForecast {
 		p.noteArrivalRate(c.flux.id, req.nowMs, float64(req.promptTokens))
 	}
@@ -3410,6 +3484,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		incumbentBalance:      p.FluidserveIncumbentBalance,
 		deadlineFeasible:      p.FluidserveDeadlineFeasible,
 		memLevelTest:          p.FluidserveMemLevelTest,
+		kvBucket:              p.FluidserveKvBucket,
 		memorySafety:          p.FluidserveMemorySafety,
 		prefillFullIteration:  p.FluidservePrefillFullIteration,
 		prefillResidentQueue:  p.FluidservePrefillResidentQueue,
@@ -3432,6 +3507,13 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		capWindowMult:    p.FluidserveClassInstanceCapWindowMult,
 		capCostsCapacity: p.FluidserveCapCostsCapacity,
 		enableForce:      p.FluidserveEnableForce,
+	}
+	switch cfg.kvBucket {
+	case "":
+		cfg.kvBucket = kvBucketOff
+	case kvBucketOff, kvBucketShadow, kvBucketOn:
+	default:
+		panic("--fluidserve-kv-bucket must be off, shadow or on, got " + cfg.kvBucket)
 	}
 	if cfg.prefixAware && cfg.prefixBlockToks <= 0 {
 		panic("--fluidserve-prefix-block-tokens must be positive")
@@ -3519,7 +3601,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"classpin=%v, budgets %q, instancecap=%v, capmult=%.1f, enableforce=%v, "+
 		"capcost=%v, memlevel=%v, memsafety=%.3f, prefillfulliter=%v, prefillresidentq=%v, arrivalhorizons=%d, "+
 		// exactresidency goes last, after everything the deployment script parses.
-		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f",
+		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvbucket=%s",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3535,7 +3617,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.classInstanceCap, cfg.capWindowMult, cfg.enableForce,
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
-		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil())
+		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvBucket)
 
 	go policy.reportLoop()
 	return policy
