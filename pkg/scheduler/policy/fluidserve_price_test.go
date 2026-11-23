@@ -115,3 +115,23 @@ func TestKvPriceLimitShortage(t *testing.T) {
 		t.Fatal("kvPriceDecides: on and limit decide, shadow and off do not")
 	}
 }
+
+// EXP-177 candidate A: unmet demand recorded for an instance raises the next
+// shortage and is cleared after it is read.
+func TestKvPriceStockUnmet(t *testing.T) {
+	p := &fluidserveDispatchPolicy{}
+	p.noteUnmetKv("i1", "r1", 300)
+	p.noteUnmetKv("i1", "r1", 300) // same request twice in one interval counts once
+	p.noteUnmetKv("i1", "r2", 200)
+	st := p.kvPrices["i1"]
+	sum := 0.0
+	for _, v := range st.unmet {
+		sum += v
+	}
+	if sum != 500 {
+		t.Fatalf("unmet sum = %.0f, want 500", sum)
+	}
+	if !kvPriceDecides(kvPriceStock) {
+		t.Fatal("stock mode must decide")
+	}
+}

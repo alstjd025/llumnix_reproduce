@@ -1640,6 +1640,9 @@ type candidate struct {
 	priceCost   float64
 	priceCharge float64
 	pricedOut   bool
+	// memStockSole: with --fluidserve-kv-price=stock, the physical-stock memory
+	// test was the only condition refusing this candidate (EXP-177 cand. A).
+	memStockSole bool
 }
 
 func (s *fluidserveSelector) selectInstance(
@@ -1761,6 +1764,16 @@ func (s *fluidserveSelector) selectInstance(
 		}
 		p.commit(best, req, "route")
 		return best.view
+	}
+
+	// EXP-177 candidate A: demand this instance could not take for memory
+	// alone feeds its KV price (the request is held or shed below either way).
+	if p.cfg.kvPrice == kvPriceStock {
+		for i := range cands {
+			if cands[i].memStockSole {
+				p.noteUnmetKv(cands[i].flux.id, req.id, cands[i].prefillRaw)
+			}
+		}
 	}
 
 	// Nothing can take the request within the pace its class was promised.
@@ -2360,6 +2373,18 @@ func (p *fluidserveDispatchPolicy) evaluate(
 		memLimit = math.Min(f.capKv, f.capMem)
 	}
 	overMemory := memKv > memLimit
+	// EXP-177 candidate A (--fluidserve-kv-price=stock): the memory test reads
+	// the physical stock the engine must hold -- KV in use plus every prompt
+	// not yet computed plus this request's prompt after prefix hits -- against
+	// the pool itself, with no credit for departures that have not happened.
+	// The pace-derived ceiling capKv is kept as it was.
+	memStock, paceKv := false, false
+	if p.cfg.kvPrice == kvPriceStock {
+		memStock = f.kvCapacity > 0 &&
+			f.kvPhysical+math.Max(0, f.pendingPrefill)+c.prefillRaw > f.kvCapacity
+		paceKv = p.cfg.memoryUsesPaceCap && memKv > f.capKv
+		overMemory = memStock || paceKv
+	}
 	// The four conditions above are all about per-token pace and KV. None of them
 	// asks when THIS request would see its own first token, and a pace inside the
 	// gate is compatible with a long prefill queue ahead of it -- measured, an
@@ -2374,6 +2399,8 @@ func (p *fluidserveDispatchPolicy) evaluate(
 	overDeadline := p.cfg.deadlineFeasible && c.missesTtftDeadline
 	c.feasible = !unpredictable && !overGate && !overIncumbents && !overMemory &&
 		!overDeadline
+	c.memStockSole = memStock && !paceKv && !unpredictable && !overGate &&
+		!overIncumbents && !overDeadline
 
 	// The KV price (fluidserve_price.go). Off: nothing here runs.
 	priceRefuses := p.priceCandidate(f, req, &c)
@@ -2428,7 +2455,8 @@ func (p *fluidserveDispatchPolicy) evaluate(
 			// indistinguishable from the shipped one in the counters, and the
 			// experiment cannot show that the condition fired at all. Both are
 			// counted when both bind, for the reason the block above gives.
-			if memKv > f.capMem {
+			if (p.cfg.kvPrice == kvPriceStock && memStock) ||
+				(p.cfg.kvPrice != kvPriceStock && memKv > f.capMem) {
 				reason("memory")
 			}
 			if p.cfg.memoryUsesPaceCap && memKv > f.capKv {
@@ -3484,9 +3512,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 	switch cfg.kvPrice {
 	case "":
 		cfg.kvPrice = kvPriceOff
-	case kvPriceOff, kvPriceShadow, kvPriceOn, kvPriceLimit:
+	case kvPriceOff, kvPriceShadow, kvPriceOn, kvPriceLimit, kvPriceStock:
 	default:
-		panic("--fluidserve-kv-price must be off, shadow, on or limit, got " + cfg.kvPrice)
+		panic("--fluidserve-kv-price must be off, shadow, on, limit or stock, got " + cfg.kvPrice)
 	}
 	if cfg.prefixAware && cfg.prefixBlockToks <= 0 {
 		panic("--fluidserve-prefix-block-tokens must be positive")

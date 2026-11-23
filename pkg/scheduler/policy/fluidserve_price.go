@@ -73,11 +73,23 @@ const (
 	// not depend on the instance first overflowing. The memory safety factor is
 	// the existing --fluidserve-memory-safety; no constant is added.
 	kvPriceLimit = "limit"
+	// kvPriceStock (EXP-177 candidate A) makes the memory test and the price
+	// read the same physical stock: an instance may take a request only if
+	// physical KV in use + uncomputed prefill + this request's prompt after
+	// prefix hits <= the pool (no safety factor, no h-step departure credit),
+	// and the price's shortage is (that stock + the prompts of requests this
+	// instance refused for memory alone and that were then held or shed, each
+	// counted once per engine status) / pool. The price therefore rises on
+	// unmet demand rather than on overflow, which the memory test now
+	// prevents. No constant is added; 0.95, z and h leave the memory test.
+	kvPriceStock = "stock"
 )
 
 // kvPriceDecides reports whether the price is part of feasibility (on or
 // limit); shadow only counts.
-func kvPriceDecides(mode string) bool { return mode == kvPriceOn || mode == kvPriceLimit }
+func kvPriceDecides(mode string) bool {
+	return mode == kvPriceOn || mode == kvPriceLimit || mode == kvPriceStock
+}
 
 type kvPriceState struct {
 	lambda float64
@@ -85,6 +97,29 @@ type kvPriceState struct {
 	// from; atMs is that status's time.
 	statusKey int64
 	atMs      int64
+	// unmet holds, per request id, the physical prompt of requests this
+	// instance refused for memory alone since the last engine status
+	// (kvPriceStock only); summed into the shortage and cleared each status.
+	unmet map[string]float64
+}
+
+// noteUnmetKv records a request refused by the stock memory test alone at
+// instance id and then held or shed (kvPriceStock).
+func (p *fluidserveDispatchPolicy) noteUnmetKv(id, reqID string, tokens float64) {
+	p.priceMu.Lock()
+	defer p.priceMu.Unlock()
+	if p.kvPrices == nil {
+		p.kvPrices = map[string]*kvPriceState{}
+	}
+	st := p.kvPrices[id]
+	if st == nil {
+		st = &kvPriceState{}
+		p.kvPrices[id] = st
+	}
+	if st.unmet == nil {
+		st.unmet = map[string]float64{}
+	}
+	st.unmet[reqID] = math.Max(0, tokens)
 }
 
 // nextKvPrice is the update rule on its own, so it can be tested.
@@ -217,6 +252,14 @@ func (p *fluidserveDispatchPolicy) updateKvPrice(f *instanceFlux, statusKey, sta
 		dtS := 0.0
 		if st.atMs > 0 {
 			dtS = float64(statusMs-st.atMs) / 1000
+		}
+		if p.cfg.kvPrice == kvPriceStock && f.kvCapacity > 0 {
+			extra := 0.0
+			for _, v := range st.unmet {
+				extra += v
+			}
+			st.unmet = nil
+			u += extra / f.kvCapacity
 		}
 		st.lambda = nextKvPrice(st.lambda, u, dtS, horizonS, residentEntryCost(f.live))
 		st.statusKey, st.atMs = statusKey, statusMs
