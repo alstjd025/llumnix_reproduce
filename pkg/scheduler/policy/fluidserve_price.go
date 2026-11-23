@@ -66,7 +66,18 @@ const (
 	kvPriceOff    = "off"
 	kvPriceShadow = "shadow"
 	kvPriceOn     = "on"
+	// kvPriceLimit is "on" with the shortage measured against the limit the
+	// memory test admits up to (memory safety x pool) instead of the whole pool
+	// (EXP-177). The price then enters when occupancy reaches the admission
+	// limit, before the engine has to preempt, so the selection by cost does
+	// not depend on the instance first overflowing. The memory safety factor is
+	// the existing --fluidserve-memory-safety; no constant is added.
+	kvPriceLimit = "limit"
 )
+
+// kvPriceDecides reports whether the price is part of feasibility (on or
+// limit); shadow only counts.
+func kvPriceDecides(mode string) bool { return mode == kvPriceOn || mode == kvPriceLimit }
 
 type kvPriceState struct {
 	lambda float64
@@ -182,7 +193,11 @@ func (p *fluidserveDispatchPolicy) updateKvPrice(f *instanceFlux, statusKey, sta
 	if p.cfg.kvPrice == "" || p.cfg.kvPrice == kvPriceOff {
 		return
 	}
-	u := kvShortage(f.kvPhysical, f.pendingPrefill, f.kvCapacity)
+	limit := f.kvCapacity
+	if p.cfg.kvPrice == kvPriceLimit {
+		limit = f.kvCapacity * effectiveMemorySafety(p.cfg)
+	}
+	u := kvShortage(f.kvPhysical, f.pendingPrefill, limit)
 	pace := f.horizonPaceMs
 	if !(pace > 0) {
 		pace = f.meanStep

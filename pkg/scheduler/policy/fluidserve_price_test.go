@@ -98,3 +98,20 @@ func TestKvPriceMovesTheExpensiveRequestAndKeepsTheCheapOne(t *testing.T) {
 	// its class is. The price refuses by cost, not by class.
 	assert.Equal(t, "busy", priceDecide(t, kvPriceOn, 100, 100))
 }
+
+// EXP-177: in limit mode the shortage is measured against memory safety x
+// pool, so an instance at 96 % of the pool is short (u > 1) although it has
+// not reached the pool.
+func TestKvPriceLimitShortage(t *testing.T) {
+	cfg := fluidserveConfig{memorySafety: 0.95}
+	limit := 1000.0 * effectiveMemorySafety(cfg)
+	if u := kvShortage(960, 0, limit); !(u > 1) {
+		t.Fatalf("u against the 0.95 limit = %.3f, want > 1", u)
+	}
+	if u := kvShortage(960, 0, 1000); !(u < 1) {
+		t.Fatalf("u against the pool = %.3f, want < 1", u)
+	}
+	if !kvPriceDecides(kvPriceLimit) || !kvPriceDecides(kvPriceOn) || kvPriceDecides(kvPriceShadow) || kvPriceDecides(kvPriceOff) {
+		t.Fatal("kvPriceDecides: on and limit decide, shadow and off do not")
+	}
+}

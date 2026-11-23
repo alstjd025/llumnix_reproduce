@@ -2378,8 +2378,8 @@ func (p *fluidserveDispatchPolicy) evaluate(
 	// The KV price (fluidserve_price.go). Off: nothing here runs.
 	priceRefuses := p.priceCandidate(f, req, &c)
 	c.pricedOut = c.feasible && priceRefuses
-	overPrice := p.cfg.kvPrice == kvPriceOn && priceRefuses
-	if p.cfg.kvPrice != kvPriceOn {
+	overPrice := kvPriceDecides(p.cfg.kvPrice) && priceRefuses
+	if !kvPriceDecides(p.cfg.kvPrice) {
 		c.priceCharge = 0
 	}
 	if overPrice {
@@ -3484,9 +3484,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 	switch cfg.kvPrice {
 	case "":
 		cfg.kvPrice = kvPriceOff
-	case kvPriceOff, kvPriceShadow, kvPriceOn:
+	case kvPriceOff, kvPriceShadow, kvPriceOn, kvPriceLimit:
 	default:
-		panic("--fluidserve-kv-price must be off, shadow or on, got " + cfg.kvPrice)
+		panic("--fluidserve-kv-price must be off, shadow, on or limit, got " + cfg.kvPrice)
 	}
 	if cfg.prefixAware && cfg.prefixBlockToks <= 0 {
 		panic("--fluidserve-prefix-block-tokens must be positive")

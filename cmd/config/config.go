@@ -1034,7 +1034,7 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"hits x E[L] + E[L^2]/2) <= 1, and lower price x cost breaks affinity ties; the price rises "+
 			"multiplicatively by the measured shortage (KV in use + queued prefill over the physical pool, "+
 			"minus 1) per planning horizon and is zero when there is none. shadow = computed and counted "+
-			"(scheduler_fluidserve_kv_price_*), decisions unchanged.")
+			"(scheduler_fluidserve_kv_price_*), decisions unchanged. limit = on, with the shortage measured against memory safety x pool (the memory test's limit) instead of the pool (EXP-177).")
 	flags.Float64Var(&c.FluidserveClassInstanceCapWindowMult,
 		"fluidserve-class-instance-cap-window-mult", 3.0,
 		"Smoothing horizon of the cap's demand estimate, in residence times of "+
