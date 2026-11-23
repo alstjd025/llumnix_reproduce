@@ -146,3 +146,10 @@ func TestPaceUseTightening(t *testing.T) {
 		t.Fatalf("resident pace entry = %v, want > 0", v)
 	}
 }
+
+// EXP-177 candidate T: time mode is stock-like, decides, and prices GPU time.
+func TestKvPriceTimeMode(t *testing.T) {
+	if !kvPriceStockLike(kvPriceTime) || !kvPriceDecides(kvPriceTime) || !kvPricePaced(kvPriceTime) || kvPricePaced(kvPriceStock) {
+		t.Fatal("time: stock-like, deciding, paced; stock is not paced")
+	}
+}

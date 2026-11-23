@@ -95,16 +95,29 @@ const (
 	// KV price and an instance admits only if lambda x c + mu x a <= 1. Same
 	// constants as the KV price (h through H); none added.
 	kvPriceDual = "dual"
+	// kvPriceTime (EXP-177 candidate T) is dual without the KV price: the
+	// stock memory test keeps KV within the pool and the only price is on GPU
+	// time, because on the 8B fleet every policy processed about the same
+	// KV-token-steps per second whatever KV it held (holding more KV only
+	// lengthened the step), i.e. engine time is the binding resource and KV
+	// occupancy follows from it (EXP-177 offline analysis).
+	kvPriceTime = "time"
 )
+
+// kvPricePaced reports whether the GPU-time price is on (dual and time).
+func kvPricePaced(mode string) bool { return mode == kvPriceDual || mode == kvPriceTime }
 
 // kvPriceStockLike reports whether the mode uses the physical-stock memory
 // test and the unmet-demand KV shortage (stock and dual).
-func kvPriceStockLike(mode string) bool { return mode == kvPriceStock || mode == kvPriceDual }
+func kvPriceStockLike(mode string) bool {
+	return mode == kvPriceStock || mode == kvPriceDual || mode == kvPriceTime
+}
 
 // kvPriceDecides reports whether the price is part of feasibility (on or
 // limit); shadow only counts.
 func kvPriceDecides(mode string) bool {
-	return mode == kvPriceOn || mode == kvPriceLimit || mode == kvPriceStock || mode == kvPriceDual
+	return mode == kvPriceOn || mode == kvPriceLimit || mode == kvPriceStock || mode == kvPriceDual ||
+		mode == kvPriceTime
 }
 
 type kvPriceState struct {
@@ -345,7 +358,10 @@ func (p *fluidserveDispatchPolicy) updateKvPrice(f *instanceFlux, statusKey, sta
 			u += extra / f.kvCapacity
 		}
 		st.lambda = nextKvPrice(st.lambda, u, dtS, horizonS, residentEntryCost(f.live))
-		if p.cfg.kvPrice == kvPriceDual {
+		if p.cfg.kvPrice == kvPriceTime {
+			st.lambda = 0
+		}
+		if kvPricePaced(p.cfg.kvPrice) {
 			c0, cKv, cN, corr := p.paceCoefficients(f.id)
 			capPer := f.gateAllowance*p.gateUtil() - corr*c0
 			extra := 0.0
@@ -387,7 +403,7 @@ func (p *fluidserveDispatchPolicy) priceCandidate(f *instanceFlux, req *fluidser
 	}
 	c.priceCost = p.lifetimeKvCost(req, c.prefillRaw)
 	c.priceCharge = f.kvPrice * c.priceCost
-	if p.cfg.kvPrice == kvPriceDual {
+	if kvPricePaced(p.cfg.kvPrice) {
 		c.paceUse = p.paceUse(f, req, c.prefillRaw, c.priceCost)
 		c.priceCharge += f.paceMu * c.paceUse
 		return (f.kvPrice > 0 || f.paceMu > 0) && c.priceCharge > 1

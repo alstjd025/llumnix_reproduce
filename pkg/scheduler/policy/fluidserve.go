@@ -1781,7 +1781,7 @@ func (s *fluidserveSelector) selectInstance(
 			if cands[i].memStockSole {
 				p.noteUnmetKv(cands[i].flux.id, req.id, cands[i].prefillRaw)
 			}
-			if p.cfg.kvPrice == kvPriceDual && cands[i].paceSole && req.expectedToks > 0 {
+			if kvPricePaced(p.cfg.kvPrice) && cands[i].paceSole && req.expectedToks > 0 {
 				p.noteUnmetPace(cands[i].flux.id, req.id, cands[i].paceUse/req.expectedToks)
 			}
 		}
@@ -3524,9 +3524,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 	switch cfg.kvPrice {
 	case "":
 		cfg.kvPrice = kvPriceOff
-	case kvPriceOff, kvPriceShadow, kvPriceOn, kvPriceLimit, kvPriceStock, kvPriceDual:
+	case kvPriceOff, kvPriceShadow, kvPriceOn, kvPriceLimit, kvPriceStock, kvPriceDual, kvPriceTime:
 	default:
-		panic("--fluidserve-kv-price must be off, shadow, on, limit, stock or dual, got " + cfg.kvPrice)
+		panic("--fluidserve-kv-price must be off, shadow, on, limit, stock, dual or time, got " + cfg.kvPrice)
 	}
 	if cfg.prefixAware && cfg.prefixBlockToks <= 0 {
 		panic("--fluidserve-prefix-block-tokens must be positive")
