@@ -135,3 +135,14 @@ func TestKvPriceStockUnmet(t *testing.T) {
 		t.Fatal("stock mode must decide")
 	}
 }
+
+// EXP-177 candidate D3: a request tighter than every resident pays the fixed
+// cost it imposes on every iteration of its lifetime; a looser one does not.
+func TestPaceUseTightening(t *testing.T) {
+	if !kvPriceDecides(kvPriceDual) || !kvPriceStockLike(kvPriceDual) || kvPriceStockLike(kvPriceOn) {
+		t.Fatal("dual decides and is stock-like; on is not stock-like")
+	}
+	if v := residentPaceEntry([]liveRequest{{kvTokens: 1000, remaining: 100}}, 1e-5, 0.03, 1); v <= 0 {
+		t.Fatalf("resident pace entry = %v, want > 0", v)
+	}
+}

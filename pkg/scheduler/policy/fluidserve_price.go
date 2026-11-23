@@ -83,12 +83,28 @@ const (
 	// unmet demand rather than on overflow, which the memory test now
 	// prevents. No constant is added; 0.95, z and h leave the memory test.
 	kvPriceStock = "stock"
+	// kvPriceDual (EXP-177 candidate D3) is stock plus a second price, on GPU
+	// time. A request uses, over its lifetime on an instance, a = prefill work
+	// (chunks x (t_pre - c0)) + corr x (c_n x E[L] + c_kv x c) + the fixed cost
+	// it makes every iteration pay by tightening the instance's per-token
+	// budget, corr x c0 x E[L] x (1 - B_q / B_min)+ (ms). The instance's
+	// per-iteration capacity for request work is gate - corr x c0; the
+	// shortage is (mean step - corr x c0 + the per-iteration use a/E[L] of
+	// requests refused by the pace conditions alone and then held or shed) /
+	// that capacity. The price follows the same update and entry rule as the
+	// KV price and an instance admits only if lambda x c + mu x a <= 1. Same
+	// constants as the KV price (h through H); none added.
+	kvPriceDual = "dual"
 )
+
+// kvPriceStockLike reports whether the mode uses the physical-stock memory
+// test and the unmet-demand KV shortage (stock and dual).
+func kvPriceStockLike(mode string) bool { return mode == kvPriceStock || mode == kvPriceDual }
 
 // kvPriceDecides reports whether the price is part of feasibility (on or
 // limit); shadow only counts.
 func kvPriceDecides(mode string) bool {
-	return mode == kvPriceOn || mode == kvPriceLimit || mode == kvPriceStock
+	return mode == kvPriceOn || mode == kvPriceLimit || mode == kvPriceStock || mode == kvPriceDual
 }
 
 type kvPriceState struct {
@@ -101,6 +117,73 @@ type kvPriceState struct {
 	// instance refused for memory alone since the last engine status
 	// (kvPriceStock only); summed into the shortage and cleared each status.
 	unmet map[string]float64
+	// mu is the GPU-time price and unmetPace the per-iteration use of requests
+	// refused by the pace conditions alone since the last status (dual only).
+	mu        float64
+	unmetPace map[string]float64
+}
+
+// noteUnmetPace records a request refused by the pace conditions alone at
+// instance id and then held or shed (dual mode), as its per-iteration use.
+func (p *fluidserveDispatchPolicy) noteUnmetPace(id, reqID string, perIterMs float64) {
+	p.priceMu.Lock()
+	defer p.priceMu.Unlock()
+	if p.kvPrices == nil {
+		p.kvPrices = map[string]*kvPriceState{}
+	}
+	st := p.kvPrices[id]
+	if st == nil {
+		st = &kvPriceState{}
+		p.kvPrices[id] = st
+	}
+	if st.unmetPace == nil {
+		st.unmetPace = map[string]float64{}
+	}
+	st.unmetPace[reqID] = math.Max(0, perIterMs)
+}
+
+// paceCoefficients reads the decode law and the instance's correction.
+func (p *fluidserveDispatchPolicy) paceCoefficients(id string) (c0, cKv, cN, corr float64) {
+	m := p.capacity
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.c0, m.cKv, m.cN, m.corrLocked(id)
+}
+
+// paceUse is a: the GPU time (ms) a request adds over its lifetime on instance f.
+func (p *fluidserveDispatchPolicy) paceUse(f *instanceFlux, req *fluidserveRequest,
+	newPrompt, kvCost float64) float64 {
+	c0, cKv, cN, corr := p.paceCoefficients(f.id)
+	el := math.Max(1, req.expectedToks)
+	work := 0.0
+	if newPrompt > 0 && f.chunk > 0 {
+		if tp := p.capacity.prefillStepMs(math.Min(newPrompt, f.chunk)); !math.IsInf(tp, 0) {
+			work = prefillSteps(newPrompt, f.chunk) * math.Max(0, tp-c0)
+		}
+	}
+	use := work + corr*(cN*el+cKv*kvCost)
+	if b := req.nominalMs; b > 0 && !math.IsInf(f.gateAllowance, 0) && b < f.gateAllowance {
+		use += corr * c0 * el * (1 - b/f.gateAllowance)
+	}
+	return use
+}
+
+// residentPaceEntry is the largest remaining GPU-time use among the decoding
+// residents, corr x (c_n x R + c_kv x (kv x R + R^2/2)); it sets the level at
+// which the GPU-time price enters and leaves zero.
+func residentPaceEntry(live []liveRequest, cKv, cN, corr float64) float64 {
+	best := 0.0
+	for i := range live {
+		r := &live[i]
+		if r.waiting {
+			continue
+		}
+		v := corr * (cN*r.remaining + cKv*(r.kvTokens*r.remaining+r.remaining*r.remaining/2))
+		if v > best {
+			best = v
+		}
+	}
+	return best
 }
 
 // noteUnmetKv records a request refused by the stock memory test alone at
@@ -253,7 +336,7 @@ func (p *fluidserveDispatchPolicy) updateKvPrice(f *instanceFlux, statusKey, sta
 		if st.atMs > 0 {
 			dtS = float64(statusMs-st.atMs) / 1000
 		}
-		if p.cfg.kvPrice == kvPriceStock && f.kvCapacity > 0 {
+		if kvPriceStockLike(p.cfg.kvPrice) && f.kvCapacity > 0 {
 			extra := 0.0
 			for _, v := range st.unmet {
 				extra += v
@@ -262,6 +345,22 @@ func (p *fluidserveDispatchPolicy) updateKvPrice(f *instanceFlux, statusKey, sta
 			u += extra / f.kvCapacity
 		}
 		st.lambda = nextKvPrice(st.lambda, u, dtS, horizonS, residentEntryCost(f.live))
+		if p.cfg.kvPrice == kvPriceDual {
+			c0, cKv, cN, corr := p.paceCoefficients(f.id)
+			capPer := f.gateAllowance*p.gateUtil() - corr*c0
+			extra := 0.0
+			for _, v := range st.unmetPace {
+				extra += v
+			}
+			st.unmetPace = nil
+			s := 0.0
+			if capPer > 0 && !math.IsInf(capPer, 0) {
+				s = (f.meanStep - corr*c0 + extra) / capPer
+			}
+			st.mu = nextKvPrice(st.mu, s, dtS, horizonS, residentPaceEntry(f.live, cKv, cN, corr))
+			metrics.Gauge("scheduler_fluidserve_pace_shortage",
+				metrics.Labels{{Name: "instance", Value: f.id}}).Set(finiteOrMinusOne(s))
+		}
 		st.statusKey, st.atMs = statusKey, statusMs
 		lbl := metrics.Labels{{Name: "instance", Value: f.id}}
 		metrics.Gauge("scheduler_fluidserve_kv_shortage", lbl).Set(finiteOrMinusOne(u))
@@ -274,6 +373,7 @@ func (p *fluidserveDispatchPolicy) updateKvPrice(f *instanceFlux, statusKey, sta
 		metrics.Gauge("scheduler_fluidserve_kv_price_threshold", lbl).Set(thr)
 	}
 	f.kvPrice = st.lambda
+	f.paceMu = st.mu
 	f.kvShortage = u
 	p.priceMu.Unlock()
 }
@@ -287,6 +387,11 @@ func (p *fluidserveDispatchPolicy) priceCandidate(f *instanceFlux, req *fluidser
 	}
 	c.priceCost = p.lifetimeKvCost(req, c.prefillRaw)
 	c.priceCharge = f.kvPrice * c.priceCost
+	if p.cfg.kvPrice == kvPriceDual {
+		c.paceUse = p.paceUse(f, req, c.prefillRaw, c.priceCost)
+		c.priceCharge += f.paceMu * c.paceUse
+		return (f.kvPrice > 0 || f.paceMu > 0) && c.priceCharge > 1
+	}
 	return f.kvPrice > 0 && c.priceCharge > 1
 }
 
