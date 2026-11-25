@@ -982,3 +982,25 @@ D3 2회: `261123_2138_exp178bhr1_fsxdual_shift`, `261123_2248_exp178bhr2_fsxdual
 - 한계: D3·T 절반 budget과 D3 표준은 1회; 비교 기준은 다른 세션 기록; trace 한 계열; 70B에서 v0.6보다 나아지지 않음. 속도 판정(gate, 처리 중 요청 보호)에는 h step 예측(proj)이 아직 들어 있다.
 - 근거 파일: `EXP-177_overnight-candidates.md`, `EXP-178_d3-standard-and-70b.md`, 에이전트 보고 `/home/nxclab/scratch/idea1124/reports/`, 오프라인 분석 `/home/nxclab/scratch/idea1124/data/`.
 
+
+## 14. 시뮬레이터 검증 — 실측 run을 요청마다 실측 인스턴스에 고정해 BLIS로 재생 (EXP-179, 2026-11-25)
+
+시뮬레이터(BLIS fork `fluidserve-sim` `378130a`)가 엔진 동작을 재현하는지 보는 단계다. 거절과 배치는 실측의 결정을 그대로 쓰므로 모든 도착 점수와 거절률은 구조상 같고,
+판정하는 것은 받아들인 요청의 결과와 엔진 지표다. 실측 값은 같은 채점 코드(`analysis_scripts/sim/score_sim.py`, 실측 D3 r1에서 §13.3 값과 같음)로 낸 것이다.
+시뮬레이터는 같은 입력이면 같은 값을 내므로 반복 범위가 0이다. 구성: scenario `v012g`(vLLM 0.12 맞춤: 토큰 예산 8192, block 16, 첫 chunk admission,
+CUDA graph 512, KV 584,928 토큰), host 가정 지연 0, 클라이언트가 출력 앞 3토큰을 늦게 받는 것 반영, **step 시간 배율 0.90(D3 r1에서만 정함)**.
+
+| 지표 | D3 r1 `261123_2138_exp178bhr1_fsxdual_shift` 실측 / 시뮬 | PolyServe r1 `261122_0648_exp175hr1_polyservept75_shift` (검증용) | v0.6 r1 `261116_1027_exp161hr1_fsg10dl_shift` (검증용) |
+|---|---|---|---|
+| admitted | 99.97 / 99.30 | 65.83 / 99.14 | 99.92 / 99.23 |
+| chat / dr / swe admitted | 99.98 / 100.00 / 99.88 — 99.99 / 100.00 / 94.26 | 55.15 / 98.78 / 99.39 — 98.89 / 99.98 / 99.85 | 99.99 / 99.85 / 99.61 — 100.00 / 100.00 / 93.81 |
+| token goodput tok/s | 11,722 / 11,699 | 8,666 / 11,031 | 11,767 / 11,752 |
+| 토큰 간격 p50 상대 차이 (chat / dr / swe) | −2 / −4 / +0 % | −19 / −5 / +5 % | −8 / −18 / −10 % |
+| 첫 토큰 시간 p50 상대 차이 (엔진 도착 기준) | −50 ~ −59 % | −48 ~ −65 % | −57 ~ −64 % |
+| preemption, 인스턴스별 실측 / 시뮬 (0인 인스턴스 생략) | 38 / 0 | 0 / 0 | 38 / 1, 1,082 / 20, 492 / 1 |
+
+- 보정하지 않은 BLIS(배율 1.0, CUDA graph 수정 전): D3 r1 admitted 84.76, swe admitted 50.93, preemption 2,734.
+- **읽는 법**: 배율 하나로는 맞지 않는다. FluidServe가 토큰 간격을 budget 아래로 유지하는 run의 chat·deepresearch만 맞고, 동시 decode 약 250개인 PolyServe chat
+  인스턴스(실측 62 ms 대 시뮬 50 ms), context가 긴 swe의 꼬리, 첫 토큰 시간, v0.6의 preemption이 틀린다. step 단위 보정 데이터가 필요하다.
+- 한계: 각 정책 1회(r1)만 재생; step 시간 배율을 정한 run(D3)은 판별력이 낮다(받아들인 요청이 거의 다 SLO를 지킨다).
+- 근거 파일: `EXP-179_blis-pinned-replay.md`, 값 `/home/nxclab/scratch/simreplay/logs/`.

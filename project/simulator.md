@@ -108,6 +108,8 @@ Llumnix patch(`patches/vllm/vllm_v0.12.0.patch`)가 scheduling에 닿는 곳은 
 
 **결정을 바꾸는 차이 (표에 적은 방법으로 0.12에 맞춘다)**
 
+(2026-11-25 EXP-179에서 다섯 번째를 찾았다: **CUDA graph를 캡처하는 batch 크기 상한**이 0.12는 min(max_num_seqs × 2, 512) = 512 토큰(`vllm/config/vllm.py:994@4fd9d6a85`), 0.34는 B200에서 8192다. prefill이 섞여 512 토큰을 넘는 step이 우리 엔진에서는 CUDA graph 없이 실행된다. scenario에 0.12의 캡처 크기 목록을 넣어 맞췄고, 이것만으로 swe admitted가 D3에서 87.8 → 94.3, v0.6에서 84.2 → 93.8로 실측에 가까워졌다. HybridConnector 가정은 임시 pod로 이미지 안 소스를 읽어 확인했다: migration이 꺼져 있으면 외부 KV hit 0, block 해제 지연 없음, 요청을 붙잡지 않음.)
+
 | 무엇 | 0.12 (우리) | 0.34 (BLIS) | 왜 중요한가 | 맞추는 방법 |
 |---|---|---|---|---|
 | 대기 요청을 받는 KV 조건 | 첫 chunk에 필요한 block만 비어 있으면 받는다(`kv_cache_manager.py:284`). KV가 모자라면 나중에 실행 중인 요청을 preemption해서 만든다 | `scheduler_reserve_full_isl=True`가 기본이고(`config/scheduler.py:226`), prompt 전체(prefix hit 제외)에 필요한 block이 비어 있어야 받는다. **BLIS는 이것을 `true`로 고정했다**(`engines/vllm/core/vllm/config.go:521`) | prompt가 최대 약 4만 토큰이고 토큰 예산이 8192라 차이가 크다. 그대로 두면 시뮬레이터는 실제보다 preemption이 적고 엔진 대기열에서 더 오래 기다린다. FluidServe의 KV 판정과 preemption 관련 결과에 직접 닿는다 | BLIS 소스에서 `false`로 바꾼다(한 줄) |
@@ -146,6 +148,12 @@ BLIS의 oracle 도구는 0.33을 대상으로 만들어져 있어 0.12로 옮기
 3. 절대값보다 **arm 사이의 순위와 차이의 방향이 실측과 같은지**를 먼저 본다. 규모를 키운 결과로 주장하는 것이 그것이기 때문이다.
    과부하로 KV가 포화되는 구간(preemption이 일어나는 구간)은 따로 확인한다.
 4. GPU 16장을 쓸 수 있을 때 70B TP=2 8대를 한 번 실측해서, 4대 → 8대의 변화를 시뮬레이터가 따라가는지 본다.
+
+## 5.1 엔진 단계 재현 결과 (EXP-179, 2026-11-25)
+
+입력(요청마다 실제 토큰 ID, 실측 인스턴스, 스케줄러 결정 시각)과 채점 경로는 정확하고, 70B 4대 한 시간 trace 재생이 약 80초다. 그러나 BLIS의 step 시간을
+배율 하나로 맞추면 실측을 재현하지 못한다(수치는 `evidence.md` §14). 틀리는 곳은 동시 decode가 많은 인스턴스의 step 증가, context가 긴 요청의 꼬리,
+첫 토큰 시간, preemption이다. **다음은 step 단위 보정 데이터(GPU)로 step 시간 함수를 맞추는 것이다.**
 
 ## 6. 다음 단계 (제안 순서)
 
