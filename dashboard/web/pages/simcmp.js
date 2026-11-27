@@ -29,7 +29,9 @@ export async function render(el, { name }) {
         ${c.other_sims.length > 1 ? `<div class="note">같은 실측 run의 다른 시뮬레이션: ${c.other_sims.filter(s => s !== sim).map(s =>
           `<a class="mono" href="#/simcmp/${encodeURIComponent(s)}">${esc(s.split("__sim_")[1])}</a>`).join(", ")}</div>` : ""}</div>
     </div>
-    <h2>지표마다 판정 <span class="muted" style="font-weight:400;font-size:12px">— |시뮬 − 실측 평균| &gt; max(문턱, 실측 반복 범위)이면 다름.
+    ${c.seeds.length > 1 ? `<div class="panel" style="margin-top:10px">시드 ${c.seeds.length}개 앙상블(step 시간 흔들림, SIM-05). 표는 시드 전부의 평균과 범위로 판정하고, 아래 그래프는 이 시드(<span class="mono">${esc(sim.split("__sim_")[1])}</span>)를 그립니다. 다른 시드:
+      ${c.seeds.filter(s => s !== sim).map(s => `<a class="mono" href="#/simcmp/${encodeURIComponent(s)}">${esc(s.split("__sim_")[1])}</a>`).join(", ")}</div>` : ""}
+    <h2>지표마다 판정 <span class="muted" style="font-weight:400;font-size:12px">— |시뮬 − 실측 평균| &gt; max(문턱, 실측 반복 범위, 시뮬 시드 범위)이면 다름.
       문턱: ${c.hour_trace ? "한 시간 trace" : "정적 도착률"} — 모든 도착·거절률 ${c.hour_trace ? 4 : 2}점, admitted 1점, goodput 5 %</span></h2>
     <div class="panel scroll" id="tbl"></div>
     <h2>시간에 따른 결과 <span class="muted" style="font-weight:400;font-size:12px">— 왼쪽 실측, 오른쪽 시뮬. 도착 시각 10초 단위를 1분 이동 창으로 묶은 값</span></h2>
@@ -57,12 +59,13 @@ export async function render(el, { name }) {
 function table(rows) {
   const v = (x, u) => x == null ? "—" : (u === "%" ? fmt(x, 0) : fmt(x, 2));
   let last = null;
-  return `<table><tr><th>클래스</th><th>지표</th><th class="num">실측 (반복)</th><th class="num">실측 평균</th><th class="num">시뮬</th>
+  return `<table><tr><th>클래스</th><th>지표</th><th class="num">실측 (반복)</th><th class="num">실측 평균</th><th class="num">시뮬 (시드 평균, 범위)</th>
     <th class="num">차이</th><th class="num">문턱</th><th>판정</th></tr>` + rows.map(r => {
     const g = r.group !== last ? (r.group || "전체") : ""; last = r.group;
     const d = r.diff == null ? "—" : (r.diff > 0 ? "+" : "") + fmt(r.diff, 1) + (r.unit === "%" ? " %" : "");
-    return `<tr><td>${esc(g)}</td><td>${esc(r.metric)}</td><td class="num">${r.real.map(x => v(x, r.unit)).join(" / ")}</td>
-      <td class="num">${v(r.mean, r.unit)}</td><td class="num"><b>${v(r.sim, r.unit)}</b></td><td class="num">${d}</td>
+    const sr = (r.sim_seeds || []).length > 1 ? `<div class="muted" style="font-size:11px">${v(Math.min(...r.sim_seeds), r.unit)} ~ ${v(Math.max(...r.sim_seeds), r.unit)}</div>` : "";
+    return `<tr><td>${esc(g)}</td><td>${esc(r.metric)}${r.wide ? ` ${badge("warn", "시뮬 범위 넓음")}` : ""}</td><td class="num">${r.real.map(x => v(x, r.unit)).join(" / ")}</td>
+      <td class="num">${v(r.mean, r.unit)}</td><td class="num"><b>${v(r.sim, r.unit)}</b>${sr}</td><td class="num">${d}</td>
       <td class="num">${r.threshold == null ? "—" : fmt(r.threshold, 1) + (r.unit === "%" ? " %" : "")}</td>
       <td>${r.verdict ? badge(r.verdict === "같음" ? "ok" : "fail", r.verdict) : "—"}</td></tr>`;
   }).join("") + `</table>`;
