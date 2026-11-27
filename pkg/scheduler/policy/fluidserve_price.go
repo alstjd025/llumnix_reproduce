@@ -226,9 +226,16 @@ func (p *fluidserveDispatchPolicy) noteUnmetKv(id, reqID string, tokens float64)
 // KV cost among the residents, which sets the level at which the price enters
 // and leaves zero.
 func nextKvPrice(lambda, u, dtS, horizonS, entryCost float64) float64 {
-	if !(entryCost > 0) || !(horizonS > 0) || math.IsNaN(u) {
-		// Nothing resident to set a level from, or no pace measured yet: the
-		// price cannot be expressed. Keep it rather than invent a level.
+	if !(entryCost > 0) {
+		// Nothing decoding on the instance: it is not short of anything, so the
+		// threshold is off. Keeping the old value here (v0.61) locked an emptied
+		// instance out: the kept threshold refused every arrival, so nothing
+		// became resident and the threshold was never updated again (EXP-180
+		// chat-only r1: one of four engines produced 40,276 tokens in the hour).
+		return 0
+	}
+	if !(horizonS > 0) || math.IsNaN(u) {
+		// No pace measured yet: the price cannot be expressed. Keep it.
 		return lambda
 	}
 	floor := 1 / entryCost

@@ -37,8 +37,9 @@ func TestKvPriceUpdateRule(t *testing.T) {
 	assert.InDelta(t, 2*floor*math.Exp(-0.2), d, 1e-15)
 	assert.Equal(t, 0.0, nextKvPrice(1.05*floor, 0.5, 4, 4, entry))
 
-	// Nothing to set a level from: the price is kept, not invented.
-	assert.Equal(t, 3*floor, nextKvPrice(3*floor, 1.5, 1, 4, 0))
+	// Nothing decoding: the instance is not short, the threshold is off (a kept
+	// value would lock an emptied instance out, EXP-180).
+	assert.Equal(t, 0.0, nextKvPrice(3*floor, 1.5, 1, 4, 0))
 	assert.Equal(t, 0.0, nextKvPrice(0, 1.5, 1, 0, entry))
 }
 
