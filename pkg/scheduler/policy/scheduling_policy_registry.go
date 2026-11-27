@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 
 	"k8s.io/klog/v2"
 
 	"llumnix/cmd/scheduler/app/options"
+	"llumnix/pkg/clock"
 	"llumnix/pkg/consts"
 	"llumnix/pkg/types"
 )
@@ -522,7 +522,7 @@ func (p *polyserveDispatchPolicy) calculateMetrics(
 		return
 	}
 	if inferType == consts.InferTypeNeutral {
-		now := time.Now()
+		now := clock.Now()
 		if p.cfg.elastic {
 			// The idle pool of section 4.3. Membership is refreshed here for the
 			// same reason the demand allocator ran here: this is the only hook

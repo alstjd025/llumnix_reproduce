@@ -2,11 +2,11 @@ package cms
 
 import (
 	"strings"
-	"time"
 
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/klog/v2"
 
+	"llumnix/pkg/clock"
 	"llumnix/pkg/consts"
 )
 
@@ -81,7 +81,7 @@ func (e *InstanceStatusLocalAccountEditor) updateInstanceStatusLocalAccount(
 			e.removeInstanceFromRequestIndex(reqID, instanceID)
 		}
 		if !requestLocalAccount.FoundInCMS && !waitingReqs.Has(reqID) &&
-			(time.Now().UnixMilli()-requestLocalAccount.ScheduleTimestampMs)/1000 >=
+			(clock.NowMillis()-requestLocalAccount.ScheduleTimestampMs)/1000 >=
 				int64(e.instanceStatusRequestLocalAccountStalenessSeconds) {
 			klog.Warningf(
 				"[updateInstanceStatusLocalAccount] [%v] request %v local account has not been deleted "+
@@ -208,7 +208,7 @@ func (e *InstanceStatusLocalAccountEditor) addRequestLocalAccount(
 		instanceView.InstanceStatusLocalAccount.NumInflightDispatchRequests += 1
 		instanceView.InstanceStatusLocalAccount.RequestLocalAccount[requestId] =
 			&RequestLocalAccount{
-				ScheduleTimestampMs: time.Now().UnixMilli(),
+				ScheduleTimestampMs: clock.NowMillis(),
 				InferType:           inferType,
 				NumTokens:           numTokens,
 				NumUncomputedTokens: numUncomputedTokens,

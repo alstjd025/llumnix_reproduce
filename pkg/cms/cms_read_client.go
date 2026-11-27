@@ -186,6 +186,54 @@ func NewCMSReadClient(
 	numPredictorWarmupSamples int,
 	enableAdaptivePD bool) (*CMSReadClient, error) {
 
+	return newCMSReadClient(
+		redisClient, pullStatusIntervalMs, pullMetadataIntervalMs, allowConcurrentSchedule,
+		enableInstanceStatusLocalAccount, enableCacheAwareScheduling, requestLocalAccountStalenessSeconds,
+		enablePredictorEnhancedScheduling, numPredictorWarmupSamples, enableAdaptivePD, true)
+}
+
+// NewCMSReadClientManual builds the same client as NewCMSReadClient but starts
+// neither refresh goroutine. The caller drives the refreshes itself with
+// RefreshMetadataOnce and RefreshStatusOnce, which run exactly the code the two
+// loops run. A discrete-event simulator uses this so that the scheduler sees
+// the instance statuses at the simulated pull instants (every
+// --cms-pull-status-interval-ms of simulated time) rather than on a wall-clock
+// ticker.
+func NewCMSReadClientManual(
+	redisClient redis.RedisClient,
+	allowConcurrentSchedule bool,
+	enableInstanceStatusLocalAccount bool,
+	enableCacheAwareScheduling bool,
+	requestLocalAccountStalenessSeconds int32,
+	enablePredictorEnhancedScheduling bool,
+	numPredictorWarmupSamples int,
+	enableAdaptivePD bool) (*CMSReadClient, error) {
+
+	return newCMSReadClient(
+		redisClient, 0, 0, allowConcurrentSchedule,
+		enableInstanceStatusLocalAccount, enableCacheAwareScheduling, requestLocalAccountStalenessSeconds,
+		enablePredictorEnhancedScheduling, numPredictorWarmupSamples, enableAdaptivePD, false)
+}
+
+// RefreshMetadataOnce runs one iteration of the metadata refresh loop.
+func (c *CMSReadClient) RefreshMetadataOnce() { c.refreshInstanceMetadata() }
+
+// RefreshStatusOnce runs one iteration of the status refresh loop.
+func (c *CMSReadClient) RefreshStatusOnce() { c.refreshInstanceStatus() }
+
+func newCMSReadClient(
+	redisClient redis.RedisClient,
+	pullStatusIntervalMs int32,
+	pullMetadataIntervalMs int32,
+	allowConcurrentSchedule bool,
+	enableInstanceStatusLocalAccount bool,
+	enableCacheAwareScheduling bool,
+	requestLocalAccountStalenessSeconds int32,
+	enablePredictorEnhancedScheduling bool,
+	numPredictorWarmupSamples int,
+	enableAdaptivePD bool,
+	startLoops bool) (*CMSReadClient, error) {
+
 	if redisClient == nil {
 		return nil, fmt.Errorf("CMS redis client cannot be nil")
 	}
@@ -220,8 +268,10 @@ func NewCMSReadClient(
 		client.TTFTPredictor = predictor.NewQuadraticPredictor(numPredictorWarmupSamples)
 	}
 
-	go client.refreshMetadataLoop()
-	go client.refreshStatusLoop()
+	if startLoops {
+		go client.refreshMetadataLoop()
+		go client.refreshStatusLoop()
+	}
 	klog.Info("CMSReadClient initialized")
 	return client, nil
 }

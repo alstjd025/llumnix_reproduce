@@ -3,10 +3,10 @@ package policy
 import (
 	"math"
 	"sync"
-	"time"
 
 	"k8s.io/klog/v2"
 
+	"llumnix/pkg/clock"
 	"llumnix/pkg/metrics"
 )
 
@@ -80,7 +80,7 @@ func (t *residencyTracker) Place(requestID, instanceID string, tpotSloMs int) {
 	if requestID == "" || instanceID == "" {
 		return
 	}
-	now := time.Now().UnixMilli()
+	now := clock.NowMillis()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.sweepLocked(now)
@@ -104,7 +104,7 @@ func (t *residencyTracker) Complete(requestID string) {
 	if requestID == "" {
 		return
 	}
-	now := time.Now().UnixMilli()
+	now := clock.NowMillis()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if inst, ok := t.instanceOf[requestID]; ok {

@@ -1,0 +1,10 @@
+# Llumnix SLO (--scheduling-policy slo) with the driver's SLO flags.
+--cms-pull-status-interval-ms 500
+--enable-full-mode-scheduling=true
+--scheduling-policy slo
+--ttft-slo 5000
+--tpot-slo 50
+--ttft-slo-dispatch-threshold 0.9
+--tpot-slo-dispatch-threshold 0.9
+--ttft-profiling-data-path /profiling/ttft.json
+--tpot-profiling-data-path /profiling/tpot.json

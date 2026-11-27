@@ -3,11 +3,11 @@ package policy
 import (
 	"fmt"
 	"reflect"
-	"time"
 
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/klog/v2"
 
+	"llumnix/pkg/clock"
 	"llumnix/pkg/consts"
 	"llumnix/pkg/metrics"
 )
@@ -237,15 +237,15 @@ type stalenessFilter struct {
 func (f *stalenessFilter) instanceFilteredOut(instance *instanceViewScheduling) bool {
 	// If instance view timestamp is not updated for a long time,
 	// we consider instance stale and filter it out.
-	instanceStale := (time.Now().UnixMilli()-instance.cmsView.Status.TimestampMs)/1e3 > f.instanceStalenessSeconds
+	instanceStale := (clock.NowMillis()-instance.cmsView.Status.TimestampMs)/1e3 > f.instanceStalenessSeconds
 	instance.schedulingCtx.needsFailover =
 		instance.schedulingCtx.needsFailover || instanceStale
 	if instanceStale {
 		klog.V(3).Infof(
 			"Staleness filter applied, instance %s filtered out, "+
 				"timestamp: %v, now: %v, instanceStalenessSeconds: %v, interval: %vs",
-			instance.GetInstanceId(), instance.cmsView.Status.TimestampMs, time.Now().UnixMilli(), f.instanceStalenessSeconds,
-			(time.Now().UnixMilli()-instance.cmsView.Status.TimestampMs)/1e3)
+			instance.GetInstanceId(), instance.cmsView.Status.TimestampMs, clock.NowMillis(), f.instanceStalenessSeconds,
+			(clock.NowMillis()-instance.cmsView.Status.TimestampMs)/1e3)
 	}
 	return instanceStale
 }

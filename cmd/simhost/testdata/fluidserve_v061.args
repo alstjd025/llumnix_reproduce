@@ -1,0 +1,38 @@
+# FluidServe v0.61 (EXP-177 candidate D3): the scheduler flag set of the 70B
+# runs as deployed on 2026-11-24, rescheduling flags omitted (the simulator
+# host never builds a rescheduler). Profile paths are the deployed /profiling/
+# mount; pass --sim-profiling-dir to read them from deploy/profiling/<model>.
+--cms-pull-status-interval-ms 500
+--enable-full-mode-scheduling=true
+--scheduling-policy fluidserve
+--ttft-slo 5000
+--tpot-slo 50
+--ttft-slo-dispatch-threshold 0.9
+--tpot-slo-dispatch-threshold 0.9
+--ttft-profiling-data-path /profiling/ttft.json
+--tpot-profiling-data-path /profiling/tpot.json
+--polyserve-tier-decode-tokens 25:494,50:428,100:985
+--fluidserve-profile-path /profiling/fluidserve.json
+--fluidserve-class-budgets 25:decode:75,50:decode,100:decode
+--fluidserve-horizon-steps 100
+--fluidserve-z-safety 1.65
+--fluidserve-enable-pend=true
+--fluidserve-enable-shed=true
+--fluidserve-enable-affinity=true
+--fluidserve-enable-flux=true
+--fluidserve-affinity-metric count
+--fluidserve-per-instance-correction=true
+--fluidserve-memory-uses-pace-cap=true
+--fluidserve-prefill-interleave-aware=true
+--fluidserve-class-harm=false
+--fluidserve-gate-utilisation 1.0
+--fluidserve-force-margin=false
+--fluidserve-own-budget-gate=false
+--fluidserve-deadline-feasible=true
+--fluidserve-prefix-aware=true
+--fluidserve-class-instance-cap=false
+--fluidserve-class-instance-cap-window-mult 3.0
+--fluidserve-enable-force=false
+--fluidserve-kv-price dual
+--exact-residency=true
+--exact-progress=true

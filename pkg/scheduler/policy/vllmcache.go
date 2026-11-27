@@ -84,11 +84,11 @@ against, and the flag is exposed so the other value can be measured.
 
 import (
 	"sync"
-	"time"
 
 	"k8s.io/klog/v2"
 
 	"llumnix/cmd/scheduler/app/options"
+	"llumnix/pkg/clock"
 	"llumnix/pkg/consts"
 	"llumnix/pkg/metrics"
 	"llumnix/pkg/types"
@@ -134,7 +134,7 @@ func newTokenTrie() *tokenTrie {
 // what makes this a PREFIX match rather than a set intersection.
 func (t *tokenTrie) matchLen(tokens []uint32) int {
 	n := t.root
-	now := time.Now().UnixMilli()
+	now := clock.NowMillis()
 	for i, tok := range tokens {
 		c, ok := n.children[tok]
 		if !ok {
@@ -148,7 +148,7 @@ func (t *tokenTrie) matchLen(tokens []uint32) int {
 
 func (t *tokenTrie) insert(tokens []uint32) {
 	n := t.root
-	now := time.Now().UnixMilli()
+	now := clock.NowMillis()
 	for _, tok := range tokens {
 		c, ok := n.children[tok]
 		if !ok {
@@ -262,7 +262,7 @@ func (s *vllmCacheSelector) selectInstance(
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	now := time.Now().UnixMilli()
+	now := clock.NowMillis()
 	if now-p.lastEvict > p.cfg.evictionSecs*1000 {
 		for _, t := range p.trees {
 			t.evictLRU(p.cfg.maxTreeSize)
@@ -403,7 +403,7 @@ func newVllmCacheDispatchFullMode(p *options.SchedulerConfig) *vllmCacheDispatch
 			maxTreeSize:    p.VllmCacheMaxTreeSize,
 		},
 		trees:     map[string]*tokenTrie{},
-		lastEvict: time.Now().UnixMilli(),
+		lastEvict: clock.NowMillis(),
 	}
 	policy.baseDispatchPolicy = baseDispatchPolicy{
 		consts.InferTypeNeutral: {

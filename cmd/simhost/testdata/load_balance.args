@@ -1,0 +1,4 @@
+# Llumnix (--scheduling-policy load-balance), upstream defaults otherwise.
+--cms-pull-status-interval-ms 500
+--enable-full-mode-scheduling=true
+--scheduling-policy load-balance

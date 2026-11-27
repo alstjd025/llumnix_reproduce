@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
+	"llumnix/pkg/clock"
 	"llumnix/pkg/metrics"
 
 	"k8s.io/klog/v2"
@@ -622,7 +622,11 @@ func (r *requestRegistry) reconcile(
 		j   int
 	}
 	entries := make([]entry, 0, len(recs))
-	for id, rec := range recs {
+	// keysInOrder: map order as before in production, a fixed order in a
+	// simulation (the placement-delay average below takes one sample per
+	// record, so the visiting order changes its value).
+	for _, id := range keysInOrder(recs) {
+		rec := recs[id]
 		if stepID < rec.stepAtDispatch {
 			// The step counter went backwards, so the engine restarted and
 			// nothing we recorded before it is still running.
@@ -1077,4 +1081,4 @@ func (r *requestRegistry) logSummary() {
 		byCount, bySurvival, byAge)
 }
 
-func nowMillis() int64 { return time.Now().UnixMilli() }
+func nowMillis() int64 { return clock.NowMillis() }

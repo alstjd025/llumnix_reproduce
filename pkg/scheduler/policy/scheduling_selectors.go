@@ -2,7 +2,6 @@ package policy
 
 import (
 	"llumnix/pkg/consts"
-	"math/rand"
 	"sort"
 
 	"golang.org/x/exp/maps"
@@ -62,7 +61,7 @@ func (s *metricBasedSelector) best(
 		}
 	}
 
-	for _, instanceView := range instanceViews {
+	for _, instanceView := range viewsInOrder(instanceViews) {
 		if selectedInstance == nil {
 			selectedInstance = instanceView
 			continue
@@ -97,7 +96,7 @@ func (s *metricBasedSelector) randomChoiceFromTopK(
 
 	viewList := make([]*instanceViewScheduling, len(instanceViews))
 	i := 0
-	for _, instanceView := range instanceViews {
+	for _, instanceView := range viewsInOrder(instanceViews) {
 		viewList[i] = instanceView
 		i++
 	}
@@ -127,7 +126,7 @@ func (s *metricBasedSelector) randomChoiceFromTopK(
 		instanceIds[i] = view.GetInstanceId()
 	}
 
-	selected := viewList[rand.Intn(topK)]
+	selected := viewList[randIntn(topK)]
 	klog.V(4).Infof("Randomly selected instance %s from %v", selected.GetInstanceId(), instanceIds)
 
 	return selected
@@ -166,7 +165,7 @@ func (s *sloPrefillApdSelector) selectInstance(instances map[string]*instanceVie
 	targetMetric := consts.SchedulingMetricPredictedTtft
 
 	var selectedInstance *instanceViewScheduling
-	for _, instanceView := range instances {
+	for _, instanceView := range viewsInOrder(instances) {
 		if selectedInstance == nil {
 			selectedInstance = instanceView
 			continue
@@ -207,7 +206,7 @@ func (s *sloDecodeApdSelector) selectInstance(instances map[string]*instanceView
 	var selectedInstance *instanceViewScheduling
 
 	if !fallback {
-		for _, instanceView := range instances {
+		for _, instanceView := range viewsInOrder(instances) {
 			metric := instanceView.metrics[consts.SchedulingMetricPredictedTpot]
 			klog.V(3).Infof("sloDecodeApdSelector: instance %s metric %s: %v", instanceView.GetInstanceId(), consts.SchedulingMetricPredictedTpot, metric.GetValue())
 
@@ -227,7 +226,7 @@ func (s *sloDecodeApdSelector) selectInstance(instances map[string]*instanceView
 			}
 		}
 	} else {
-		for _, instanceView := range instances {
+		for _, instanceView := range viewsInOrder(instances) {
 			metric := instanceView.metrics[consts.SchedulingMetricPredictedTtft]
 			metric.Calculate(nil, instanceView)
 		}
@@ -235,7 +234,7 @@ func (s *sloDecodeApdSelector) selectInstance(instances map[string]*instanceView
 		var lowestTpotOverSloDispatchThreshold *instanceViewScheduling
 		var highestTpotUnderSloDispatchThreshold *instanceViewScheduling
 
-		for _, instanceView := range instances {
+		for _, instanceView := range viewsInOrder(instances) {
 			predictedTpotMetric := instanceView.metrics[consts.SchedulingMetricPredictedTpot]
 			predictedTtftMetric := instanceView.metrics[consts.SchedulingMetricPredictedTtft]
 			klog.V(3).Infof("sloDecodeApdSelector fallback: instance %s tpot metric : %v, ttft metric: %v", instanceView.GetInstanceId(), predictedTpotMetric.GetValue(), predictedTtftMetric.GetValue())

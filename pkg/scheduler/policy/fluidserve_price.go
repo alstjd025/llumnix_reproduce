@@ -351,8 +351,8 @@ func (p *fluidserveDispatchPolicy) updateKvPrice(f *instanceFlux, statusKey, sta
 		}
 		if kvPriceStockLike(p.cfg.kvPrice) && f.kvCapacity > 0 {
 			extra := 0.0
-			for _, v := range st.unmet {
-				extra += v
+			for _, k := range keysInOrder(st.unmet) {
+				extra += st.unmet[k]
 			}
 			st.unmet = nil
 			u += extra / f.kvCapacity
@@ -365,8 +365,8 @@ func (p *fluidserveDispatchPolicy) updateKvPrice(f *instanceFlux, statusKey, sta
 			c0, cKv, cN, corr := p.paceCoefficients(f.id)
 			capPer := f.gateAllowance*p.gateUtil() - corr*c0
 			extra := 0.0
-			for _, v := range st.unmetPace {
-				extra += v
+			for _, k := range keysInOrder(st.unmetPace) {
+				extra += st.unmetPace[k]
 			}
 			st.unmetPace = nil
 			s := 0.0

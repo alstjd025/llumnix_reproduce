@@ -2,7 +2,8 @@ package policy
 
 import (
 	"sync/atomic"
-	"time"
+
+	"llumnix/pkg/clock"
 )
 
 // Read-only view of the FluidServe registry for diagnosing records that stay
@@ -32,7 +33,7 @@ func FluidserveRegistrySnapshot() *RegistrySnapshot {
 	if r == nil {
 		return nil
 	}
-	snap := &RegistrySnapshot{TimeMs: time.Now().UnixMilli(), Instances: map[string][]RegistrySnapshotRec{},
+	snap := &RegistrySnapshot{TimeMs: clock.NowMillis(), Instances: map[string][]RegistrySnapshotRec{},
 		Completed: Residency().CompletedIDs()}
 	r.mu.Lock()
 	for inst, recs := range r.byInstance {

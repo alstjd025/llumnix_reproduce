@@ -1,0 +1,14 @@
+# PolyServe with the SLO flags and the 70B tier table the driver writes
+# (ms_dev/scripts/set_scheduler_profiling.py: SLO_FLAGS, polyserve_flags). The
+# PS_* ablation switches are left at their defaults here; a simulated arm must
+# pass the ones its deployed run had.
+--cms-pull-status-interval-ms 500
+--enable-full-mode-scheduling=true
+--scheduling-policy polyserve
+--ttft-slo 5000
+--tpot-slo 50
+--ttft-slo-dispatch-threshold 0.9
+--tpot-slo-dispatch-threshold 0.9
+--ttft-profiling-data-path /profiling/ttft.json
+--tpot-profiling-data-path /profiling/tpot.json
+--polyserve-tier-decode-tokens 25:494,50:428,100:985

@@ -6,10 +6,10 @@ import (
 	"math"
 	"os"
 	"sync"
-	"time"
 
 	"k8s.io/klog/v2"
 
+	"llumnix/pkg/clock"
 	"llumnix/pkg/consts"
 	"llumnix/pkg/scheduler/predictor"
 )
@@ -20,7 +20,7 @@ func predictNumComputedPrefillTokens(
 		klog.V(4).Info("[predictNumComputedPrefillTokens] TTFT predictor not fitted, skip prediction")
 		return
 	}
-	now := time.Now().UnixMilli()
+	now := clock.NowMillis()
 	allPrefillsTokensNumMetric := allPrefillsTokensNum{
 		baseMetric: baseMetric{
 			name: consts.SchedulingMetricAllPrefillsTokensNum,

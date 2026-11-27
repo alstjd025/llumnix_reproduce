@@ -683,7 +683,7 @@ func (p *fluidserveDispatchPolicy) calculateMetrics(
 		budgetMs:     budgetMs,
 	}
 
-	for _, view := range instanceViews {
+	for _, view := range viewsInOrder(instanceViews) {
 		observed := p.observeInstance(view)
 		view.schedulingCtx.fluidserveRequest = ctx
 		f := p.flux(view, now, len(instanceViews))
@@ -1673,7 +1673,7 @@ func (s *fluidserveSelector) selectInstance(
 	}
 
 	cands := make([]candidate, 0, len(instances))
-	for _, view := range instances {
+	for _, view := range viewsInOrder(instances) {
 		f := view.schedulingCtx.fluidserveFlux
 		if f == nil {
 			continue
@@ -3632,7 +3632,12 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
 		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice)
 
-	go policy.reportLoop()
+	// Telemetry only, on a real ticker. The simulator host turns it off (see
+	// DisableBackgroundLoops): it feeds no decision, and under simulated time it
+	// would read state the host is mutating on a wall-clock schedule.
+	if !backgroundLoopsDisabled.Load() {
+		go policy.reportLoop()
+	}
 	return policy
 }
 

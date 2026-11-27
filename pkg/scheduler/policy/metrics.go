@@ -3,11 +3,11 @@ package policy
 import (
 	"fmt"
 	"math"
-	"time"
 
 	"k8s.io/klog/v2"
 
 	"llumnix/cmd/scheduler/app/options"
+	"llumnix/pkg/clock"
 	"llumnix/pkg/consts"
 	"llumnix/pkg/types"
 )
@@ -482,7 +482,7 @@ func (tl *PredictedTtft) Calculate(
 		return
 	}
 
-	now := time.Now().UnixMilli()
+	now := clock.NowMillis()
 	elapsedTimeMs := now - instanceView.cmsView.Status.TimestampMs
 
 	requestTokensNum := 0
