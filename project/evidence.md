@@ -983,7 +983,7 @@ D3 2회: `261123_2138_exp178bhr1_fsxdual_shift`, `261123_2248_exp178bhr2_fsxdual
 - 근거 파일: `EXP-177_overnight-candidates.md`, `EXP-178_d3-standard-and-70b.md`, 에이전트 보고 `/home/nxclab/scratch/idea1124/reports/`, 오프라인 분석 `/home/nxclab/scratch/idea1124/data/`.
 
 
-## 14. 시뮬레이터 검증 — 실측 run을 요청마다 실측 인스턴스에 고정해 BLIS로 재생 (EXP-179, 2026-11-25)
+## 14. 시뮬레이터 검증 — 실측 run을 요청마다 실측 인스턴스에 고정해 BLIS로 재생 (SIM-01, 2026-11-25)
 
 시뮬레이터(BLIS fork `fluidserve-sim` `378130a`)가 엔진 동작을 재현하는지 보는 단계다. 거절과 배치는 실측의 결정을 그대로 쓰므로 모든 도착 점수와 거절률은 구조상 같고,
 판정하는 것은 받아들인 요청의 결과와 엔진 지표다. 실측 값은 같은 채점 코드(`analysis_scripts/sim/score_sim.py`, 실측 D3 r1에서 §13.3 값과 같음)로 낸 것이다.
@@ -1003,11 +1003,11 @@ CUDA graph 512, KV 584,928 토큰), host 가정 지연 0, 클라이언트가 출
 - **읽는 법**: 배율 하나로는 맞지 않는다. FluidServe가 토큰 간격을 budget 아래로 유지하는 run의 chat·deepresearch만 맞고, 동시 decode 약 250개인 PolyServe chat
   인스턴스(실측 62 ms 대 시뮬 50 ms), context가 긴 swe의 꼬리, 첫 토큰 시간, v0.6의 preemption이 틀린다. step 단위 보정 데이터가 필요하다.
 - 한계: 각 정책 1회(r1)만 재생; step 시간 배율을 정한 run(D3)은 판별력이 낮다(받아들인 요청이 거의 다 SLO를 지킨다).
-- 근거 파일: `EXP-179_blis-pinned-replay.md`, 값 `/home/nxclab/scratch/simreplay/logs/`.
+- 근거 파일: `SIM-01_blis-pinned-replay.md`, 값 `/home/nxclab/scratch/simreplay/logs/`.
 
-## 15. 시뮬레이터 step 시간 보정 (EXP-180, 2026-11-27, 70B TP=2 B200, GPU 사용)
+## 15. 시뮬레이터 step 시간 보정 (SIM-02, 2026-11-27, 70B TP=2 B200, GPU 사용)
 
-시뮬레이션 수치이고 논문 arm 비교가 아니다. 근거 파일 `EXP-180_blis-step-calibration.md`, 기록 `/home/nxclab/scratch/exp180/`.
+시뮬레이션 수치이고 논문 arm 비교가 아니다. 근거 파일 `SIM-02_blis-step-calibration.md`, 기록 `/home/nxclab/scratch/exp180/`.
 
 | 항목 | 값 |
 |---|---|
@@ -1023,10 +1023,10 @@ CUDA graph 512, KV 584,928 토큰), host 가정 지연 0, 클라이언트가 출
 - **읽는 법**: 엔진 직접 재생은 실측을 1 % 안으로 재현한다. 시뮬레이터의 차이는 step 시간 식의 몇 % 오차가, 요청을 실측 인스턴스에 고정한 재생에서 10~20 %로 증폭된 것이다.
 - 한계: 70B 한 구성; 엔진 직접 재생은 PolyServe 15분 한 번; 8B는 아직.
 
-## 16. 정책 포함 시뮬레이션 — 실제 Llumnix 정책 코드로 실측 70B run 재현 (EXP-181, 2026-11-27)
+## 16. 정책 포함 시뮬레이션 — 실제 Llumnix 정책 코드로 실측 70B run 재현 (SIM-03, 2026-11-27)
 
 시뮬레이션 수치다. 실측 run의 모든 도착을 시뮬레이터에 넣고, 배치·대기·거절을 실제 정책 코드(정책 host, Llumnix `feat/simhost` `aeed2fe`)가 가상 시각으로 결정한다.
-step 시간은 EXP-180 v1(통제 측정 칸으로만 맞춘 식; 이 세 run의 결과를 보지 않았다). 각 run 1회, 시뮬레이터는 같은 입력이면 같은 출력. 근거 `EXP-181_policy-in-the-loop-sim.md`.
+step 시간은 SIM-02 v1(통제 측정 칸으로만 맞춘 식; 이 세 run의 결과를 보지 않았다). 각 run 1회, 시뮬레이터는 같은 입력이면 같은 출력. 근거 `SIM-03_policy-in-the-loop-sim.md`.
 
 | run (실측 / 시뮬) | 모든 도착 | admitted | 거절률 % | chat admitted | deepresearch 모든 도착 | swe 모든 도착 | goodput tok/s |
 |---|---|---|---|---|---|---|---|

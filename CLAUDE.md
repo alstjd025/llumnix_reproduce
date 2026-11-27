@@ -55,6 +55,8 @@ Llumnix(Go 컨트롤플레인: scheduler + gateway) 포크 위에 **FluidServe**
   과거 run과 바이트 단위로 같아야 대조할 수 있다. 바꿔야 하면 새 이름의 파일을 만든다.
 - 새 실험은 `Agent_applications/agent_motivation_experiment/experiments/EXP-NN_*.md`(EXP-141부터)에
   **실행 전에** 판정 규칙과 함께 쓴다. 결과의 수치는 `project/evidence.md`로 옮긴다.
+  **시뮬레이터(BLIS) 실험은 `SIM-NN_*.md`(SIM-01부터)로 따로 번호를 매긴다(2026-11-27 사용자 지시)** — 실측 실험의 EXP 번호와
+  섞이지 않게 하기 위해서다. SIM-01~04는 이전에 EXP-179~182로 불렀다.
 - 분석 스크립트를 고친 뒤에는 `python -m py_compile`. 러너 파드가 root로 만든 `__pycache__`가 있으면
   `PYTHONPYCACHEPREFIX=/home/nxclab/scratch/pycache`를 붙인다.
 - 설정을 바꾸기 전에 그 값이 upstream 기본값인지, **그리고 어디서 설정되는지**(드라이버의 arm 정의)를 먼저 본다.
