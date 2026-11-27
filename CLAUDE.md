@@ -122,7 +122,7 @@ Llumnix(Go 컨트롤플레인: scheduler + gateway) 포크 위에 **FluidServe**
 | 정책 | 부르는 이름 |
 |---|---|
 | Llumnix의 부하 균등화 정책 (`--scheduling-policy load-balance`) | **Llumnix** |
-| Llumnix의 SLO 인식 변형 (`--scheduling-policy slo`) | **Llumnix SLO** |
+| Llumnix의 SLO 인식 변형 (`--scheduling-policy slo`). **2026-11-27 사용자 지시: 앞으로 실험과 언급 모두 리비전 수정판(arm `slot75inc`, `SLO_INCUMBENT_TPOT_GATE=1`: 새 요청의 예측 TPOT를 min(자기 budget, 처리 중 요청의 가장 빡빡한 budget) × 0.9와 비교)을 뜻한다.** 논문 원래 판정(`slot75`)을 말해야 할 때만 "Llumnix SLO 논문판"이라고 따로 적는다 | **Llumnix SLO** |
 | 정적 클래스 파티션 이식 | **PolyServe** |
 | 우리 것 | **FluidServe** |
 
