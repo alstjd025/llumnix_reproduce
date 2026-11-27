@@ -48,6 +48,8 @@ type classProfile struct {
 	// precomputed because the decision path evaluates it for every live request
 	// on every instance on every scheduling call.
 	expectedRemainingCache []float64
+	// halfSecondMomentCache is E[L^2]/2, set by precompute (fluidserve_price.go).
+	halfSecondMomentCache float64
 }
 
 // survivalAt returns P(output length > j), linearly interpolated between grid
@@ -137,6 +139,7 @@ func (c *classProfile) expectedRemaining(j int) float64 {
 }
 
 func (c *classProfile) precompute() {
+	c.halfSecondMomentCache = c.computeHalfSecondMoment()
 	c.expectedRemainingCache = make([]float64, len(c.Grid))
 	for i := range c.Grid {
 		sj := c.Survival[i]
