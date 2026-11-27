@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import queue
 import threading
 import time
 
@@ -37,7 +38,7 @@ def engine_totals(d):
     sm = os.path.join(d, "server_metrics")
     t0 = timeseries.run_t0(sm)
     out = {}
-    for port in CFG["kube"]["engine_ports"]:
+    for port in timeseries.engine_ports(sm, CFG["kube"]["engine_ports"]):
         s = timeseries.engine_series(sm, port, t0 or 0)
         if s:
             out[str(port)] = s["totals"]
@@ -72,13 +73,56 @@ def summary(name, info=None):
     return out
 
 
+# 목록이 검사 계산을 기다리지 않게 한다. checks/·sources/의 파일이 바뀌면 모든 run의 요약 캐시 키가 바뀌는데(_checks_version),
+# 예전에는 목록 요청 하나가 run 200여 개의 요약을 차례로 다시 계산하느라(한 시간 trace run 하나에 약 10초) 30분 넘게 응답하지
+# 않았다(2026-11-27). 이제 목록은 점수 캐시로 바로 응답하고, 요약(검사·엔진 누적값)은 작업 스레드 하나가 뒤에서 채운다.
+_bg_q = queue.Queue()
+_bg_seen = set()
+_bg_lock = threading.Lock()
+
+
+def _bg_worker():
+    while True:
+        name, info = _bg_q.get()
+        try:
+            summary(name, info)
+        except Exception as e:  # noqa: BLE001 — 한 run의 실패가 작업 스레드를 멈추지 않게
+            print(f"background summary {name}: {e!r}", flush=True)
+        finally:
+            with _bg_lock:
+                _bg_seen.discard(name)
+
+
+threading.Thread(target=_bg_worker, daemon=True, name="summary-bg").start()
+
+
+def summary_nowait(name, info):
+    """캐시된 요약이 있으면 그것을, 없으면 점수만 담아 바로 돌려주고 요약 계산을 작업 스레드에 맡긴다."""
+    d = _dir(name)
+    st, score = scoring.status(name, d)
+    if st != "scored":
+        return dict(score_state=st, score=score, checks=None, engines=None)
+    key = [score.get("scored_at"), _checks_version(), info.get("excluded")]
+    try:
+        c = json.load(open(os.path.join(scoring.cache_dir(name), "summary.json")))
+        if c.get("key") == key:
+            return c
+    except (OSError, ValueError):
+        pass
+    with _bg_lock:
+        if name not in _bg_seen:
+            _bg_seen.add(name)
+            _bg_q.put((name, info))
+    return dict(score_state="scored", score=score, checks=None, engines=None, preemptions=None, summarizing=True)
+
+
 @router.get("/runs")
 def list_runs():
     out = []
     for r in runs.list_runs():
         row = dict(r)
         if r["state"] == "done":
-            s = summary(r["name"], r)
+            s = summary_nowait(r["name"], r)
             row["score_state"] = s["score_state"]
             sc = s.get("score") or {}
             for k in ("offered", "admitted", "rejected_pct", "goodput_tok_s", "n", "error"):
@@ -86,6 +130,19 @@ def list_runs():
             row["preemptions"] = s.get("preemptions")
             row["checks"] = [dict(id=c["id"], status=c["status"], title=c["title"], summary=c["summary"])
                              for c in (s.get("checks") or [])]
+            row["summarizing"] = bool(s.get("summarizing"))
+        if r.get("sim"):
+            # 시뮬레이션 run의 시각축은 재현한 실측 run에 맞춰져 있다(첫 표본 = 실측 수집기 시작). 그래서 시작 시각은 실측 run의 시각이고,
+            # 끝은 디렉토리 수정 시각(시뮬레이션을 만든 때)이 아니라 시뮬레이션의 마지막 표본이다. 만든 시각은 따로 둔다.
+            d = runs.run_dir(r["name"])
+            try:
+                with open(os.path.join(d, "server_metrics", "gateway.jsonl"), "rb") as f:
+                    f.seek(max(0, os.path.getsize(f.name) - 4096))
+                    row["end_ts"] = float(json.loads(f.read().splitlines()[-1])["t"])
+            except (OSError, ValueError, KeyError, IndexError):
+                pass
+            man = runs.sim_manifest(d) or {}
+            row["sim_created"] = man.get("created")
         else:
             row["score_state"] = r["state"]
         out.append(row)
@@ -99,6 +156,13 @@ def run_detail(name):
     st, age = runs.state_of(d)
     info.update(state=st, idle_s=age)
     s = summary(name, info) if st == "done" else dict(score_state=st)
+    if info.get("sim"):
+        info["sim_manifest"] = runs.sim_manifest(d)
+        try:
+            runs.run_dir(info["sim_of"])
+            info["sim_of_exists"] = True
+        except FileNotFoundError:
+            info["sim_of_exists"] = False
     return jsonable(dict(info=info, config=runs.run_config(d), **s))
 
 
@@ -114,7 +178,7 @@ def run_series(name):
     disp = dispatch.summarize(d, t0, live_now=time.time() if running else None)
     inst_port = (disp or {}).get("inst_port", {})
     engines = {}
-    for port in CFG["kube"]["engine_ports"]:
+    for port in timeseries.engine_ports(sm, CFG["kube"]["engine_ports"]):
         s = timeseries.engine_series(sm, port, t0)
         if s:
             s.pop("totals", None)

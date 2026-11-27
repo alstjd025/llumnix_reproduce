@@ -17,6 +17,11 @@ export async function render(el, { name }) {
       <span>${esc(info.arm_label || "")} <span class="muted mono">${esc(info.arm || "")}</span></span>
       <span class="muted">세션 ${esc(info.session || "")} · ${info.rate ? fmt(info.rate, 1) + " req/s" : "trace"} · ${d.config?.duration_min ? fmt(d.config.duration_min, 0) + "분" : "길이는 trace가 정합니다"} · ${esc(d.config?.workload || "")}</span>
       ${info.excluded?.length ? badge("warn", "제외 목록: " + info.excluded.join(" / ")) : ""}</div>
+    ${info.sim ? `<div class="panel" style="border-left:4px solid #e15759;margin:8px 0">${badge("warn", "SIM")} <b>BLIS 시뮬레이션 run입니다 (실측 아님).</b>
+      재현 대상 실측 run: ${info.sim_of_exists ? `<a class="mono" href="#/run/${encodeURIComponent(info.sim_of)}">${esc(info.sim_of)}</a>` : `<span class="mono">${esc(info.sim_of)}</span> (목록에 없음)`}
+      · <a href="#/simcmp/${encodeURIComponent(name)}"><b>실측과 나란히 비교</b></a>
+      <div class="note">step 시간 식 <span class="mono">${esc((info.sim_manifest?.step_model || "").split("/").pop())}</span> · BLIS <span class="mono">${esc(info.sim_manifest?.blis_commit || "")}</span>
+      · 스케줄러 CMS 값·prefix cache 적중률·FluidServe 내부 값은 시뮬레이션에 없습니다</div></div>` : ""}
     <h2>메모 <span class="muted" style="font-weight:400;font-size:12px">— project/notes/runs/에 파일로 남습니다</span></h2><div id="r-note"></div>
     ${scoreHtml(d)}
     <h2>시간에 따른 결과 <span class="muted" style="font-weight:400;font-size:12px">— 도착 시각 10초 단위를 1분 이동 창으로 묶은 값. 선은 전체와 클래스별</span></h2>

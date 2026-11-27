@@ -76,7 +76,7 @@ export function cdf(el, { title, xname, q, series, marks = [], xmax }) {
   opt.yAxis.max = 1;
   opt.tooltip = { trigger: "item", confine: true };
   opt.series = series.filter(s => s.x).map(s => ({ name: s.name, type: "line", showSymbol: false, color: s.color,
-    data: s.x.map((v, i) => [v, q[i]]), lineStyle: { width: 1.5 } }));
+    data: s.x.map((v, i) => [v, q[i]]), lineStyle: { width: 1.5, type: s.dash ? "dashed" : "solid" } }));
   if (marks.length && opt.series.length) {
     opt.series.forEach((s, i) => {
       const m = marks.filter(m => m.series === undefined || m.series === series[i]?.name);

@@ -11,11 +11,32 @@ def results_dir():
     return path("results")
 
 
+# BLIS 시뮬레이션 run: '<실측 run 이름>__sim_<tag>'. 실측 results/와 다른 곳(paths.sim_results)에 있다.
+SIM_SUFFIX = re.compile(r"__sim_(?P<tag>[A-Za-z0-9.-]+)$")
+
+
+def sim_dir():
+    return CFG["paths"].get("sim_results")
+
+
+def is_sim(name):
+    return bool(SIM_SUFFIX.search(name))
+
+
 def run_dir(name):
-    d = os.path.join(results_dir(), os.path.basename(name))
-    if not os.path.isdir(d):
+    name = os.path.basename(name)
+    root = sim_dir() if is_sim(name) else results_dir()
+    d = os.path.join(root or "", name)
+    if not root or not os.path.isdir(d):
         raise FileNotFoundError(name)
     return d
+
+
+def sim_manifest(d):
+    try:
+        return json.load(open(os.path.join(d, "sim_manifest.json")))
+    except (OSError, ValueError):
+        return None
 
 
 def excluded():
@@ -39,18 +60,24 @@ def exclusion_reasons(name, rows=None):
 
 
 def parse_name(name):
-    m = RUN_NAME.match(name)
+    """시뮬레이션 run이면 접미사를 떼고 실측 run과 같은 규칙으로 읽은 뒤, sim·sim_tag·sim_of(실측 run 이름)를 더하고
+    arm 표시 이름 앞에 [SIM]을 붙인다. 그래서 비교 화면에서 같은 arm의 실측 run과 한 칸으로 섞이지 않는다."""
+    sm = SIM_SUFFIX.search(name)
+    real = name[:sm.start()] if sm else name
+    m = RUN_NAME.match(real)
+    sim = dict(sim=bool(sm), sim_tag=sm.group("tag") if sm else None, sim_of=real if sm else None)
     if not m:
-        return dict(session=None, arm=None, arm_label=None, rpm=None, rate=None, workload=None)
+        return dict(session=None, arm=None, arm_label=None, rpm=None, rate=None, workload=None, **sim)
     g = m.groupdict()
-    rpm = re.search(r"_rpm_(\d+)", name)
+    rpm = re.search(r"_rpm_(\d+)", real)
     rest = g["rest"]
     return dict(
         date=g["date"], time=g["time"], session=g["session"], arm=g["arm"],
-        arm_label=arm_label(g["arm"]),
+        arm_label=("[SIM] " if sm else "") + arm_label(g["arm"]),
         workload=re.sub(r"_?rpm_\d+$", "", rest) or None,
         rpm=int(rpm.group(1)) if rpm else None,
         rate=int(rpm.group(1)) / 60.0 if rpm else None,
+        **sim,
     )
 
 
@@ -103,18 +130,23 @@ def run_config(d):
         return None
 
 
+def _names(root, sim):
+    try:
+        return [e.name for e in os.scandir(root) if e.is_dir() and is_sim(e.name) == sim]
+    except (OSError, TypeError):
+        return []
+
+
 def list_runs():
     out = []
     excl = excluded()
     now = time.time()
-    try:
-        names = sorted((e.name for e in os.scandir(results_dir()) if e.is_dir()), reverse=True)
-    except OSError:
-        names = []
+    # 시뮬레이션 run은 이름이 실측 run 이름 + 접미사라서, 이름순으로 정렬하면 바로 그 실측 run 옆에 온다
+    names = sorted(_names(results_dir(), False) + _names(sim_dir(), True), reverse=True)
     for n in names:
         if not RUN_NAME.match(n):  # exp07_meta처럼 run이 아닌 디렉토리
             continue
-        d = os.path.join(results_dir(), n)
+        d = run_dir(n)
         st, age = state_of(d, now)
         info = parse_name(n)
         info.update(name=n, state=st, idle_s=age, excluded=exclusion_reasons(n, excl))

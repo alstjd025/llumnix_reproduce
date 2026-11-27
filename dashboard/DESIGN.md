@@ -83,6 +83,26 @@ def run_xxx(ctx):          # cluster 검사는 ctx가 None, run 검사는 dict(n
 `PLAYWRIGHT_BROWSERS_PATH=/home/nxclab/tools/pw-browsers /home/nxclab/tools/dashboard-venv/bin/python tests/screenshot.py <디렉토리> '#/runs'`
 (콘솔 오류가 있으면 종료 코드 1).
 
+## 시뮬레이션 run (2026-11-27 사용자 요청)
+
+BLIS로 실측 run을 재현한 시뮬레이션도 같은 화면에서 본다. 사용자가 실측과 시뮬의 지표를 눈으로 비교하기 위해서다.
+
+- **어디서 읽나**: `config.yaml`의 `paths.sim_results`(= `/NHNHOME/nxclab_simreplay/sim_results`). 실측 `results/`와 섞지 않는다.
+- **이름**: `<재현한 실측 run 이름>__sim_<tag>`. 이름순 정렬에서 실측 run 바로 옆에 온다. `sources/runs.py`의 `parse_name`이 접미사를 떼고
+  실측과 같은 규칙으로 읽은 뒤 `sim`, `sim_tag`, `sim_of`를 더하고 arm 표시 이름 앞에 `[SIM]`을 붙인다. 그래서 ④ 비교 화면에서 실측과
+  한 칸으로 평균되지 않는다.
+- **만드는 법**: `analysis_scripts/sim/run_policy_sim.sh`(시뮬레이션 → `sim_dashboard_dir.py` → 채점). 디렉토리 구성은 실측과 같다
+  (metrics.csv, tbt_events.jsonl, run_config.json(+`simulation` 블록), request_ids.jsonl, server_metrics/의 엔진·게이트웨이·결정 로그)
+  이고 `sim_manifest.json`에 BLIS·정책 host 바이너리 md5, 스케줄러 인자, step 시간 식, scenario, 입력 md5가 있다. 시뮬레이션이 만든 줄에는
+  전부 `"sim": true`(결정 로그는 `[sim]`)가 붙는다.
+- **시뮬레이션에 없는 값**: scheduler.jsonl(스케줄러 CMS 값 — in-flight 장부를 더한 값이라 시뮬레이터가 내보내지 않는다), prefix cache
+  적중률, 대시보드 기록기의 FluidServe 내부 값, 시각별 preemption(총합이 0이 아니면). 화면은 이 칸을 비워 두고 그렇다고 적는다.
+- **화면**: 목록과 run 상세에 SIM 표시. `#/simcmp/<시뮬 run>`(실측 vs 시뮬레이션) — 지표마다 판정(|시뮬 − 실측 평균| > max(문턱,
+  실측 반복 범위); 실측 반복은 arm·워크로드·도착률·측정 시간이 같은 실측 run), 시간에 따른 결과·엔진 시계열·인스턴스별 클래스 구성·결정을
+  왼쪽 실측, 오른쪽 시뮬로 같은 세로축 범위에 그리고, 지연 누적분포는 실선 실측·점선 시뮬로 겹친다.
+- **엔진 포트**: run 디렉토리에 있는 `engine_<port>.jsonl`에서 읽는다(`timeseries.engine_ports`). 8B 함대(8대)와 큰 시뮬레이션을 위해
+  설정값(4대)에 묶지 않는다.
+
 ## 알아 둘 함정
 
 - ECharts에서 두 축이 모두 `value`이면 쌓기(stack)가 가로축에 적용된다. 시간축은 `type: "time"`(ms)로 둔다(`lib/charts.js`).

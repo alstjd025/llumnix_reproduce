@@ -9,6 +9,9 @@ paths:
   repo: /home/nxclab/llumnix_reproduce
   exp_root: /home/nxclab/llumnix_reproduce/Agent_applications/agent_motivation_experiment
   results: /home/nxclab/llumnix_reproduce/Agent_applications/agent_motivation_experiment/results
+  # BLIS 시뮬레이션 run(2026-11-27 사용자 요청). 실측 results/와 따로 둔다. 이름이 '<실측 run 이름>__sim_<tag>'이고
+  # sim_manifest.json이 있다. 화면은 이 run에 SIM 표시를 붙이고, 비교 화면에서 같은 이름의 실측 run과 나란히 보여 준다.
+  sim_results: /NHNHOME/nxclab_simreplay/sim_results
   analysis: /home/nxclab/llumnix_reproduce/Agent_applications/agent_motivation_experiment/analysis_scripts/request_level
   excluded_runs: /home/nxclab/llumnix_reproduce/ms_dev/data/excluded_runs.tsv
   deployed_scheduler: /home/nxclab/llumnix_reproduce/bin/scheduler-exp07

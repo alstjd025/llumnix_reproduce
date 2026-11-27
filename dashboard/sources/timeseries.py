@@ -214,6 +214,17 @@ def scheduler_series(sm_dir, t0, inst_to_port):
     return out
 
 
+def engine_ports(sm_dir, default=()):
+    """run 디렉토리에 있는 엔진 파일의 포트. 70B 함대는 4대(8000~8003), 8B 함대는 8대, 시뮬레이션은 그보다 많을 수 있다.
+    파일이 하나도 없으면 설정값(default)을 쓴다."""
+    try:
+        ports = sorted(int(f[len("engine_"):-len(".jsonl")]) for f in os.listdir(sm_dir)
+                       if f.startswith("engine_") and f.endswith(".jsonl") and f[len("engine_"):-len(".jsonl")].isdigit())
+    except OSError:
+        ports = []
+    return ports or list(default)
+
+
 def run_t0(sm_dir):
     """모든 그래프의 시간 0. 수집기가 처음 쓴 줄의 시각이다(게이트웨이 파일 → 엔진 파일 순으로 찾는다)."""
     for f in ("gateway.jsonl", "engine_8000.jsonl", "scheduler.jsonl"):
