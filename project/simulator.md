@@ -155,6 +155,15 @@ BLIS의 oracle 도구는 0.33을 대상으로 만들어져 있어 0.12로 옮기
 배율 하나로 맞추면 실측을 재현하지 못한다(수치는 `evidence.md` §14). 틀리는 곳은 동시 decode가 많은 인스턴스의 step 증가, context가 긴 요청의 꼬리,
 첫 토큰 시간, preemption이다. **다음은 step 단위 보정 데이터(GPU)로 step 시간 함수를 맞추는 것이다.**
 
+## 5.2 지금 상태 (2026-11-27)
+
+- **정책 포함 시뮬레이션이 동작한다**(EXP-181): 실제 FluidServe·PolyServe·Llumnix 정책 코드를 정책 host(`feat/simhost`)로 가상 시각에서 부르고, 인스턴스 상태는 Llumnix가 엔진 안에서
+  계산하는 방식 그대로(`sim/llumnixstatus`) 만든다. 70B × 4 한 시간 trace가 5~7분.
+- **FluidServe 두 run(D3 v0.61, v0.6)은 모든 지표가 실측과 같다. PolyServe는 일부 지표가 다르다**(`evidence.md` §16).
+- **step 시간 식**: v1(통제 측정 칸으로 맞춤)을 쓴다. 남은 오차는 인스턴스별 ±5~10 %이고, 원인 하나를 찾았다 — 측정 칸은 무작위 prompt라 prefix 공유가 없었는데, 실제 워크로드는
+  논리 context가 물리 KV의 1.3~1.85배이고 공유가 많을수록 decode가 식보다 빠르다(EXP-180 2차). 공유 비율을 통제한 측정이 다음 GPU 작업이다. cascade attention은 쓰이지 않는다(FlashInfer on B200).
+- **검증 범위**: 70B TP=2 × 4, `shift` trace 계열, 각 1회. 단일 클래스 trace(EXP-164·165)로 trace를 바꿔 검증하는 중. 8B는 보정 전.
+
 ## 6. 보정 — 무엇을, 언제 다시 하나 (2026-11-26 계획, 실행은 사용자 명령 뒤)
 
 **무엇을**: BLIS가 출처를 "측정이 아님"으로 표시했거나 값이 없는 step 시간 계수다. 우리 scenario에서 BLIS가 쓰는 계수 43개 중 측정 29, 가정 9,
