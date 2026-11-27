@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"llumnix/cmd/scheduler/app/options"
 	"llumnix/pkg/cms"
 	"llumnix/pkg/consts"
+	"llumnix/pkg/metrics"
 	"llumnix/pkg/scheduler/policy"
 	"llumnix/pkg/types"
 )
@@ -141,6 +145,9 @@ type reply struct {
 	Decision string `json:"decision,omitempty"`
 	Instance string `json:"instance"`
 	Reason   string `json:"reason,omitempty"`
+	// Metrics answers the metrics op: the scheduler's scheduler_fluidserve_* values, keyed
+	// "<name>|<label>=<value>,..." as the dashboard recorder keys them.
+	Metrics map[string]float64 `json:"metrics,omitempty"`
 }
 
 func okReply() reply {
@@ -188,6 +195,15 @@ func (h *host) handle(line []byte) reply {
 		// What the scheduler's /complete handler does, and nothing else.
 		policy.Residency().Complete(m.ID)
 		return okReply()
+	case "metrics":
+		// What the dashboard recorder scrapes from the scheduler's /metrics every 2 s during a
+		// measured run (dashboard/sources/recorder.py), so a simulation can be compared with it
+		// value by value. Reads the registry only; it changes no policy state.
+		m, err := fluidserveMetrics()
+		if err != nil {
+			return errReply(err)
+		}
+		return reply{Metrics: m}
 	case "release":
 		if m.ID == "" {
 			return errReply(fmt.Errorf("release: id is required"))
@@ -380,6 +396,33 @@ func keysOf(raw json.RawMessage) (map[string]bool, error) {
 	}
 	for k := range m {
 		out[k] = true
+	}
+	return out, nil
+}
+
+// fluidserveMetrics renders the scheduler's Prometheus handler and keeps the lines the dashboard
+// recorder keeps: scheduler_fluidserve_* without histogram buckets, labels without quotes.
+func fluidserveMetrics() (map[string]float64, error) {
+	rec := httptest.NewRecorder()
+	metrics.NewPrometheusHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	out := map[string]float64{}
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "scheduler_fluidserve_") || strings.Contains(line, "_bucket") {
+			continue
+		}
+		i := strings.LastIndexByte(line, ' ')
+		if i < 0 {
+			continue
+		}
+		v, err := strconv.ParseFloat(line[i+1:], 64)
+		if err != nil {
+			continue
+		}
+		key := line[:i]
+		if j := strings.IndexByte(key, '{'); j >= 0 && strings.HasSuffix(key, "}") {
+			key = key[:j] + "|" + strings.ReplaceAll(key[j+1:len(key)-1], `"`, "")
+		}
+		out[key] = v
 	}
 	return out, nil
 }
