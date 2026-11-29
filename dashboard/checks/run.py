@@ -29,14 +29,15 @@ def run_rate(ctx):
     return Result("fail" if abs(off) > TH["rate_off_frac"] else "ok", f"{100 * off:+.1f}%", ev)
 
 
-@check("run_engines", "run", "엔진 4대가 끝까지 토큰을 만들었습니다",
-       "포트가 뜨지 않은 엔진도 메트릭 파일은 생깁니다(모든 값이 None). 엔진 1대로 8분 동안 돈 조건이 정상처럼 보인 일이 있습니다")
+@check("run_engines", "run", "메트릭 파일이 있는 엔진이 모두 끝까지 토큰을 만들었습니다",
+       "포트가 뜨지 않은 엔진도 메트릭 파일은 생깁니다(모든 값이 None). 엔진 1대로 8분 동안 돈 조건이 정상처럼 보인 일이 있습니다. "
+       "예전에는 엔진 수를 4로 고정해 8B 함대(8대)와 큰 시뮬레이션이 실패로 보였다(2026-11-29에 고침)")
 def run_engines(ctx):
     s = _s(ctx)
     if not s:
         return None
     nf, nl = s.get("engine_files"), s.get("engines_advancing")
-    ok = nf == 4 and nl == 4
+    ok = bool(nf) and nl == nf
     return Result("ok" if ok else "fail", f"메트릭 파일 {nf}개, 생성 토큰이 늘어난 엔진 {nl}대")
 
 

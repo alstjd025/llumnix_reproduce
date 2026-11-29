@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import queue
 import threading
 import time
@@ -116,6 +117,23 @@ def summary_nowait(name, info):
     return dict(score_state="scored", score=score, checks=None, engines=None, preemptions=None, summarizing=True)
 
 
+_FAMILIES = [("fs", "FluidServe"), ("polyserve", "PolyServe"), ("slot", "Llumnix SLO"), ("llmd", "llm-d"),
+             ("loadbalance", "Llumnix"), ("vllm", "vLLM*")]
+_VERSION = re.compile(r"v\d+(?:\.\d+)*(?:-후보\d+)?")
+
+
+def _family_version_model(r, cfg):
+    """결과 페이지 필터용: arm 코드의 접두어로 정책 계열, arm 표시 이름에서 버전(v0.6, v0.6-후보1 …), run_config의 model에서
+    모델 크기(70B, 8B …). arm 표시 이름이 config에 없으면 버전은 비운다."""
+    arm = r.get("arm") or ""
+    fam = next((f for pre, f in _FAMILIES if arm.startswith(pre)), "기타")
+    label = (r.get("arm_label") or "").replace("[SIM] ", "")
+    m = _VERSION.search(label) if fam == "FluidServe" else None
+    ver = m.group(0) if m else ("" if fam != "FluidServe" else "버전 미기재")
+    mm = re.search(r"(\d+)[Bb]\b", str((cfg or {}).get("model") or ""))
+    return fam, ver, (mm.group(1) + "B") if mm else ""
+
+
 @router.get("/runs")
 def list_runs():
     out = []
@@ -123,6 +141,8 @@ def list_runs():
     real_names = {r["name"] for r in allr if not r.get("sim")}
     for r in allr:
         row = dict(r)
+        d = runs.run_dir(r["name"])
+        row["family"], row["version"], row["model"] = _family_version_model(r, runs.run_config(d))
         if r.get("sim"):
             # SIM-06 runs simulate scaled synthetic inputs: there is no measured run to compare with
             row["sim_of_exists"] = r.get("sim_of") in real_names
@@ -136,9 +156,11 @@ def list_runs():
             row["checks"] = [dict(id=c["id"], status=c["status"], title=c["title"], summary=c["summary"])
                              for c in (s.get("checks") or [])]
             row["summarizing"] = bool(s.get("summarizing"))
+        else:
+            row["score_state"] = r["state"]
         if r.get("sim"):
-            # 시뮬레이션 run의 시각축은 재현한 실측 run에 맞춰져 있다(첫 표본 = 실측 수집기 시작). 그래서 시작 시각은 실측 run의 시각이고,
-            # 끝은 디렉토리 수정 시각(시뮬레이션을 만든 때)이 아니라 시뮬레이션의 마지막 표본이다. 만든 시각은 따로 둔다.
+            # 시뮬레이션 run의 시각축(server_metrics의 t)은 재현한 실측 run에 맞춰져 있다(첫 표본 = 실측 수집기 시작). 끝은 디렉토리
+            # 수정 시각이 아니라 시뮬레이션의 마지막 표본이다.
             d = runs.run_dir(r["name"])
             try:
                 with open(os.path.join(d, "server_metrics", "gateway.jsonl"), "rb") as f:
@@ -148,8 +170,21 @@ def list_runs():
                 pass
             man = runs.sim_manifest(d) or {}
             row["sim_created"] = man.get("created")
-        else:
-            row["score_state"] = r["state"]
+            # 목록의 "시작"과 정렬 기준은 시뮬레이션을 실행한 시각이다(사용자 요청 2026-11-29). 재현한 실측 run의 시각은 따로 둔다.
+            # 끝 시각도 같은 만큼 옮겨, "걸린 분"(끝 - 시작)이 시뮬레이션한 trace 길이로 남게 한다.
+            sim_ts = None
+            try:
+                sim_ts = time.mktime(time.strptime(man["created"], "%Y-%m-%d %H:%M:%S"))
+            except (KeyError, TypeError, ValueError):
+                try:
+                    sim_ts = os.path.getmtime(os.path.join(d, "sim_manifest.json"))
+                except OSError:
+                    sim_ts = None
+            if sim_ts is not None and row.get("start_ts"):
+                row["real_start_ts"] = row["start_ts"]
+                if row.get("end_ts"):
+                    row["end_ts"] = sim_ts + (row["end_ts"] - row["start_ts"])
+                row["start_ts"] = sim_ts
         out.append(row)
     return jsonable(out)
 

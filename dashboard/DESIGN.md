@@ -103,6 +103,15 @@ BLIS로 실측 run을 재현한 시뮬레이션도 같은 화면에서 본다. �
 - **엔진 포트**: run 디렉토리에 있는 `engine_<port>.jsonl`에서 읽는다(`timeseries.engine_ports`). 8B 함대(8대)와 큰 시뮬레이션을 위해
   설정값(4대)에 묶지 않는다.
 
+## 결과 페이지의 정렬과 필터 (2026-11-29 사용자 요청)
+
+- **기본 정렬은 "시작"의 최신순**이다. 실측 run의 시작은 수집기가 처음 기록한 시각, **SIM run의 시작은 시뮬레이션을 실행한 시각**(`sim_manifest.json`의 `created`, 없으면
+  그 파일의 수정 시각)이고 재현한 실측 run의 시각은 그 아래에 작게 적는다. "걸린 분"은 SIM run에서 시뮬레이션한 trace 길이다. 시각축 그래프(server_metrics의 t)는 그대로 실측 run의 시각축이다.
+- **필터**(`web/pages/runs.js`): 종류(실측/시뮬레이션), 정책(arm 코드 접두어로: `fs` FluidServe, `polyserve` PolyServe, `slot` Llumnix SLO, `llmd` llm-d, `loadbalance` Llumnix,
+  `vllm` vLLM*), 버전(arm 표시 이름에서 `v0.6`, `v0.6-후보1` 같은 꼴; FluidServe arm의 표시 이름이 `config.yaml`에 없거나 버전이 없으면 "버전 미기재"), 모델(run_config의 model에서 70B/8B),
+  워크로드(run 이름), 날짜 범위(시작 기준). 값은 `api/runs.py`의 `_family_version_model`이 붙인다 — `sources/`를 고치면 모든 run의 요약 캐시가 다시 계산되므로 API 층에 두었다.
+- 새 arm은 `config.yaml`의 `arms`에 "FluidServe vX.Y …" 꼴로 이름을 적어야 버전 필터에 잡힌다.
+
 ## 알아 둘 함정
 
 - ECharts에서 두 축이 모두 `value`이면 쌓기(stack)가 가로축에 적용된다. 시간축은 `type: "time"`(ms)로 둔다(`lib/charts.js`).
@@ -119,6 +128,8 @@ BLIS로 실측 run을 재현한 시뮬레이션도 같은 화면에서 본다. �
   뒤의 drain 구간에서 판정을 보류한다(`checks/live.py`의 `_phase`). 그러지 않으면 정상 run이 fail로 보인다.
 - 체인이 정상 종료했는지는 마지막 줄 형식이 드라이버마다 달라서("… CHAIN DONE", "[exp108] rep1 <arm> DONE") 마지막 다섯 줄 안의
   DONE과 그 뒤의 ABORT/FAILED 유무로 판정한다.
+- 목록 API(`/api/runs`)에서 `if 끝난 run … else …` 사이에 블록을 끼워 넣다가 `else`가 다른 조건에 붙어, 실측 run 236개의 채점 상태가 "scored" 대신 "done"으로
+  나간 일이 있다(2026-11-29, 몇 시간 뒤 발견). API를 고친 뒤에는 `score_state` 분포를 한 번 본다.
 - 시스템의 오래된 `websockets` 패키지가 uvicorn과 맞지 않아 `ws="none"`으로 띄운다(웹소켓을 쓰지 않는다).
 
 ## 계획 (2026-10-12)
