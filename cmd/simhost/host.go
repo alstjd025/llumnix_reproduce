@@ -148,6 +148,9 @@ type reply struct {
 	// Metrics answers the metrics op: the scheduler's scheduler_fluidserve_* values, keyed
 	// "<name>|<label>=<value>,..." as the dashboard recorder keys them.
 	Metrics map[string]float64 `json:"metrics,omitempty"`
+	// DecideNs answers the schedule op: wall time of the policy's Schedule call alone (no JSON),
+	// so the simulator can report the decision time a real scheduler would spend (SIM-06).
+	DecideNs int64 `json:"decide_ns,omitempty"`
 }
 
 func okReply() reply {
@@ -355,7 +358,16 @@ func (h *host) schedule(raw json.RawMessage) reply {
 	}
 	req.SchedulingResult = nil
 
+	decideStart := time.Now()
 	err := h.pol.Schedule(&req)
+	decideNs := time.Since(decideStart).Nanoseconds()
+	rep := h.decision(&req, err)
+	rep.DecideNs = decideNs
+	return rep
+}
+
+// decision turns the policy's result into the reply the simulator reads.
+func (h *host) decision(req *types.SchedulingRequest, err error) reply {
 	switch {
 	case err == nil && len(req.SchedulingResult) > 0:
 		eps := make([]string, 0, len(req.SchedulingResult))
