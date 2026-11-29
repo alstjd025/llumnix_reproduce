@@ -1086,3 +1086,27 @@ step 시간은 SIM-02 v1(통제 측정 칸으로만 맞춘 식; 이 세 run의 �
 - 기준선은 모두 다른 세션이고, 일부(PolyServe·Llumnix SLO)는 옛 gateway에서 쟀다. 70B 섞인 trace에서는 gateway를 바꿔도 PolyServe 값이 같았다(§11.2).
 - coding agent만·자료 조사만의 FluidServe는 v0.61 측정이다.
 - 근거 파일: `Agent_applications/agent_motivation_experiment/experiments/EXP-180_single-class-v061.md`, 체인 로그 `/home/nxclab/tools/exp180_chain.log`, run별 요약 `/home/nxclab/scratch/exp180/runstat.py`.
+
+## 17. 시뮬레이터 정확도 표 — 70B TP=2 × 4대, 실측이 있는 모든 조건 (SIM-07, 2026-11-29)
+
+시뮬레이션 수치와 실측 수치를 나란히 놓은 것이다. 시뮬레이터 구성은 SIM-06(규모 확대)과 같다: step 식 v6, 결정론적(같은 입력이면 같은 출력), 실제 정책 코드를 정책 host에서 부른다.
+실측은 대시보드 ladder95 점수, 같은 arm·workload의 모든 반복. 판정은 지표마다 |시뮬 − 실측 평균| > max(문턱, 실측 반복 범위)이면 "다르다"(문턱: 모든 도착·거절률·클래스별 모든 도착 4점,
+admitted·클래스별 admitted 1점, goodput 5 %). 근거 `Agent_applications/.../experiments/SIM-07_accuracy-table-70b.md`, 표 생성 `analysis_scripts/sim/sim07_table.py`.
+
+| 정책 | 혼합 한 시간 trace (지표 10개) | chat만 (4) | deepresearch만 (4) | swe만 (4) |
+|---|---|---|---|---|
+| FluidServe v0.62 | 실측 84.58 [84.33–84.82] (2회, v0.61) / 시뮬 84.84 — 다른 지표 0 | 72.21 [71.95–72.48] (2) / 73.17 — 0 | 43.62 [43.37–43.87] (2, v0.61) / 42.79 — 0 | 65.24 [65.13–65.34] (2, v0.61) / 64.55 — 0 |
+| PolyServe | 53.75 [53.37–54.04] (4) / 52.81 — 4 | 19.93 [19.44–20.43] (2) / 20.25 — 0 | 31.66 [31.60–31.72] (2) / 31.83 — 0 | 42.05 [41.98–42.12] (2) / 41.44 — 0 |
+| Llumnix SLO | 43.65 [43.53–43.79] (3) / 44.55 — 4 | 21.48 [21.41–21.55] (2) / 21.69 — 0 | 0.46 [0.45–0.47] (2) / 0.44 — 0 | 2.65 [2.64–2.66] (2) / 2.63 — 0 |
+| FluidServe v0.6 | 81.26 [80.60–81.90] (4) / 81.52 — 0 | 68.16 [67.89–68.42] (2) / 69.49 — 0 | 38.10 [37.86–38.32] (3) / 37.22 — 1 | 54.04 [53.78–54.24] (3) / 53.52 — 0 |
+
+- 값은 모든 도착 %: 실측 평균 [범위] (반복 수) / 시뮬레이션.
+- **v0.62 행의 실측 중 혼합·deepresearch만·swe만은 v0.61 run이다.** 두 버전의 차이는 비어 있는 인스턴스의 사용량 문턱을 유지하느냐(v0.61) 0으로 두느냐(v0.62) 하나이고,
+  이 세 trace의 v0.61 실측 6개 run에서는 어느 엔진도 2.1분 넘게 비지 않았다(lock-out이 있었던 chat만 v0.61 실측은 55.6분·34.4분). 시뮬레이터에서도 deepresearch만·swe만은
+  두 버전의 정책 출력이 바이트 단위로 같다.
+- **다른 지표는 모두 혼합 trace에서 과부하인 클래스의 admitted 쪽이다.** PolyServe: admitted +2.70, 거절률 +4.70, chat admitted +2.15, deepresearch 모든 도착 +5.31.
+  Llumnix SLO: admitted +2.26, chat admitted +5.64, deepresearch 모든 도착 −7.09, deepresearch admitted −15.55(원인 미확인).
+- **모든 도착의 정책 순위는 네 trace 모두 실측과 같다.** 혼합 trace의 격차 FluidServe − PolyServe: 실측 30.83 [30.29–31.45], 시뮬 32.03. FluidServe − Llumnix SLO: 실측 40.93, 시뮬 40.29.
+- 같은 trace를 v0.61 run의 요청 표(SIM-06의 4대 점, swe 예산 75로 바꿈)로 돌린 PolyServe는 56.16(다른 지표 2: admitted +2.34, chat admitted +3.23). 요청 표에는 그 run에서 관찰된 출력 길이가 들어간다.
+- **한계**: 70B × 4대 하나의 규모, 한 시간 trace 네 계열. llm-d(BLIS가 논문 구성을 지원하지 않음)와 Llumnix load-balance(이 서버에 70B 실측 run 없음)는 빠졌다. v0.61의 lock-out처럼
+  "어느 순간 인스턴스가 비는지"에 달린 결함 경로는 시뮬레이터가 실측을 따라가지 못한다(혼합 trace에서는 시뮬에서만 일어나고, chat만에서는 실측에서만 일어났다).
