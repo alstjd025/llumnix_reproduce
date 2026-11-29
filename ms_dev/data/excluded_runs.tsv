@@ -27,3 +27,9 @@ exp53smoke	연쇄 스크립트의 smoke 조건
 260905_0015_exp114kv0r1_loadbalance_t75_rpm_15000	EXP-114. 부하 생성기가 요청한 도착의 54.2%만 발생시켰다(65,087 / 120,000). 거절하지 않는 정책을 250 req/s 로 밀자 응답이 느려져 클라이언트가 따라가지 못한 것이고, 그 run 의 offered 28.7 과 함대 총출력 33,677 tok/s 는 정책이 아니라 부하 생성기를 잰 값이다. 같은 도착률의 FluidServe 두 run 은 100.0% 를 발생시켰다
 260905_0232_exp114kv0r2_loadbalance_t75_rpm_15000	EXP-114. client connection exhausted 6,570 건(그리고 grace cut 9,717). 위와 같은 형태이고 도착은 100% 발생했으나 연결이 고갈됐다. offered 58.7 은 함대의 값이 아니다. 250 req/s 의 load-balance 는 두 반복 모두 무효이므로 그 칸은 비워 둔다
 260912_1125_exp131r2_fsv3t75norej_t75_rpm_2100	EXP-131. 스케줄러 설정이 run 중에 덮어써졌다. 조건 시작 +125초(03:26:42 KST)에 다른 목적의 set_scheduler_profiling.py 호출이 배포 spec 을 다시 써서 enable-shed 가 true, enable-force 가 false 로 바뀌었다 — arm 의 정반대다. 저장된 scheduler_deploy_exp131r2_fsv3t75norej_t75.yaml 이 그 값이고, shed_reason 카운터가 정확히 +125 초에 0 을 벗어난다. 기동 줄은 올바른 설정을 찍었으므로 로그만으로는 안 보인다.
+261123_2138_sim06k1_polyservept75_shift__sim_v6	[SIM] SIM-06 무효: PolyServe에 FluidServe run의 SLO 표기(swe 25 = 클래스 이름표)가 들어갔다. PolyServe는 이것을 swe 토큰당 예산 25 ms로 읽는다. swe 75로 고친 재실행은 __sim_v6s75 (2026-11-29)
+261123_2138_sim06k2_polyservept75_shift__sim_v6	[SIM] SIM-06 무효: PolyServe에 FluidServe run의 SLO 표기(swe 25 = 클래스 이름표)가 들어갔다. PolyServe는 이것을 swe 토큰당 예산 25 ms로 읽는다. swe 75로 고친 재실행은 __sim_v6s75 (2026-11-29)
+261123_2138_sim06k4_polyservept75_shift__sim_v6	[SIM] SIM-06 무효: PolyServe에 FluidServe run의 SLO 표기(swe 25 = 클래스 이름표)가 들어갔다. PolyServe는 이것을 swe 토큰당 예산 25 ms로 읽는다. swe 75로 고친 재실행은 __sim_v6s75 (2026-11-29)
+261123_2138_sim06k8_polyservept75_shift__sim_v6	[SIM] SIM-06 무효: PolyServe에 FluidServe run의 SLO 표기(swe 25 = 클래스 이름표)가 들어갔다. PolyServe는 이것을 swe 토큰당 예산 25 ms로 읽는다. swe 75로 고친 재실행은 __sim_v6s75 (2026-11-29)
+261122_0648_sim06k1p_polyservept75_shift__sim_v6	[SIM] SIM-06 입력 바탕 확인용(PolyServe run 자체의 표). 규모 비교에는 쓰지 않는다
+261122_0648_sim06k1p_fsxdual62_shift__sim_v62	[SIM] SIM-06 입력 바탕 확인용. 규모 비교에는 쓰지 않는다
