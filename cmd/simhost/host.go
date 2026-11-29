@@ -413,13 +413,15 @@ func keysOf(raw json.RawMessage) (map[string]bool, error) {
 }
 
 // fluidserveMetrics renders the scheduler's Prometheus handler and keeps the lines the dashboard
-// recorder keeps: scheduler_fluidserve_* without histogram buckets, labels without quotes.
+// recorder keeps: scheduler_fluidserve_* without histogram buckets, labels without quotes, and the
+// PolyServe counterparts scheduler_polyserve_* (placement stages, refusals, tier membership; SIM-06).
 func fluidserveMetrics() (map[string]float64, error) {
 	rec := httptest.NewRecorder()
 	metrics.NewPrometheusHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	out := map[string]float64{}
 	for _, line := range strings.Split(rec.Body.String(), "\n") {
-		if !strings.HasPrefix(line, "scheduler_fluidserve_") || strings.Contains(line, "_bucket") {
+		if !(strings.HasPrefix(line, "scheduler_fluidserve_") || strings.HasPrefix(line, "scheduler_polyserve_")) ||
+			strings.Contains(line, "_bucket") {
 			continue
 		}
 		i := strings.LastIndexByte(line, ' ')
