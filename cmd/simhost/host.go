@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -429,7 +430,10 @@ func fluidserveMetrics() (map[string]float64, error) {
 			continue
 		}
 		v, err := strconv.ParseFloat(line[i+1:], 64)
-		if err != nil {
+		if err != nil || math.IsInf(v, 0) || math.IsNaN(v) {
+			// JSON has no encoding for +-Inf or NaN, and one such gauge made the reply
+			// unencodable and the host exit (SIM-06, 128 instances, a -Inf at t = 394 s).
+			// The gauge is left out of that sample.
 			continue
 		}
 		key := line[:i]
