@@ -168,6 +168,18 @@ BLIS의 oracle 도구는 0.33을 대상으로 만들어져 있어 0.12로 옮기
   논리 context가 물리 KV의 1.3~1.85배이고 공유가 많을수록 decode가 식보다 빠르다(SIM-02 2차). 공유 비율을 통제한 측정이 다음 GPU 작업이다. cascade attention은 쓰이지 않는다(FlashInfer on B200).
 - **검증 범위**: 70B TP=2 × 4, `shift` trace 계열, 각 1회. 단일 클래스 trace(EXP-164·165)로 trace를 바꿔 검증하는 중. 8B는 보정 전.
 
+## 5.3 우리가 BLIS에 더한 모델링 선택 (fork `fluidserve-sim`; upstream에 없는 것, 2026-11-29 정리)
+
+결과를 보고할 때 "BLIS의 모델"이 아니라 우리 선택이라고 밝혀야 하는 것들이다. 각 항목의 근거는 괄호의 SIM 기록에 있다.
+
+| 항목 | 무엇을 하나 | 왜 | upstream |
+|---|---|---|---|
+| step 시간 식 `BLIS_STEP_MODEL` | BLIS cost model 대신, 통제 측정 칸으로 맞춘 식으로 step 시간을 정한다(사용 중인 KV + 공유 재읽기 0.41배 + prefill 항, × 1.0526) | 우리 엔진(vLLM 0.12 + Llumnix, B200)의 step 시간을 1~3 %로 맞추기 위해 (SIM-02, SIM-04) | 없음. upstream은 roofline 기반 cost model |
+| step 시간 흔들림 `BLIS_STEP_NOISE`, `BLIS_STEP_NOISE_SEED` | 식의 값에 평균을 바꾸지 않는 무작위 배율 exp(e − σ²/2)를 곱한다. e는 인스턴스마다 AR(1), 70B σ 0.05·φ 0.15, 8B σ 0.05·φ 0.45. 시드로 재현 가능 | 실측 step은 식 주변에 흩어지고(엔진 재생), 되먹임이 있는 정책(v0.61)은 그 흩어짐에 따라 결과가 갈린다. 결정론적 1회는 분포의 표본 하나다 (SIM-05) | 없음. upstream의 `--seed`는 가상 workload 생성·클러스터 준비 시각·llm-d 라우터·SGLang 무작위 대기열 정책을 흔들고, step 시간은 흔들지 않는다. 우리 정책 포함 모드에서는 upstream 시드의 영향이 사실상 없다 |
+| vLLM 0.12 맞춤 다섯 가지 | 첫 chunk admission, 토큰 예산 8192, block 16, KV 용량, free block 순서, EOS 뒤 한 step | 우리 엔진은 0.12, BLIS는 0.34 (4.1절, SIM-01·03) | 없음(0.34 동작) |
+| 정책 포함 모드 `BLIS_POLICY_*` | 실제 Llumnix 정책 코드(정책 host)가 가상 시각으로 결정하고, Llumnix가 엔진 안에서 계산하는 상태를 BLIS 엔진에서 같은 식으로 계산한다 | 정책을 다시 구현하지 않기 위해 (SIM-03) | 없음 |
+| 사용자 집단 겹치기 `scale_trace.py` | 함대 N대에 4대분 사용자 집단 N/4개. 집단마다 같은 λ(t)의 독립 Poisson 도착, 첫 user 메시지 앞 집단 표시 | 큰 함대의 trace (SIM-06) | 해당 없음(우리 입력 도구) |
+
 ## 6. 보정 — 무엇을, 언제 다시 하나 (2026-11-26 계획, 실행은 사용자 명령 뒤)
 
 **무엇을**: BLIS가 출처를 "측정이 아님"으로 표시했거나 값이 없는 step 시간 계수다. 우리 scenario에서 BLIS가 쓰는 계수 43개 중 측정 29, 가정 9,
