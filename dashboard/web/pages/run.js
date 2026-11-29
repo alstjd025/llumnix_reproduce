@@ -19,7 +19,7 @@ export async function render(el, { name }) {
       ${info.excluded?.length ? badge("warn", "제외 목록: " + info.excluded.join(" / ")) : ""}</div>
     ${info.sim ? `<div class="panel" style="border-left:4px solid #e15759;margin:8px 0">${badge("warn", "SIM")} <b>BLIS 시뮬레이션 run입니다 (실측 아님).</b>
       재현 대상 실측 run: ${info.sim_of_exists ? `<a class="mono" href="#/run/${encodeURIComponent(info.sim_of)}">${esc(info.sim_of)}</a>` : `<span class="mono">${esc(info.sim_of)}</span> (목록에 없음)`}
-      · <a href="#/simcmp/${encodeURIComponent(name)}"><b>실측과 나란히 비교</b></a>
+      ${info.sim_of_exists ? `· <a href="#/simcmp/${encodeURIComponent(name)}"><b>실측과 나란히 비교</b></a>` : `· <b>키운 합성 입력(SIM-06 규모 실험)</b>이라 대조할 실측 run이 없습니다. 같은 크기의 정책끼리는 비교 페이지에서 <span class="mono">*${esc((info.session || ""))}_*</span>로 볼 수 있습니다`}
       <div class="note">step 시간 식 <span class="mono">${esc((info.sim_manifest?.step_model || "").split("/").pop())}</span> · BLIS <span class="mono">${esc(info.sim_manifest?.blis_commit || "")}</span>
       · 스케줄러 CMS 값·prefix cache 적중률·FluidServe 내부 값은 시뮬레이션에 없습니다</div></div>` : ""}
     <h2>메모 <span class="muted" style="font-weight:400;font-size:12px">— project/notes/runs/에 파일로 남습니다</span></h2><div id="r-note"></div>
@@ -65,7 +65,7 @@ function scoreHtml(d) {
     ${card("admitted 기준 달성률", fmt(s.admitted) + "%", "받아들인 요청만")}
     ${card("거절률", fmt(s.rejected_pct) + "%", "")}
     ${card("token goodput", fmt(s.goodput_tok_s, 0), "마감 안 토큰/s · 처리량 " + fmt(s.throughput_tok_s, 0))}
-    ${card("preemption", fmt(d.preemptions, 0), "엔진 4대 합 · 세션 간 비교 금지")}
+    ${card("preemption", fmt(d.preemptions, 0), "엔진 전체 합 · 세션 간 비교 금지")}
     ${card("요청", fmt(s.n, 0), `미완료 ${fmt(s.n_cutoff, 0)} · 실제 ${fmt(s.achieved_rate, 2)} req/s`)}
   </div>
   <div class="panel" style="margin-top:10px"><table><tr><th>클래스</th><th class="num">요청</th><th class="num">모든 도착 %</th><th class="num">admitted %</th><th class="num">거절 %</th></tr>${pc}</table>

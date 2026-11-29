@@ -3,7 +3,8 @@ import { api, esc, fmt, badge, worst, ago, when, resizableColumns } from "../lib
 
 const COLS = [
   { k: "name", t: "run", f: r => (r.sim ? `${badge("warn", "SIM")} ` : "") + `<a href="#/run/${encodeURIComponent(r.name)}" class="mono">${esc(r.name)}</a>`
-    + (r.sim ? ` <a href="#/simcmp/${encodeURIComponent(r.name)}">실측과 비교</a>` : "") },
+    + (r.sim && r.sim_of_exists ? ` <a href="#/simcmp/${encodeURIComponent(r.name)}">실측과 비교</a>` : "")
+    + (r.sim && !r.sim_of_exists ? ` <span class="muted" title="키운 합성 입력(SIM-06 규모 실험) — 대조할 실측 run이 없습니다">합성 입력</span>` : "") },
   { k: "start_ts", t: "시작", num: true, f: r => `<span class="mono">${when(r.start_ts)}</span>` + (r.sim ? `<div class="muted" style="font-size:11px">실측 run의 시각 · 시뮬 생성 ${esc((r.sim_created || "").slice(5, 16))}</div>` : ""),
     tip: "수집기가 처음 기록한 시각(브라우저 시간대). SIM run은 재현한 실측 run의 시각축을 그대로 쓰므로 실측 run의 시작 시각이고, 시뮬레이션을 만든 시각은 아래에 따로 적습니다" },
   { k: "len_min", t: "걸린 분", num: true, f: r => fmt(r.len_min, 0), tip: "시작부터 디렉토리의 마지막 수정까지(엔진 재시작·warmup·drain 포함). SIM run은 시뮬레이션한 trace의 길이(첫 표본부터 마지막 표본까지)" },
@@ -16,7 +17,7 @@ const COLS = [
   { k: "admitted", t: "admitted %", num: true, f: r => fmt(r.admitted), tip: "ladder95, 거절·미완료를 분모에서 뺍니다" },
   { k: "rejected_pct", t: "거절 %", num: true, f: r => fmt(r.rejected_pct) },
   { k: "goodput_tok_s", t: "goodput tok/s", num: true, f: r => fmt(r.goodput_tok_s, 0), tip: "마감을 지킨 토큰 수 / 측정 창" },
-  { k: "preemptions", t: "preempt", num: true, f: r => fmt(r.preemptions, 0), tip: "엔진 4대 합. 세션을 넘어 비교하지 않습니다" },
+  { k: "preemptions", t: "preempt", num: true, f: r => fmt(r.preemptions, 0), tip: "엔진 전체 합. 세션을 넘어 비교하지 않습니다" },
   { k: "n", t: "요청", num: true, f: r => fmt(r.n, 0) },
   { k: "_check", t: "검사", f: r => checkCell(r) },
 ];

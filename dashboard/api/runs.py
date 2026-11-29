@@ -119,8 +119,13 @@ def summary_nowait(name, info):
 @router.get("/runs")
 def list_runs():
     out = []
-    for r in runs.list_runs():
+    allr = runs.list_runs()
+    real_names = {r["name"] for r in allr if not r.get("sim")}
+    for r in allr:
         row = dict(r)
+        if r.get("sim"):
+            # SIM-06 runs simulate scaled synthetic inputs: there is no measured run to compare with
+            row["sim_of_exists"] = r.get("sim_of") in real_names
         if r["state"] == "done":
             s = summary_nowait(r["name"], r)
             row["score_state"] = s["score_state"]

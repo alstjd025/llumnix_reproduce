@@ -102,6 +102,8 @@ arms:
   fsc2h200: FluidServe v0.6-후보2, horizon 200
   llmdslot75: llm-d
   loadbalance: Llumnix
+  fsxdual: FluidServe v0.61 (D3, 사용량 문턱 dual)
+  fsxdual62: FluidServe v0.62 (v0.61 + 빈 인스턴스의 문턱을 0으로)
 
 # 클래스별 SLO 예산(논문 Table 2). tier는 스케줄러 결정 로그의 tier= 값이 어느 클래스인지를 정한다
 # (--fluidserve-class-budgets 25:decode:75,50:decode,100:decode — tier 키는 예산이 아니라 클래스 이름표다).
