@@ -1,0 +1,17 @@
+<h2><span class="no">·</span>데이터 출처 (원고 밖, 검토용)</h2>
+<p style="font-size:13px;color:var(--ink2)">본문의 FluidServe는 v0.62 구성(사용량 문턱 판정 두 쪽 + 아무것도 decode하지 않는 인스턴스의 문턱 변수를 0으로 두는 처리)을 가리킵니다. coding agent만·자료 조사만 trace와 섞인 trace의 FluidServe run은 그 처리를 넣기 전의 구현(v0.61)으로 쟀고, 사용자 결정(2026-11-29)에 따라 v0.62로 셉니다. 본문의 <span class="assume">가정</span> 표시는 아래 "옮겨야 함"과 7.6절의 미측정 항목에 대응합니다.</p>
+<ul style="font-size:13px;color:var(--ink2)">
+<li>섞인 trace 8B 표준 budget: evidence.md §10.1(PolyServe, 미리 빼는 설계 1회와 preemption 52,335, 미리 빼기 + 넘침으로 켜는 문턱 83.60 / 84.28·admitted 95.80 / 96.00·preemption 51,375 / 51,236), §10.2(미리 빼는 설계의 admitted 3회), §13.1(FluidServe, 4.3절의 세 구성, preemption 4,449 / 4,565·4,577 / 3,901·3,642·15,168, 메모리 판정 단독 차단 1,141만, 문턱 단독 거절 약 160만 → 1.7만, PolyServe 클래스별 거절률). 오프라인 상한 8B 표준 90~94, 절반 88~91: §13.4.</li>
+<li>섞인 trace 8B 절반 budget: §12.1(PolyServe), §13.2(FluidServe 87.43, GPU 시간 쪽만 87.28, 같은 chain 각 1회).</li>
+<li>섞인 trace 70B: §11.1(PolyServe, 사용량 문턱이 없는 구성 = 클래스별 인스턴스 상한만 끈 미리 빼는 구성 80.69 / 81.47과 preemption 1,596 / 1,303, 클래스별 값), §11.2(gateway를 바꿔도 PolyServe 값이 같음), §13.3(FluidServe, 판정별 단독 차단 약 2.5천, KV 0.40, preemption 38 / 32, 클래스별 도착 기준), §4.9a(llm-d 54.99 / 58.52). Llumnix SLO(처리 중 요청 기준 판)의 43.58 / 51.62 / 15.3 % / 7,773과 클래스별 값, llm-d의 goodput 8,950·클래스별 admitted, PolyServe의 인스턴스 배분과 정상상태 추정 0.59~0.70배, Llumnix SLO의 예측 0.46~0.62배·preemption 6,136 / 6,793·KV p90 1.00은 실험 기록 EXP-168에만 있다 → evidence.md로 옮겨야 함(evidence §17은 3회 평균 43.65를 적고 있어 회수를 하나로 맞출 것).</li>
+<li>llm-d 예측기를 중앙값으로 바꾼 측정(표 4): EXP-166(대화만), EXP-167(섞인 trace, coding agent만) 기록에만 있다 → 옮겨야 함.</li>
+<li>클래스 하나 trace: §15(EXP-180 절; 모든 시스템의 도착 기준·admitted·거절률·goodput·preemption, 기준선 일부가 옛 gateway라는 한계). 판정별 원인(PolyServe 거절의 89~100 %가 메모리, 계산값 약 588,000 대 584,928, 엔진 KV 최대 44 % / 69~71 %, 토큰 간격 중앙값 71.5 / 81.7 ms, 첫 토큰 중앙값 9.56 / 22.2 s, llm-d 예측 편향)은 EXP-165 기록에만 있다 → 옮겨야 함. 사용량 문턱 단독 차단 107,737 / 105,362, 335,004 / 353,235와 메모리 0 / 0은 EXP-180 기록에만 있다 → 옮겨야 함. 자료 조사만의 경계는 EXP-180의 사전 예측 P1(admitted ≥ 99.0)이 반증된 결과이고, 본문은 이를 측정 뒤의 설명으로 적는다.</li>
+<li>분석 기록(/home/nxclab/scratch/idea1124/brief.md)에만 있는 값 → evidence.md로 옮겨야 함: 미리 빼는 설계의 기대 순 해제(지금 KV의 중앙값 6~8 %, 10~90번째 백분위수 4~13 %; evidence §13 머리말에는 "상한보다 6~8 % 위"로만 적혀 있음), 재구성한 인스턴스(한계 143.8만, 실제 평균 149만, 계산한 머무는 점 153.6만), 두 미리 빼는 구성의 H = X·G 분해(쥔 KV = 처리율 × 평균 c × step 시간이 0.1 % 안에서 성립, c 합 731 G 대 728 G, 평균 c 2.05 M → 1.58 M(−23 %), 처리율 118.9 → 153.2 req/s(+29 %), 자료 조사의 c 몫 66 → 47 %). "1,100개 순간 가운데 1개만 나중이 최대"는 출력 파일이 없어 본문에 쓰지 않았다.</li>
+<li>Azure trace 4일 구간의 분당 도착 수 p95/p5 = 3.37배: §4.4. 길이 통계: §4.2(입력·출력 중앙값과 90번째 백분위수, 평균과 표준편차), §4.7(출력 길이 추정 오차 35.6 / 43.8 %, p90/p10 비 대화 12.4·자료 조사 1.8·coding agent 2.2, 합친 분포 12.0). trace 구성: §2.</li>
+<li>계산한 값(evidence.md로 옮겨야 함): 수명 KV × 시간 47.8만 / 322만 / 472만(§4.2의 평균·표준편차로 E[L²]/2를 써서 계산, prefix hit 미반영), 받은 뒤 자라는 KV의 몫 0.40 / 0.08 / 0.18(§4.2의 평균), 섞는 비용 비율 1 − c0 ÷ budget(8B 0.957 → 0.914, 70B 0.836 → 0.673), 70B pool이 가득 찼을 때 c0 + KV 항 ≈ 23.9 ms(프로파일 계수와 pool 584,928, pool 값은 EXP-165 기록).</li>
+<li>step 시간 계수, 적합 오차(상대 오차 중앙값 8B 9.2 %, 70B 6.4 %; 90번째 백분위수 16.4 %, 20.5 %)와 prefill 시간: deploy/profiling/llama31-8b-b200-tp1, llama31-70b-b200-tp2의 fluidserve.json.</li>
+<li>사용량 문턱의 시작값 1 ÷ (처리 중 요청의 남은 수명 KV × 시간 최댓값): 코드 pkg/scheduler/policy/fluidserve_price.go의 nextKvPrice.</li>
+<li>규모 확대 시뮬레이션(32대 −5.7점, 64대 −12.8점): SIM-06 기록과 /home/nxclab/scratch/pitch/paper5/A1_scale_risks.md에만 있다 → 옮겨야 함.</li>
+<li>빈 인스턴스 처리 전후의 관계(70B run에서 어느 엔진도 2.1분 넘게 비지 않음): §17. 8B 섞인 trace의 빈 시간은 미확인.</li>
+</ul>
+</main>

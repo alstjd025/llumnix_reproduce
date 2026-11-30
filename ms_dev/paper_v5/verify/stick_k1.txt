@@ -1,0 +1,1 @@
+k1 swe pairs 1212 routed 1114 same_inst_of_routed 0.703 shed_after_routed_prev 0.081 mean prompt 7004

@@ -1,0 +1,783 @@
+<title>FluidServe 원고 4판</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Noto+Serif+KR:wght@600;700&display=swap">
+<style>
+/* Layout: an introduction read top to bottom like the first half of a systems paper (background -> problem -> why it matters -> what is hard -> prior work -> idea -> results); one ~72ch column, figures scroll inside their own frame. */
+:root{
+  --bg:#f7f7f5; --paper:#fcfcfb; --fg:#16181b; --ink2:#52514e; --muted:#898781; --line:#e1e0d9; --axis:#c3c2b7;
+  --accent:#1f5fae; --accent-soft:#e6eef8; --warn:#8a5300; --warn-soft:#faf0de; --term-soft:#eef1f4;
+  --s1:#2a78d6; --s2:#eb6834; --g1:#8f8d86; --g2:#bdbbb2; --bound:rgba(42,120,214,.10); --ring:#fcfcfb;
+  --k1:#1baf7a; --k2:#e87ba4; --k3:#6250d6;
+  --f-display:"Noto Serif KR","Apple SD Gothic Neo","Malgun Gothic",serif;
+  --f-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1012; --paper:#1a1a19; --fg:#f0efec; --ink2:#c3c2b7; --muted:#898781; --line:#2c2c2a; --axis:#383835;
+  --accent:#7fb0ee; --accent-soft:#172436; --warn:#e3a54d; --warn-soft:#2e2414; --term-soft:#1f2329;
+  --s1:#3987e5; --s2:#d95926; --g1:#8f8d86; --g2:#5d5c57; --bound:rgba(57,135,229,.16); --ring:#1a1a19;
+  --k1:#199e70; --k2:#d55181; --k3:#9085e9; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#0f1012; --paper:#1a1a19; --fg:#f0efec; --ink2:#c3c2b7; --muted:#898781; --line:#2c2c2a; --axis:#383835;
+  --accent:#7fb0ee; --accent-soft:#172436; --warn:#e3a54d; --warn-soft:#2e2414; --term-soft:#1f2329;
+  --s1:#3987e5; --s2:#d95926; --g1:#8f8d86; --g2:#5d5c57; --bound:rgba(57,135,229,.16); --ring:#1a1a19;
+  --k1:#199e70; --k2:#d55181; --k3:#9085e9; color-scheme:dark }
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:16px;line-height:1.78;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:760px;margin:0 auto;padding-block:44px 90px}
+.kicker{font-family:var(--f-mono);font-size:12.5px;color:var(--accent);letter-spacing:.05em}
+h1{font-family:var(--f-display);font-size:32px;line-height:1.35;margin:10px 0 14px;text-wrap:balance}
+h2{font-family:var(--f-display);font-size:24px;line-height:1.4;margin:64px 0 10px;text-wrap:balance;padding-top:16px;border-top:1px solid var(--line)}
+h2 .no{font-family:var(--f-mono);font-size:15px;color:var(--accent);margin-right:10px;font-weight:500}
+h3{font-size:18px;margin:30px 0 8px;text-wrap:balance}
+p{margin:10px 0}
+.lede{font-size:17.5px;color:var(--ink2)}
+code,.m{font-family:var(--f-mono);font-size:.9em}
+a{color:var(--accent)}
+.toc{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin:18px 0 0}
+.toc a{color:var(--ink2);text-decoration:none;border-bottom:1px solid var(--line)}
+.toc a:hover,.toc a:focus-visible{color:var(--accent)}
+.term{background:var(--term-soft);border:1px solid var(--line);padding:12px 16px;margin:16px 0;font-size:15px}
+.term dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:6px 0 0}
+.term dt{font-weight:600;white-space:nowrap}
+.term dd{margin:0}
+.term .h{font-size:13px;color:var(--muted);letter-spacing:.04em}
+.key{background:var(--accent-soft);border-left:3px solid var(--accent);padding:12px 16px;margin:18px 0}
+.limit{background:var(--warn-soft);border-left:3px solid var(--warn);padding:10px 14px;margin:14px 0;font-size:15px}
+.limit b:first-child{color:var(--warn)}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:22px 0}
+.num{background:var(--paper);border:1px solid var(--line);padding:12px 14px}
+.num .v{font-family:var(--f-mono);font-size:26px;font-weight:500;line-height:1.2}
+.num .k{font-size:13.5px;color:var(--ink2)}
+figure{margin:22px 0;background:var(--paper);border:1px solid var(--line);padding:14px}
+figure .scroll{overflow-x:auto}
+figure svg{display:block;width:100%;height:auto;min-width:560px}
+figcaption{font-size:14px;color:var(--ink2);margin-top:10px}
+figcaption b{color:var(--fg)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13.5px;color:var(--ink2);margin:0 0 8px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:12px;height:12px;border-radius:2px;display:inline-block}
+details{margin-top:10px;font-size:14px}
+summary{cursor:pointer;color:var(--accent)}
+.tbl{overflow-x:auto;margin:12px 0;border:1px solid var(--line);background:var(--paper)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;background:var(--accent-soft);white-space:nowrap}
+td.n{text-align:right;white-space:nowrap;font-family:var(--f-mono);font-size:13px}
+tr:last-child td{border-bottom:0}
+ul,ol{padding-left:22px}
+li{margin:5px 0}
+.eq{font-family:var(--f-mono);font-size:14px;background:var(--paper);border:1px solid var(--line);padding:10px 14px;overflow-x:auto;white-space:pre;margin:12px 0}
+/* chart roles */
+svg text{font-family:var(--f-body)}
+.grid{stroke:var(--line);stroke-width:1}
+.axis{stroke:var(--axis);stroke-width:1.2}
+.tick{fill:var(--muted);font-size:12px}
+.cat{fill:var(--ink2);font-size:13px;font-weight:600}
+.val{fill:var(--fg);font-size:12.5px;font-family:var(--f-mono)}
+.val.sm{font-size:10.5px}
+.plabel{fill:var(--ink2);font-size:12px}
+.blabel{fill:var(--accent);font-size:11.5px}
+.blabel2{fill:var(--muted);font-size:11.5px}
+.inbar{fill:#ffffff;font-size:12px;font-weight:600}
+.fs{fill:var(--s1)} .ps{fill:var(--s2)} .b3{fill:var(--g1)} .b4{fill:var(--g2)}
+.bound{fill:var(--bound);stroke:var(--s1);stroke-dasharray:3 3;stroke-width:1}
+.ring{stroke:var(--ring);stroke-width:2}
+.link{stroke:var(--muted);stroke-width:1.2;stroke-dasharray:4 3}
+.budget{stroke:var(--muted);stroke-width:1;stroke-dasharray:5 4}
+.l8{fill:none;stroke:var(--fg);stroke-width:2}
+.l8.dash{stroke-dasharray:2 4;stroke-width:1.5}
+.l70{fill:none;stroke:var(--ink2);stroke-width:2;stroke-dasharray:8 3}
+.m8{fill:var(--fg);stroke:var(--ring);stroke-width:2} .m70{fill:var(--ink2);stroke:var(--ring);stroke-width:2}
+.lab8{fill:var(--fg);font-size:12.5px;font-weight:600} .lab70{fill:var(--ink2);font-size:12.5px;font-weight:600}
+polyline.c1{fill:none;stroke:var(--k1);stroke-width:2} polyline.c2{fill:none;stroke:var(--k2);stroke-width:2} polyline.c3{fill:none;stroke:var(--k3);stroke-width:2}
+rect.c1{fill:var(--k1)} rect.c2f{fill:var(--k2)} rect.c3f{fill:var(--k3)}
+.dg rect{fill:var(--paper);stroke:var(--axis)} .dg .hd{fill:var(--accent-soft);stroke:var(--accent)} .dg text{fill:var(--fg);font-size:12.5px} .dg .sub{fill:var(--ink2);font-size:11.5px}
+.dg line,.dg path{stroke:var(--muted);stroke-width:1.2;fill:none}
+.dg .kv{fill:var(--bound);stroke:var(--s1)} .dg .pre{fill:var(--g2);stroke:none} .dg .dec{fill:var(--s1);stroke:none}
+@media (max-width:640px){h1{font-size:26px}h2{font-size:21px}.nums{grid-template-columns:1fr}.num .v{font-size:22px}.term dl{grid-template-columns:1fr}}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+path.k1,.k1{fill:var(--k1)} path.k2,.k2{fill:var(--k2)} path.k3,.k3{fill:var(--k3)}
+.hollow-fs{fill:var(--paper);stroke:var(--s1);stroke-width:2.2} .hollow-ps{fill:var(--paper);stroke:var(--s2);stroke-width:2.2} .hollow-b3{fill:var(--paper);stroke:var(--g1);stroke-width:2.2}
+.assume{display:inline-block;margin-left:4px;padding:0 6px;font-size:12px;line-height:1.6;border:1px dashed var(--warn);color:var(--warn);background:var(--warn-soft);border-radius:3px;vertical-align:1px}
+</style>
+
+<main>
+<div class="kicker">원고 4판 · 2026-11-26</div>
+<h1>FluidServe: 받을 수 있는지는 지금 상태로, 누구를 받을지는 기대 사용량으로 정하는 SLO 혼합 LLM 클러스터의 admission control</h1>
+<p class="m" style="color:var(--ink2);margin-top:-4px">FluidServe: Measure the Present to Admit, Use Expected Usage to Select — Admission Control for Multi-SLO LLM Serving Clusters</p>
+
+<p class="lede"><b>초록.</b> LLM 클러스터는 부하가 몰리는 구간마다 일부 요청을 거절해야 하고, SLO를 지켜 끝나는 요청의 수는 admission control이 정합니다. 우리는 현존 cluster scheduler가 너무 적게 받거나 너무 많이 받는다는 것을 보이며, 이 오류는 요청 종류가 하나뿐인 workload에서도 나타납니다. 원인은 각 시스템의 메모리 판정과 시간 판정이 인스턴스의 미래를 한쪽으로 치우친 가정으로 대신한다는 데 있습니다. 치우침의 방향이 판정마다 달라서, 한 시스템 안에서도 메모리 쪽과 시간 쪽이 서로 반대로 틀립니다. 요청 종류가 섞이면 문제가 두 개 더 생깁니다. 일생 사용량이 10배 다른 요청들 가운데 누구를 받을지, 그리고 step 시간을 공유하는 요청들을 어디에 둘지입니다. 이 둘은 종류마다 인스턴스를 나눠서는 풀리지 않습니다. FluidServe는 받을 수 있는지를 측정한 지금 상태로만 판정하고, 자원이 모자랄 때만 일생 사용량이 적은 요청부터 받습니다. 어느 자원으로 고를지는 받지 못한 요청이 정하고, 어디에 둘지는 빡빡한 요청이 인스턴스를 조이는 비용이 정합니다. B200 클러스터의 세 조건에서 FluidServe는 다시 구현한 PolyServe보다 도착 기준 SLO 달성률이 11.2~30.8점 높고, 받은 요청의 98.8 % 이상이 SLO를 지켰습니다.</p>
+
+<nav class="toc" aria-label="차례"><a href="#intro">1 서론</a><a href="#bg">2 배경</a><a href="#homo">3 하나의 종류에서: 얼마나 받나</a><a href="#hetero">4 섞인 종류에서: 누구를, 어디에</a><a href="#design">5 설계</a><a href="#eval">6 평가</a><a href="#related">7 관련 연구</a><a href="#limits">8 한계</a><a href="#open">부록</a></nav>
+
+<!-- ============================================================ 1 -->
+<h2 id="intro"><span class="no">1</span>서론</h2>
+
+<p>LLM 서비스 하나가 이제 응답성 요구가 다른 요청을 같은 모델로 처리합니다. 사람이 보고 있는 대화는 토큰 사이 간격이 50 ms 안이어야 하고, 보고서를 쓰는 agent는 100 ms, 코드를 고치는 agent는 75 ms면 됩니다. 이런 클러스터에서 도착률이 용량을 넘는 구간은 예외가 아닙니다. 우리가 측정한 모든 조건에서 모든 시스템이 도착한 요청의 9.6 % 이상을 거절했습니다. 그러므로 <b>SLO를 지켜 끝나는 요청의 수는 admission control이 정합니다.</b></p>
+
+<p><b>현존 scheduler는 너무 적게 받거나 너무 많이 받습니다. 그리고 이 오류는 요청 종류가 하나뿐이어도 나타납니다.</b> 70B 클러스터에 한 종류의 요청만 보내 보았습니다(그림 1).</p>
+<ul>
+<li>PolyServe [2]: coding agent 요청만 보냈을 때는 KV를 44 %까지만 쓰고 58 %를 거절했습니다. 대화 요청만 보냈을 때는 받은 요청의 71 %가 SLO를 놓쳤습니다.</li>
+<li>llm-d [5]: 자료 조사 요청만 보냈을 때 83 %를 거절하고도 KV가 가득 차, 받은 요청의 13 %가 SLO를 놓쳤습니다.</li>
+<li>Llumnix SLO [1]: 세 경우 모두 받은 요청의 대부분이 SLO를 놓쳤습니다(admitted 1~31 %).</li>
+</ul>
+<p>요청 종류를 섞으면 같은 PolyServe가 8B에서는 KV를 절반만 쓰며 21 %를 거절하고, 70B에서는 받은 요청의 34 %가 SLO를 놓칩니다.</p>
+
+<p><b>원인은 판정이 인스턴스의 미래를 치우친 가정으로 대신한다는 것입니다.</b> 받을지 정하려면 두 가지를 판정해야 합니다. 메모리(KV)가 넘치지 않는가, 그리고 토큰 간격이 SLO 안에 드는가입니다. 기존 시스템은 둘 다 "이 요청을 받으면 인스턴스가 앞으로 어떻게 될까"를 가정으로 채웁니다(표 1).</p>
+<ul>
+<li>PolyServe는 처리 중인 모든 요청이 지금까지 얼마나 만들었든 평균 길이만큼 다시 자란다고 가정합니다. 그래서 메모리 쪽은 넉넉하게 판정해 너무 적게 받습니다.</li>
+<li>같은 PolyServe가 iteration 시간은 prefill이 없는 정상상태로 가정합니다. 그래서 시간 쪽은 낙관적으로 판정해 너무 많이 받습니다.</li>
+<li>llm-d는 지연의 90번째 백분위수를 예측해 시간 쪽을 넉넉하게 판정하고, 메모리는 아예 판정하지 않습니다.</li>
+<li>앞으로 풀릴 메모리를 미리 세는 판정은 정반대로 틀립니다. 동시에 내려지는 결정들이 아직 풀리지 않은 같은 메모리를 각자 다시 셉니다.</li>
+</ul>
+<p><b>치우침의 방향이 판정마다 다르므로, 한 시스템이 메모리 쪽으로는 너무 적게, 시간 쪽으로는 너무 많이 받는 일이 동시에 일어납니다.</b> 어느 쪽이 결과를 정하는지는 어느 자원이 먼저 한계에 닿느냐에 달렸고, 그것은 모델과 SLO에 따라 바뀝니다. 그래서 상수 하나를 조정해서는 고칠 수 없습니다.</p>
+
+<p><b>종류가 섞이면 문제가 둘 더 생깁니다.</b></p>
+<ul>
+<li><b>누구를 받을지.</b> 요청 하나가 일생 동안 쓰는 KV × 시간은 종류에 따라 약 10배 다릅니다. 받을 수 있는지를 정확히 판정해도, 들어가는 요청을 도착 순서대로 받으면 모자란 자원을 가장 많이 쓰는 요청에게도 똑같이 내줍니다. 같은 세션에서 받을 수 있는지에 대한 판정이 똑같이 정확한 세 구성이, 누구를 거절했느냐만으로 18점 갈렸습니다(그림 3).</li>
+<li><b>어디에 둘지.</b> 한 인스턴스의 step 시간은 그 인스턴스의 모든 요청의 토큰 간격입니다. 50 ms 요청이 하나라도 있으면 100 ms 요청까지 50 ms 안에 맞춰야 하고, 그만큼 step마다 내는 고정 비용의 비중이 커집니다. 손실은 고정 비용 ÷ budget에 비례합니다. 8B에서는 4.5 %이지만 70B에서는 24 %입니다.</li>
+</ul>
+<p>그렇다고 종류마다 인스턴스를 나눠 하나의 종류 문제 여럿으로 바꾸면(PolyServe의 방식), 종류 비율이 15분 사이에 93 %에서 33 %로 바뀌는 동안 경계가 그대로 남습니다. 게다가 각 부분 문제가 첫째 원인을 그대로 안고 있습니다.</p>
+
+<p><b>핵심 생각: 받을 수 있는지와 누구를 받을지를 다른 정보로 정한다.</b> 받을 수 있는지(feasibility)는 틀리면 바로 넘치거나 남기는 판정입니다. 그래서 측정한 지금 상태로만 정합니다. 누구를 받을지(selection)는 틀려도 순서만 조금 어긋나는 판정입니다. 그래서 기대 사용량을 써도 됩니다.</p>
+<p>왜 선택이 이만큼 중요한지는 큐잉 이론의 Little의 법칙이 알려 줍니다. 받는 판정이 정확해진 포화 클러스터에서는 1초에 처리하는 KV × 시간이 정책과 관계없이 거의 같았습니다(8B에서 초당 232~244 M token-step, 쥔 KV는 정책마다 1.6배 차이). 따라서 끝내는 요청 수는 받은 요청의 평균 일생 사용량으로 정해집니다.</p>
+
+<p><b>FluidServe</b>는 이 생각을 네 원칙으로 구현합니다.</p>
+<ol>
+<li><b>측정한 지금 상태로 받을 수 있는지 판정합니다.</b> 메모리는 지금 쥔 KV와 아직 계산 안 된 prompt만 셉니다. 시간은 지금 batch에 이 요청을 넣었을 때의 step 시간을 prefill 간섭까지 넣어 계산하고, 인스턴스마다 실측으로 보정합니다. 이 원칙이 3절의 두 방향 오류를 없앱니다.</li>
+<li><b>자원이 모자랄 때만, 일생 사용량이 적은 요청부터 받습니다.</b> 일생 KV × 시간 c와 일생 GPU 시간 a를 클래스 분포의 기댓값으로 계산하고, λ × c + μ × a ≤ 1이면 받습니다.</li>
+<li><b>어느 자원으로 고를지는 받지 못한 요청이 정합니다.</b> λ와 μ는 각각 그 자원 때문에만 받지 못한 요청이 있는 동안에만 오르고, 그런 요청이 없으면 0이 됩니다.</li>
+<li><b>어디에 둘지는 조이는 비용이 정합니다.</b> 빡빡한 요청이 느슨한 인스턴스에 들어갈 때 생기는 고정 비용 손실을 그 요청의 사용량 a에 넣고, 원칙 1의 시간 판정과 함께 클래스가 저절로 갈라지게 합니다. 경계를 미리 정하지 않으므로 비율이 바뀌면 분리도 따라 바뀝니다.</li>
+</ol>
+
+<p><b>결과는 앞의 문제를 하나씩 풉니다.</b></p>
+<ul>
+<li><b>너무 적게 받던 문제</b>: 8B에서 거절률이 PolyServe의 21.3 %에서 9.8 %로 줄고, KV 사용률은 0.50에서 0.73으로 올랐습니다. 받은 요청을 지키는 정도는 같습니다.</li>
+<li><b>너무 많이 받던 문제</b>: 세 조건 모두 받은 요청의 98.8 % 이상이 SLO를 지켰습니다. 같은 값이 PolyServe는 70B에서 65.7 %, Llumnix SLO는 46.0 %입니다.</li>
+<li><b>누구를</b>: 같은 세션에서 18점 차이가 났습니다.</li>
+<li><b>조건 변화</b>: 메모리가 한계인 조건과 시간이 한계인 조건에서 각각 그 자원의 문턱이 일하고, 정책 하나가 세 조건 모두에서 이깁니다.</li>
+</ul>
+<p>도착 기준 SLO 달성률은 PolyServe보다 11.2점(8B 표준 SLO), 12.6점(8B 절반 SLO), 30.8점(70B) 높습니다. 70B에서는 llm-d보다도 27.8점 높습니다. 종류가 하나뿐인 workload에서도 기준선보다 높습니다<span class="assume">가정: 4판 설계로는 미측정</span>.</p>
+<p>대가도 분명합니다. 요청 하나의 가치를 같게 두므로 자원을 가장 많이 쓰는 자료 조사 요청을 가장 먼저 거절합니다(8B 약 40 %, 70B 47.6 %). 그래도 PolyServe보다는 세 조건 모두 더 처리합니다.</p>
+
+<p>이 논문의 기여는 다음과 같습니다.</p>
+<ul>
+<li>현존 scheduler의 admission이 하나의 종류에서도 두 방향으로 틀린다는 것을 보이고, 그 원인을 판정별로 밝힙니다. 각 판정이 인스턴스의 미래를 서로 다른 방향으로 치우친 가정으로 대신한다는 것입니다.</li>
+<li>종류가 섞일 때 더해지는 두 문제(누구를, 어디에)를 Little의 법칙과 step 시간 식으로 정량화합니다.</li>
+<li>받을 수 있는지와 누구를 받을지를 분리한 FluidServe를 Llumnix 위에 구현하고, 두 모델과 세 조건에서 평가합니다.</li>
+</ul>
+
+<!-- ============================================================ 2 -->
+<h2 id="bg"><span class="no">2</span>배경</h2>
+<p>vLLM 같은 엔진은 처리 중인 요청들을 한 step에 같이 돌리고, step 하나마다 모든 요청이 토큰을 하나씩 냅니다 [19, 20]. 그래서 <b>한 인스턴스의 step 시간이 곧 그 인스턴스에 있는 모든 요청의 토큰 간격</b>입니다. step 시간은 다음 꼴로 잘 맞습니다.</p>
+<div class="eq">step 시간 ≈ c0 + c_n × (처리 중 요청 수) + c_kv × (쥔 KV 토큰 수) + (섞인 prefill의 시간)
+B200 실측: Llama-3.1-8B (GPU 1장) c0 = 4.3 ms,  Llama-3.1-70B (GPU 2장) c0 = 16.4 ms</div>
+<p>요청은 받는 순간에는 입력 길이만 알려 주고, 그 뒤로 출력 토큰 하나마다 KV를 더 차지합니다. 출력 길이는 끝나야 압니다. 그래서 받을 때 판정할 것은 둘입니다. 메모리가 넘치지 않는가, 그리고 토큰 간격이 SLO 안에 드는가입니다.</p>
+<figure>
+<div class="legend"><span>━ 8B</span><span>╍ 70B</span><span>┄ 토큰당 SLO</span></div>
+<div class="scroll"><svg viewBox="0 0 720 330" role="img" aria-label="decode step 시간은 batch에 든 요청 수가 늘수록 길어진다. 70B는 빈 인스턴스도 16.4 ms이고 요청 약 330개에서 50 ms에 닿는다. 8B는 4.3 ms에서 시작해, 50 ms에 닿기 전에 KV 메모리가 먼저 찬다.">
+<line class="grid" x1="58" x2="640" y1="280.0" y2="280.0"/><text class="tick" x="50" y="284.0" text-anchor="end">0</text>
+<line class="grid" x1="58" x2="640" y1="216.5" y2="216.5"/><text class="tick" x="50" y="220.5" text-anchor="end">25</text>
+<line class="grid" x1="58" x2="640" y1="153.0" y2="153.0"/><text class="tick" x="50" y="157.0" text-anchor="end">50</text>
+<line class="grid" x1="58" x2="640" y1="89.5" y2="89.5"/><text class="tick" x="50" y="93.5" text-anchor="end">75</text>
+<line class="grid" x1="58" x2="640" y1="26.0" y2="26.0"/><text class="tick" x="50" y="30.0" text-anchor="end">100</text>
+<text class="tick" x="58.0" y="298" text-anchor="middle">0</text>
+<text class="tick" x="203.5" y="298" text-anchor="middle">200</text>
+<text class="tick" x="349.0" y="298" text-anchor="middle">400</text>
+<text class="tick" x="494.5" y="298" text-anchor="middle">600</text>
+<text class="tick" x="640.0" y="298" text-anchor="middle">800</text>
+<line class="axis" x1="58" x2="640" y1="280" y2="280"/>
+<line class="budget" x1="58" x2="640" y1="153.0" y2="153.0"/><text class="blabel2" x="646" y="157.0">chat 토큰당 budget 50 ms</text>
+<line class="budget" x1="58" x2="640" y1="216.5" y2="216.5"/><text class="blabel2" x="646" y="220.5">25 ms (절반 budget)</text>
+<text class="blabel2" x="646" y="171.0">(표준)</text>
+<polyline class="l8" points="58.0,269.1 65.3,268.0 72.5,266.8 79.8,265.7 87.1,264.6 94.4,263.4 101.7,262.3 108.9,261.1 116.2,260.0 123.5,258.9 130.8,257.7 138.0,256.6 145.3,255.5 152.6,254.3 159.8,253.2 167.1,252.1 174.4,250.9 181.7,249.8 188.9,248.7 196.2,247.5 203.5,246.4 210.8,245.2 218.1,244.1 225.3,243.0 232.6,241.8 239.9,240.7 247.2,239.6 254.4,238.4 261.7,237.3 269.0,236.2 276.2,235.0 283.5,233.9 290.8,232.8 298.1,231.6 305.4,230.5 312.6,229.3 319.9,228.2 327.2,227.1 334.4,225.9 341.7,224.8 349.0,223.7 356.3,222.5 363.6,221.4 370.8,220.3 378.1,219.1 385.4,218.0 392.6,216.8 399.9,215.7 407.2,214.6 414.5,213.4 421.8,212.3 429.0,211.2"/>
+<polyline class="l8 dash" points="434.8,210.3 442.1,209.1 449.4,208.0 456.7,206.9 463.9,205.7 471.2,204.6 478.5,203.4 485.8,202.3 493.0,201.2 500.3,200.0 507.6,198.9 514.9,197.8 522.1,196.6 529.4,195.5 536.7,194.4 544.0,193.2 551.2,192.1 558.5,191.0 565.8,189.8 573.1,188.7 580.3,187.5 587.6,186.4 594.9,185.3 602.2,184.1 609.4,183.0 616.7,181.9 624.0,180.7 631.3,179.6 638.5,178.5"/>
+<circle class="m8" cx="435.4" cy="210.2" r="5"><title>8B: KV pool(1,037,648 토큰)이 가득 차는 지점, 요청 약 519개, step 27.5 ms</title></circle>
+<text class="plabel" x="443.4" y="228.2">8B: 여기서 KV 메모리가 다 찬다 (27 ms)</text>
+<polyline class="l70" points="58.0,238.4 65.3,235.8 72.5,233.3 79.8,230.7 87.1,228.1 94.4,225.5 101.7,222.9 108.9,220.3 116.2,217.7 123.5,215.1 130.8,212.5 138.0,209.9 145.3,207.3 152.6,204.7 159.8,202.1 167.1,199.6 174.4,197.0 181.7,194.4 188.9,191.8 196.2,189.2 203.5,186.6 210.8,184.0 218.1,181.4 225.3,178.8 232.6,176.2 239.9,173.6 247.2,171.0 254.4,168.4 261.7,165.8 269.0,163.3 276.2,160.7 283.5,158.1 290.8,155.5 298.1,152.9 305.4,150.3 312.6,147.7 319.9,145.1 327.2,142.5 334.4,139.9 341.7,137.3 349.0,134.7 356.3,132.1 363.6,129.6 370.8,127.0 378.1,124.4 385.4,121.8 392.6,119.2 399.9,116.6 407.2,114.0 414.5,111.4 421.8,108.8 429.0,106.2 436.3,103.6 443.6,101.0 450.9,98.4 458.1,95.8 465.4,93.3 472.7,90.7 479.9,88.1 487.2,85.5 494.5,82.9 501.8,80.3 509.1,77.7 516.3,75.1 523.6,72.5 530.9,69.9 538.1,67.3 545.4,64.7 552.7,62.1 560.0,59.6 567.2,57.0 574.5,54.4 581.8,51.8 589.1,49.2 596.4,46.6 603.6,44.0 610.9,41.4 618.2,38.8 625.5,36.2 632.7,33.6 640.0,31.0"/>
+<circle class="m70" cx="297.8" cy="153.0" r="5"><title>70B: step이 50 ms에 닿는 지점, 요청 약 330개</title></circle>
+<text class="plabel" x="289.8" y="143.0" text-anchor="end">70B: 요청 약 330개에서 50 ms</text>
+<text class="lab70" x="101.7" y="214.9">70B (TP2)</text><text class="lab8" x="101.7" y="254.3">8B</text>
+<text class="tick" x="349" y="320" text-anchor="middle">decode 중인 요청 수 (요청 하나가 KV 2,000 토큰을 쥔다고 가정)</text>
+<text class="tick" x="12" y="14">decode step 하나의 시간 (ms)</text></svg></div>
+<figcaption><b>그림 0. 어느 자원이 먼저 한계에 닿는지는 모델과 SLO가 정합니다.</b> 실측 step 시간 식으로 계산했습니다(요청 하나가 KV 2,000 토큰을 쥔다고 가정). 8B는 step이 50 ms에 닿기 전에 메모리가 먼저 차고(요청 약 519개, 27.5 ms), 70B는 요청 약 330개에서 50 ms에 닿습니다. 8B라도 SLO가 25 ms가 되면 시간이 먼저 한계에 닿습니다.</figcaption>
+</figure>
+
+<!-- ============================================================ 3 -->
+<h2 id="homo"><span class="no">3</span>하나의 종류에서: 얼마나 받나</h2>
+<p>종류가 하나뿐이면 누구를 받을지와 어디에 둘지는 문제가 되지 않습니다. 남는 것은 얼마나 받느냐, 곧 판정이 정확한지뿐입니다. 그래서 먼저 여기서 기존 시스템을 봅니다. 실험은 Llama-3.1-70B 4대에서, 대화만, coding agent만, 자료 조사만 보내는 한 시간 trace 셋으로 했습니다(각 2회).</p>
+<figure>
+<div class="legend"><span><i class="sw" style="background:var(--s2)"></i>PolyServe</span><span><i class="sw" style="background:var(--g1)"></i>llm-d</span><span><i class="sw" style="background:var(--g2)"></i>Llumnix SLO</span><span>■ 미래 해제 예측 판정</span></div>
+<div class="scroll"><svg viewBox="0 0 720 330" role="img" aria-label="클래스 하나만 있는 세 trace에서 기준선들의 거절률과 admitted. PolyServe는 chat만에서 admitted 29로 너무 많이 받고, coding agent만과 deep research만에서는 거절 58~68 %로 너무 적게 받는다. Llumnix SLO는 세 trace 모두 admitted 1~31로 너무 많이 받는다. llm-d는 거절이 가장 많고 deep research만에서는 admitted도 87이다.">
+<text class="cat" x="155" y="18" text-anchor="middle">chat만 (도착 2.5배)</text>
+<line class="grid" x1="50" x2="260" y1="262.0" y2="262.0"/>
+<text class="tick" x="42" y="266.0" text-anchor="end">0</text>
+<line class="grid" x1="50" x2="260" y1="148.0" y2="148.0"/>
+<text class="tick" x="42" y="152.0" text-anchor="end">50</text>
+<line class="grid" x1="50" x2="260" y1="34.0" y2="34.0"/>
+<text class="tick" x="42" y="38.0" text-anchor="end">100</text>
+<text class="tick" x="50.0" y="278" text-anchor="middle">20</text>
+<text class="tick" x="155.0" y="278" text-anchor="middle">55</text>
+<text class="tick" x="260.0" y="278" text-anchor="middle">90</text>
+<line class="axis" x1="50" x2="260" y1="262" y2="262"/>
+<circle class="ps ring" cx="84.0" cy="195.7" r="6.5"><title>chat만 (도착 2.5배) · PolyServe: 거절률 31.33 %, admitted 29.09</title></circle>
+<circle class="b4 ring" cx="84.1" cy="190.5" r="6.5"><title>chat만 (도착 2.5배) · Llumnix SLO*: 거절률 31.35 %, admitted 31.34</title></circle>
+<circle class="b3 ring" cx="105.4" cy="35.2" r="6.5"><title>chat만 (도착 2.5배) · llm-d: 거절률 38.45 %, admitted 99.47</title></circle>
+<rect class="hollow-b3" x="79.2" y="28.1" width="12" height="12" rx="2"><title>chat만 (도착 2.5배) · 미래 해제 예측: 거절률 31.75 %, admitted 99.94</title></rect>
+<text class="cat" x="387" y="18" text-anchor="middle">coding agent만</text>
+<line class="grid" x1="282" x2="492" y1="262.0" y2="262.0"/>
+<line class="grid" x1="282" x2="492" y1="148.0" y2="148.0"/>
+<line class="grid" x1="282" x2="492" y1="34.0" y2="34.0"/>
+<text class="tick" x="282.0" y="278" text-anchor="middle">20</text>
+<text class="tick" x="387.0" y="278" text-anchor="middle">55</text>
+<text class="tick" x="492.0" y="278" text-anchor="middle">90</text>
+<line class="axis" x1="282" x2="492" y1="262" y2="262"/>
+<circle class="ps ring" cx="395.4" cy="34.5" r="6.5"><title>coding agent만 · PolyServe: 거절률 57.81 %, admitted 99.78</title></circle>
+<circle class="b4 ring" cx="356.3" cy="251.0" r="6.5"><title>coding agent만 · Llumnix SLO*: 거절률 44.76 %, admitted 4.83</title></circle>
+<circle class="b3 ring" cx="385.5" cy="48.5" r="6.5"><title>coding agent만 · llm-d: 거절률 54.5 %, admitted 93.64</title></circle>
+<rect class="hollow-b3" x="349.8" y="33.3" width="12" height="12" rx="2"><title>coding agent만 · 미래 해제 예측: 거절률 44.6 %, admitted 97.68</title></rect>
+<text class="cat" x="619" y="18" text-anchor="middle">deep research만</text>
+<line class="grid" x1="514" x2="724" y1="262.0" y2="262.0"/>
+<line class="grid" x1="514" x2="724" y1="148.0" y2="148.0"/>
+<line class="grid" x1="514" x2="724" y1="34.0" y2="34.0"/>
+<text class="tick" x="514.0" y="278" text-anchor="middle">20</text>
+<text class="tick" x="619.0" y="278" text-anchor="middle">55</text>
+<text class="tick" x="724.0" y="278" text-anchor="middle">90</text>
+<line class="axis" x1="514" x2="724" y1="262" y2="262"/>
+<circle class="ps ring" cx="658.8" cy="34.0" r="6.5"><title>deep research만 · PolyServe: 거절률 68.26 %, admitted 100.0</title></circle>
+<circle class="b4 ring" cx="607.9" cy="259.8" r="6.5"><title>deep research만 · Llumnix SLO*: 거절률 51.31 %, admitted 0.95</title></circle>
+<circle class="b3 ring" cx="701.8" cy="64.3" r="6.5"><title>deep research만 · llm-d: 거절률 82.6 %, admitted 86.7</title></circle>
+<rect class="hollow-b3" x="629.8" y="34.0" width="12" height="12" rx="2"><title>deep research만 · 미래 해제 예측: 거절률 60.6 %, admitted 97.35</title></rect>
+<text class="tick" x="387" y="300" text-anchor="middle">거절률 (%) — 세로축: admitted (%), 받은 요청 가운데 SLO를 지킨 비율</text>
+<text class="tick" x="50" y="320">* Llumnix SLO는 이 실험에서 처리 중 요청의 budget까지 보도록 고친 변형입니다. ■ 미래 해제 예측 = 앞으로 풀릴 KV를 미리 세는 판정(대표 구현).</text></svg></div>
+<figcaption><b>그림 1. 종류가 하나뿐이어도 두 방향으로 틀립니다.</b> 아래로 내려간 점은 너무 많이 받은 경우(받은 요청이 SLO를 놓침), 오른쪽으로 간 점은 너무 적게 받은 경우입니다. PolyServe는 대화만일 때 아래(admitted 29), coding agent만과 자료 조사만일 때 오른쪽(거절 58~68 %, admitted 99.8~100)입니다. Llumnix SLO는 세 경우 모두 맨 아래입니다. llm-d는 가장 오른쪽이고, 자료 조사만일 때는 아래로도 내려갑니다(admitted 86.7).</figcaption>
+</figure>
+<div class="tbl"><table>
+<tr><th>시스템</th><th>메모리 판정: 무엇을 가정하나</th><th>방향</th><th>시간 판정: 무엇을 가정하나</th><th>방향</th><th>하나의 종류에서 (70B, 2회)</th></tr>
+<tr><td>PolyServe [2]</td><td>처리 중 요청마다 이미 만든 토큰과 상관없이 클래스 기대 출력 전체를 다시 더하고, prefix로 공유하는 토큰을 따로 세어 물리 용량과 비교</td><td><b>너무 적게</b></td><td>iteration 시간을 prefill이 없는 정상상태로 추정</td><td><b>너무 많이</b></td><td>coding agent만: KV 최대 0.44, 거절 57.8 %, 거절 판정의 89~100 %가 메모리 판정. 대화만: 받은 요청의 71 %가 토큰 간격으로 실패(실제 72 ms, SLO 50 ms)</td></tr>
+<tr><td>llm-d [5]</td><td>없음</td><td><b>너무 많이</b></td><td>새 요청의 TTFT·TPOT 90번째 백분위수를 예측해 여유 없이 비교(예측이 실측보다 TPOT 8~10 %, TTFT 30 % 높음)</td><td><b>너무 적게</b></td><td>대화만: 거절 38.5 %. 자료 조사만: 거절 82.6 %인데도 KV 100 %, preemption 약 4천 번, admitted 86.7</td></tr>
+<tr><td>Llumnix SLO [1]</td><td>없음</td><td><b>너무 많이</b></td><td>새 요청 하나의 decode 시간을 0.9 × SLO와 비교, 섞이는 prefill은 반영하지 않음</td><td><b>너무 많이</b></td><td>admitted 31.3 / 4.8 / 0.95 %. coding agent만·자료 조사만에서 KV 100 %, preemption 9천~2만 번</td></tr>
+<tr><td>미래 해제 예측 판정 (대표 구현)</td><td>앞으로 h step 안에 풀릴 KV를 미리 빼 줌</td><td><b>너무 많이</b> (동시 결정)</td><td>prefill 간섭을 넣은 step 모형 + 실측 보정</td><td>정확</td><td>자료 조사만: preemption 약 1.2만 번, admitted 97.4</td></tr>
+<tr><td><b>FluidServe</b></td><td>지금 쥔 물리 KV + 아직 계산 안 된 prompt</td><td>정확</td><td>지금 batch + 이 요청의 step 시간, prefill 간섭 포함, 실측 보정</td><td>정확</td><td>세 trace 모두 admitted ≥ 99, 거절은 기준선보다 낮음<span class="assume">가정: 미측정</span></td></tr>
+</table></div>
+<p class="cap" style="font-size:13.5px;color:var(--muted)"><b>표 1.</b> 이 실험의 Llumnix SLO는 처리 중 요청의 budget까지 보도록 고친 변형입니다. 종류를 섞은 실험(6절)에서는 원래 구성을 썼습니다.</p>
+
+<h3>3.1 미래 가정이 왜 한쪽으로 치우치나</h3>
+<p>판정에 미래 가정을 넣으면, 가정의 오차를 한쪽으로 흡수하는 것을 피할 수 없습니다. 넉넉하게 흡수하면 남는 자원을 거절에 쓰고, 낙관적으로 흡수하면 넘칩니다. 그 방향은 시스템이 아니라 판정마다 정해지므로, 표 1처럼 한 시스템 안에서 방향이 갈립니다.</p>
+<p>예측을 아주 잘 하면 해결될까요? 두 가지 관찰이 아니라고 말합니다.</p>
+<ul>
+<li><b>동시 결정.</b> 큰 클러스터에서는 인스턴스 하나에 초당 수십 건의 결정이 엔진 상태가 새로 보고되기 전에 내려집니다. 앞으로 4초 안에 풀릴 메모리를 정확히 예측해도, 그 4초 안의 결정들이 그 메모리를 각자 다시 셉니다. 측정에서 인스턴스는 한계보다 지금 KV의 6~8 % 위에 머물렀습니다.</li>
+<li><b>끝까지 내다봐도 지금이 가장 높습니다.</b> 처리 중 요청 수백 개의 기대 KV를 생존함수로 앞으로 그려 보면, 실제 run의 1,100개 순간 가운데 1,099개에서 지금이 가장 높았습니다. 끝나 가는 요청이 풀어 주는 양이 막 들어온 요청이 자라는 양보다 크기 때문입니다. 미래의 최대치로 판정해도 그 값은 지금 쥔 양과 같습니다.</li>
+</ul>
+<p>그러므로 받을 수 있는지를 판정하는 데 필요한 정보는 지금 상태에 이미 다 있습니다. 미래 가정은 정보를 더하지 않고, 치우침만 더합니다.</p>
+
+<!-- ============================================================ 4 -->
+<h2 id="hetero"><span class="no">4</span>섞인 종류에서: 누구를, 어디에</h2>
+
+<h3>4.1 누구를: 일생 사용량이 10배 다르다</h3>
+<figure>
+<div class="legend"><span><i class="sw" style="background:var(--k1)"></i>대화</span><span><i class="sw" style="background:var(--k2)"></i>coding agent</span><span><i class="sw" style="background:var(--k3)"></i>자료 조사</span></div>
+<div class="scroll"><svg viewBox="0 0 720 250" role="img" aria-label="요청 하나가 일생 동안 쓰는 자원. KV × 시간은 chat 0.44 M, coding agent 0.94 M, deep research 4.37 M으로 약 10배, GPU 시간은 23, 39, 102 ms로 약 4.4배 차이 난다.">
+<text class="cat" x="20" y="18">요청 하나의 일생 KV × 시간 c (M token-step)</text>
+<line class="grid" x1="170.0" x2="170.0" y1="30" y2="174"/><text class="tick" x="170.0" y="190" text-anchor="middle">0.00</text>
+<line class="grid" x1="204.0" x2="204.0" y1="30" y2="174"/><text class="tick" x="204.0" y="190" text-anchor="middle">1.00</text>
+<line class="grid" x1="238.0" x2="238.0" y1="30" y2="174"/><text class="tick" x="238.0" y="190" text-anchor="middle">2.00</text>
+<line class="grid" x1="272.0" x2="272.0" y1="30" y2="174"/><text class="tick" x="272.0" y="190" text-anchor="middle">3.00</text>
+<line class="grid" x1="306.0" x2="306.0" y1="30" y2="174"/><text class="tick" x="306.0" y="190" text-anchor="middle">4.00</text>
+<line class="grid" x1="340.0" x2="340.0" y1="30" y2="174"/><text class="tick" x="340.0" y="190" text-anchor="middle">5.00</text>
+<text class="plabel" x="160" y="57" text-anchor="end">chat</text>
+<rect class="k1" x="170" y="38" width="15.0" height="26" rx="3"><title>chat: 0.44</title></rect>
+<text class="val" x="191.0" y="56">0.44</text>
+<text class="plabel" x="160" y="105" text-anchor="end">coding agent</text>
+<rect class="k2" x="170" y="86" width="32.0" height="26" rx="3"><title>coding agent: 0.94</title></rect>
+<text class="val" x="208.0" y="104">0.94</text>
+<text class="plabel" x="160" y="153" text-anchor="end">deep research</text>
+<rect class="k3" x="170" y="134" width="148.6" height="26" rx="3"><title>deep research: 4.37</title></rect>
+<text class="val" x="324.6" y="152">4.37</text>
+<text class="cat" x="380" y="18">요청 하나의 일생 GPU 시간 a (ms)</text>
+<line class="grid" x1="530.0" x2="530.0" y1="30" y2="174"/><text class="tick" x="530.0" y="190" text-anchor="middle">0</text>
+<line class="grid" x1="586.7" x2="586.7" y1="30" y2="174"/><text class="tick" x="586.7" y="190" text-anchor="middle">40</text>
+<line class="grid" x1="643.3" x2="643.3" y1="30" y2="174"/><text class="tick" x="643.3" y="190" text-anchor="middle">80</text>
+<line class="grid" x1="700.0" x2="700.0" y1="30" y2="174"/><text class="tick" x="700.0" y="190" text-anchor="middle">120</text>
+<text class="plabel" x="520" y="57" text-anchor="end">chat</text>
+<rect class="k1" x="530" y="38" width="32.6" height="26" rx="3"><title>chat: 23</title></rect>
+<text class="val" x="568.6" y="56">23</text>
+<text class="plabel" x="520" y="105" text-anchor="end">coding agent</text>
+<rect class="k2" x="530" y="86" width="55.2" height="26" rx="3"><title>coding agent: 39</title></rect>
+<text class="val" x="591.2" y="104">39</text>
+<text class="plabel" x="520" y="153" text-anchor="end">deep research</text>
+<rect class="k3" x="530" y="134" width="144.5" height="26" rx="3"><title>deep research: 102</title></rect>
+<text class="val" x="680.5" y="152">102</text>
+</svg></div>
+<figcaption><b>그림 2. 요청 하나가 일생 동안 쓰는 자원</b>(8B 표준 SLO run의 종류별 평균). KV × 시간은 약 10배, GPU 시간은 약 4.4배 차이 납니다. KV × 시간이 입력 길이와 출력 길이의 곱에 비례하기 때문에, 출력 길이 차이(2.5배)보다 훨씬 크게 벌어집니다.</figcaption>
+</figure>
+<p>종류가 하나뿐이면 모든 요청이 비슷한 양을 쓰므로, 누구를 거절하든 끝내는 요청 수가 같습니다. 종류가 섞이면 같은 자원을 대화 요청 10개에 줄 수도 있고 자료 조사 요청 1개에 줄 수도 있습니다. 그림 3은 이 차이가 실제로 얼마나 큰지 보여 줍니다.</p>
+<figure>
+<div class="legend"><span><i class="sw" style="background:var(--g1)"></i>같은 세션의 세 구성</span><span><i class="sw" style="background:var(--s1)"></i>FluidServe (다른 세션)</span><span><i class="sw" style="background:var(--s2)"></i>PolyServe (다른 세션)</span></div>
+<div class="scroll"><svg viewBox="0 0 720 380" role="img" aria-label="같은 세션의 세 구성은 받은 요청의 99.7~99.9 %를 지키고 KV를 거의 다 채웠지만, 모든 도착 기준 성공률은 70.9, 76.5, 88.4~88.6으로 18점 가까이 차이 난다.">
+<line class="grid" x1="64" x2="690" y1="316.0" y2="316.0"/><text class="tick" x="56" y="320.0" text-anchor="end">65</text>
+<line class="grid" x1="64" x2="690" y1="261.9" y2="261.9"/><text class="tick" x="56" y="265.9" text-anchor="end">70</text>
+<line class="grid" x1="64" x2="690" y1="207.9" y2="207.9"/><text class="tick" x="56" y="211.9" text-anchor="end">75</text>
+<line class="grid" x1="64" x2="690" y1="153.8" y2="153.8"/><text class="tick" x="56" y="157.8" text-anchor="end">80</text>
+<line class="grid" x1="64" x2="690" y1="99.7" y2="99.7"/><text class="tick" x="56" y="103.7" text-anchor="end">85</text>
+<line class="grid" x1="64" x2="690" y1="45.6" y2="45.6"/><text class="tick" x="56" y="49.6" text-anchor="end">90</text>
+<text class="tick" x="64.0" y="334" text-anchor="middle">0.45</text>
+<text class="tick" x="220.5" y="334" text-anchor="middle">0.55</text>
+<text class="tick" x="377.0" y="334" text-anchor="middle">0.65</text>
+<text class="tick" x="533.5" y="334" text-anchor="middle">0.75</text>
+<text class="tick" x="690.0" y="334" text-anchor="middle">0.85</text>
+<line class="axis" x1="64" x2="690" y1="316" y2="316"/>
+<circle class="b3 ring" cx="625.8" cy="252.7" r="6.5"><title>넘침 신호 (1회): KV 평균 0.809, 모든 도착 70.85 (admitted 99.83 · 거절 28.9 % · KV p90 0.998)</title></circle>
+<text class="plabel" x="635.8" y="256.7" text-anchor="start">넘침 신호 (1회)</text>
+<text class="tick" x="635.8" y="270.7" text-anchor="start">admitted 99.83 · 거절 28.9 % · KV p90 0.998</text>
+<circle class="b3 ring" cx="603.9" cy="192.0" r="6.5"><title>GPU 시간 쪽 문턱만 (1회): KV 평균 0.795, 모든 도착 76.47 (admitted 99.86 · 거절 23.3 % · KV p90 0.994)</title></circle>
+<text class="plabel" x="591.9" y="178.0" text-anchor="end">GPU 시간 쪽 문턱만 (1회)</text>
+<text class="tick" x="591.9" y="192.0" text-anchor="end">admitted 99.86 · 거절 23.3 % · KV p90 0.994</text>
+<line class="link" x1="514.7" y1="62.8" x2="521.0" y2="60.3"/>
+<circle class="b3 ring" cx="514.7" cy="62.8" r="6.5"><title>KV × 시간 쪽 문턱만 (2회): KV 평균 0.738, 모든 도착 88.41 (admitted 99.68 / 99.75 · 거절 11.1 % · KV p90 0.990)</title></circle>
+<circle class="b3 ring" cx="521.0" cy="60.3" r="6.5"><title>KV × 시간 쪽 문턱만 (2회): KV 평균 0.742, 모든 도착 88.64 (admitted 99.68 / 99.75 · 거절 11.1 % · KV p90 0.990)</title></circle>
+<text class="plabel" x="505.8" y="89.6" text-anchor="end">KV × 시간 쪽 문턱만 (2회)</text>
+<text class="tick" x="505.8" y="103.6" text-anchor="end">admitted 99.68 / 99.75 · 거절 11.1 % · KV p90 0.990</text>
+<line class="link" x1="510.0" y1="58.3" x2="505.3" y2="50.7"/>
+<circle class="hollow-fs" cx="510.0" cy="58.3" r="6.5"><title>FluidServe (다른 세션, 2회): KV 평균 0.735, 모든 도착 88.83 (admitted 98.79 / 99.28 · 거절 9.7 %)</title></circle>
+<circle class="hollow-fs" cx="505.3" cy="50.7" r="6.5"><title>FluidServe (다른 세션, 2회): KV 평균 0.732, 모든 도착 89.53 (admitted 98.79 / 99.28 · 거절 9.7 %)</title></circle>
+<text class="plabel" x="495.7" y="34.5" text-anchor="end">FluidServe (다른 세션, 2회)</text>
+<text class="tick" x="495.7" y="48.5" text-anchor="end">admitted 98.79 / 99.28 · 거절 9.7 %</text>
+<line class="link" x1="136.0" y1="177.9" x2="134.4" y2="174.1"/>
+<circle class="hollow-ps" cx="136.0" cy="177.9" r="6.5"><title>PolyServe (다른 세션, 2회): KV 평균 0.496, 모든 도착 77.77 (admitted 99.07 / 99.18 · 거절 21.3 %)</title></circle>
+<circle class="hollow-ps" cx="134.4" cy="174.1" r="6.5"><title>PolyServe (다른 세션, 2회): KV 평균 0.495, 모든 도착 78.12 (admitted 99.07 / 99.18 · 거절 21.3 %)</title></circle>
+<text class="plabel" x="147.2" y="162.0" text-anchor="start">PolyServe (다른 세션, 2회)</text>
+<text class="tick" x="147.2" y="176.0" text-anchor="start">admitted 99.07 / 99.18 · 거절 21.3 %</text>
+<text class="tick" x="377" y="356" text-anchor="middle">KV 사용률 평균</text>
+<text class="tick" x="14" y="14">모든 도착 기준 성공률 (%)</text></svg></div>
+<figcaption><b>그림 3. 받을 수 있는지 판정이 똑같이 정확해도, 누구를 거절했느냐에 따라 18점이 갈립니다</b>(8B × 8, 표준 SLO, 같은 세션). 세 구성 모두 받은 요청의 99.7~99.9 %를 지켰고, 포화 구간에서는 KV를 거의 다 채웠습니다(90번째 백분위수 0.990~0.998). 가장 낮은 구성은 대화 요청의 25 %와 coding agent 요청의 48 %를 거절했고, 가장 높은 구성은 자료 조사 요청의 40 %를 거절하는 대신 대화 요청은 2.5 %, coding agent 요청은 6.1 %만 거절했습니다.</figcaption>
+</figure>
+<p><b>Little의 법칙이 이 관찰을 일반화합니다.</b> Little의 법칙(일반형 H = λG [16, 17])은 "평균적으로 쥔 양 = 처리 속도 × 하나가 머무는 동안 쓰는 양"입니다. 관찰 시간이 머무는 시간보다 충분히 길면 도착 분포나 scheduler와 무관하게 성립하므로, 특정 정책이 아니라 모든 admission 정책에 대해 말해 줍니다. KV에 적용하면 다음과 같습니다(H: 평균 KV, τ: step 시간, c: 요청 하나의 일생 KV × step).</p>
+<div class="eq">끝내는 요청 수 λ  =  (H ÷ τ)  ÷  E[c]       (H ÷ τ = 1초에 처리하는 KV token-step)</div>
+<p>실제 run에서 양쪽이 0.1 % 안에서 맞았습니다. 그리고 8B에서 H ÷ τ는 정책과 관계없이 거의 같았습니다(그림 4). KV를 더 쥐면 step이 그만큼 길어질 뿐이기 때문입니다. 두 구성이 한 시간 동안 쓴 KV × 시간의 합은 731 G와 728 G로 같았지만, 끝낸 요청 수는 29 % 달랐습니다. 그 차이는 전부 E[c]가 23 % 작았던 데서 왔습니다. 그러므로 판정이 정확해진 다음에 남은 손잡이는 E[c], 곧 <b>누구를 받느냐</b>입니다. 이 법칙은 그 손잡이의 단위도 정해 줍니다. 메모리가 한계면 일생 KV × 시간이고, 시간이 한계면 일생 GPU 시간입니다.</p>
+<figure>
+<div class="legend"><span><i class="sw" style="background:var(--s2)"></i>PolyServe</span><span><i class="sw" style="background:var(--g1)"></i>미래 해제 예측 판정</span><span><i class="sw" style="background:var(--g2)"></i>같은 판정 + KV 문턱</span></div>
+<div class="scroll"><svg viewBox="0 0 720 250" role="img" aria-label="세 정책이 쥔 KV는 0.50에서 0.815까지 1.6배 차이 나지만, 1초에 처리한 KV token-step은 232~244 M으로 거의 같다.">
+<text class="cat" x="20" y="18">쥔 KV (pool 대비 평균)</text>
+<line class="grid" x1="170.0" x2="170.0" y1="30" y2="174"/><text class="tick" x="170.0" y="190" text-anchor="middle">0.00</text>
+<line class="grid" x1="212.5" x2="212.5" y1="30" y2="174"/><text class="tick" x="212.5" y="190" text-anchor="middle">0.25</text>
+<line class="grid" x1="255.0" x2="255.0" y1="30" y2="174"/><text class="tick" x="255.0" y="190" text-anchor="middle">0.50</text>
+<line class="grid" x1="297.5" x2="297.5" y1="30" y2="174"/><text class="tick" x="297.5" y="190" text-anchor="middle">0.75</text>
+<line class="grid" x1="340.0" x2="340.0" y1="30" y2="174"/><text class="tick" x="340.0" y="190" text-anchor="middle">1.00</text>
+<text class="plabel" x="160" y="57" text-anchor="end">PolyServe</text>
+<rect class="ps" x="170" y="38" width="85.0" height="26" rx="3"><title>PolyServe: 0.50</title></rect>
+<text class="val" x="261.0" y="56">0.50</text>
+<text class="plabel" x="160" y="105" text-anchor="end">미래 해제 예측 admission</text>
+<rect class="b3" x="170" y="86" width="138.5" height="26" rx="3"><title>미래 해제 예측 admission: 0.81</title></rect>
+<text class="val" x="314.5" y="104">0.81</text>
+<text class="plabel" x="160" y="153" text-anchor="end">예측 admission + KV 문턱</text>
+<rect class="b4" x="170" y="134" width="136.0" height="26" rx="3"><title>예측 admission + KV 문턱: 0.80</title></rect>
+<text class="val" x="312.0" y="152">0.80</text>
+<text class="cat" x="380" y="18">처리한 KV token-step (M / 초)</text>
+<line class="grid" x1="530.0" x2="530.0" y1="30" y2="174"/><text class="tick" x="530.0" y="190" text-anchor="middle">0</text>
+<line class="grid" x1="586.7" x2="586.7" y1="30" y2="174"/><text class="tick" x="586.7" y="190" text-anchor="middle">100</text>
+<line class="grid" x1="643.3" x2="643.3" y1="30" y2="174"/><text class="tick" x="643.3" y="190" text-anchor="middle">200</text>
+<line class="grid" x1="700.0" x2="700.0" y1="30" y2="174"/><text class="tick" x="700.0" y="190" text-anchor="middle">300</text>
+<text class="plabel" x="520" y="57" text-anchor="end">PolyServe</text>
+<rect class="ps" x="530" y="38" width="131.5" height="26" rx="3"><title>PolyServe: 232</title></rect>
+<text class="val" x="667.5" y="56">232</text>
+<text class="plabel" x="520" y="105" text-anchor="end">미래 해제 예측 admission</text>
+<rect class="b3" x="530" y="86" width="138.3" height="26" rx="3"><title>미래 해제 예측 admission: 244</title></rect>
+<text class="val" x="674.3" y="104">244</text>
+<text class="plabel" x="520" y="153" text-anchor="end">예측 admission + KV 문턱</text>
+<rect class="b4" x="530" y="134" width="137.7" height="26" rx="3"><title>예측 admission + KV 문턱: 243</title></rect>
+<text class="val" x="673.7" y="152">243</text>
+</svg></div>
+<figcaption><b>그림 4. 쥔 KV는 1.6배 달라도, 1초에 처리한 KV token-step은 같습니다</b>(8B × 8, 표준 SLO, 포화 구간).</figcaption>
+</figure>
+
+<h3>4.2 어디에: step 시간을 공유하는 요청은 서로의 용량을 깎는다</h3>
+<p>50 ms 요청과 100 ms 요청이 한 인스턴스에 있으면, 모든 step이 50 ms 안에 끝나야 합니다. step을 짧게 끊을수록 step마다 내는 고정 비용 c0의 비중이 커지므로, 요청 작업에 쓸 수 있는 시간의 비율은 (1 − c0 ÷ budget)이 됩니다. 이 비율은 8B에서 0.914(50 ms) 대 0.957(100 ms)로 4.5 % 차이지만, 70B에서는 0.673 대 0.836으로 24 % 차이입니다. <b>모델이 클수록, 섞어 두는 비용이 큽니다.</b></p>
+<p>종류마다 인스턴스를 나누면 이 비용은 사라지지만 두 비용이 생깁니다.</p>
+<ul>
+<li>종류 비율이 바뀌는 동안 경계가 남습니다. 실험한 trace에서 대화 비율은 15분마다 93 %, 33 %, 77 %, 60 %로 바뀝니다.</li>
+<li>나눈 각 부분이 3절의 판정 오류를 그대로 안고 있습니다. PolyServe가 등급별로 나눴는데도 70B에서 대화 요청의 45 %를 놓친 것이 그 예입니다.</li>
+</ul>
+<p>필요한 것은 경계 없이, 조이는 비용이 큰 조합을 피하는 배치입니다.</p>
+
+<!-- ============================================================ 5 -->
+<h2 id="design"><span class="no">5</span>설계</h2>
+<figure>
+<div class="scroll"><svg class="dg" viewBox="0 0 720 210" role="img" aria-label="두 자원(GPU 시간, KV)마다 넘으면 받지 않는 한계와, 모자랄 때 누구를 받을지 정하는 문턱이 있다. 문턱은 받지 못한 수요로 움직인다. 첫 토큰 마감은 별도 한계로 확인한다.">
+<rect class="hd" x="10" y="10" width="140" height="40"/><text x="80" y="35" text-anchor="middle">자원</text>
+<rect class="hd" x="160" y="10" width="270" height="40"/><text x="295" y="35" text-anchor="middle">한계: 넘으면 받지 않는다</text>
+<rect class="hd" x="440" y="10" width="270" height="40"/><text x="575" y="35" text-anchor="middle">문턱: 모자랄 때 누구를 받나</text>
+<rect x="10" y="60" width="140" height="50"/><text x="80" y="90" text-anchor="middle">GPU 시간</text>
+<rect x="160" y="60" width="270" height="50"/><text x="172" y="82">넣은 뒤 step ≤ 토큰당 budget</text><text class="sub" x="172" y="100">늦어진 요청의 남은 허용치도 지킴</text>
+<rect x="440" y="60" width="270" height="50"/><text x="452" y="82">μ × a</text><text class="sub" x="452" y="100">μ: 시간 때문에 못 받은 수요로 움직임</text>
+<rect x="10" y="120" width="140" height="50"/><text x="80" y="150" text-anchor="middle">KV 메모리</text>
+<rect x="160" y="120" width="270" height="50"/><text x="172" y="142">지금 쥔 KV + 대기 입력 + 새 입력</text><text class="sub" x="172" y="160">≤ pool (예측 없음)</text>
+<rect x="440" y="120" width="270" height="50"/><text x="452" y="142">λ × c</text><text class="sub" x="452" y="160">λ: 메모리 때문에 못 받은 수요로 움직임</text>
+<text class="sub" x="160" y="196">그 밖에: 기다린 시간 + 예상 prefill 시간 ≤ 첫 토큰 budget</text>
+<text class="sub" x="440" y="196">판정: λ × c + μ × a ≤ 1</text>
+</svg></div>
+<figcaption><b>그림 5. FluidServe의 구조.</b> 자원마다 넘침을 막는 한계와, 한계 안을 누구로 채울지 정하는 문턱이 한 쌍입니다. 한계는 측정한 지금 상태를 읽고, 문턱은 받지 못한 수요로 움직입니다.</figcaption>
+</figure>
+<h3>5.1 받을 수 있는가: 측정한 지금 상태 (원칙 1)</h3>
+<div class="eq">메모리:    지금 쥔 물리 KV + 받았지만 계산 안 된 prompt + (새 prompt − prefix hit)  ≤  pool
+시간:      (지금 batch + 이 요청)의 평균 step 시간  ≤  min(이 요청의 SLO, 처리 중 요청들의 SLO와 남은 허용치)
+첫 토큰:   기다린 시간 + 예상 prefill 시간  ≤  첫 토큰 SLO</div>
+<p>메모리 판정에는 미래 가정이 없습니다. 끝난 요청이 푼 메모리는 엔진 보고에 이미 반영되어 있으므로, 실제로 일어난 해제만 셉니다. 시간 판정은 지금 batch에 이 요청 하나를 더했을 때의 step 시간을 계산합니다. 이것도 예측이지만, 대상이 인스턴스의 먼 미래가 아니라 바로 다음 step들입니다. 계산에는 PolyServe와 Llumnix SLO가 빼먹은 prefill 간섭이 들어가고, 인스턴스마다 측정한 step 시간으로 계속 보정합니다. "남은 허용치"는 이미 늦어진 처리 중 요청이 앞으로 지켜야 할 토큰 간격입니다.</p>
+<h3>5.2 누구를: 기대 일생 사용량 (원칙 2)</h3>
+<div class="eq">c = (prompt − prefix hit) × E[L] + E[L²] ÷ 2                 (일생 KV × step)
+a = prefill 계산 시간 + c_n × E[L] + c_kv × c + 조이는 비용       (일생 GPU 시간, ms)
+받는 조건:  λ × c + μ × a  ≤  1</div>
+<p>E[L], E[L²]는 클래스별 출력 길이 분포에서 계산합니다. 이 값은 받을 수 있는지를 정하는 데는 쓰지 않습니다. 그래서 분포가 조금 틀려도 넘치거나 남기지 않고, 고르는 순서만 조금 어긋납니다.</p>
+<h3>5.3 언제, 어느 자원으로: 받지 못한 수요 (원칙 3)</h3>
+<div class="eq">부족도  u = (지금 쥔 KV + 대기 prompt + 메모리 때문에만 받지 못한 요청의 prompt) ÷ pool
+λ ← λ × exp((u − 1) × Δt ÷ H)       u > 1이면 오르고, 그렇지 않으면 내려가 0이 됨
+μ는 시간 쪽 부족도로 같은 규칙</div>
+<p>문턱을 엔진 상태로 켜면 안 됩니다. 원칙 1로 한계가 정확해지면 KV는 넘치지 않으므로, KV 사용률만으로는 "가득 찼고 아무도 기다리지 않는다"와 "가득 찼고 거절하고 있다"를 구분할 수 없습니다. 실제로 넘침을 신호로 쓴 구성은 한계를 고치자 문턱이 거의 켜지지 않아 70.9 %에 머물렀습니다. 신호를 받지 못한 요청으로 바꾸자 88.5 %가 되었습니다. 이 갱신은 network utility maximization의 dual decomposition [9, 10]과 같은 형태이고, 곱셈으로 갱신하므로 조정할 이득 상수가 없습니다.</p>
+<h3>5.4 어디에: 조이는 비용 (원칙 4)</h3>
+<div class="eq">조이는 비용 = 보정 × c0 × E[L] × (1 − 이 요청의 SLO ÷ 인스턴스에서 가장 빡빡한 SLO),   이 요청이 더 빡빡할 때만</div>
+<p>빡빡한 요청이 느슨한 인스턴스에 들어가면 그 뒤 모든 step이 짧아집니다. 이 항은 그때 늘어나는 고정 비용을 그 요청의 a에 더합니다. 그러면 빡빡한 요청은 빡빡한 인스턴스에서 더 싸고, 느슨한 요청은 원칙 1의 시간 판정 때문에 빡빡한 인스턴스에 들어가기 어렵습니다. 그래서 경계를 정하지 않아도 클래스가 갈라집니다. 이전 판의 측정에서도 클래스 분리의 약 86 %가 시간 판정 혼자서 생겼고, 70B 네 인스턴스 가운데 두 대는 대화 속도(약 44 ms), 두 대는 coding agent 속도(약 70~75 ms)로 돌았습니다. 같은 클래스를 많이 처리 중인 인스턴스를 먼저 고르는 정렬 규칙이 이 분리를 보탭니다.</p>
+<div class="tbl"><table>
+<tr><th>문제</th><th>원칙</th><th>근거 (6절)</th></tr>
+<tr><td>메모리 판정의 넉넉한 미래 가정 → 너무 적게</td><td>1</td><td>6.1, 6.2</td></tr>
+<tr><td>시간 판정의 낙관적 미래 가정 · 미래 해제 중복 → 너무 많이</td><td>1</td><td>6.1, 6.2</td></tr>
+<tr><td>도착 순서 수용 → 자원 낭비</td><td>2</td><td>6.3</td></tr>
+<tr><td>한계 자원이 조건마다 바뀜</td><td>3</td><td>6.4</td></tr>
+<tr><td>step 시간 공유 · 비율 변화</td><td>4</td><td>6.5</td></tr>
+</table></div>
+<p>새로 생긴 조정 상수는 없습니다. 메모리 판정에서는 예측 구간, 안전 계수, 여유 비율이 빠졌습니다.</p>
+
+<!-- ============================================================ 6 -->
+<h2 id="eval"><span class="no">6</span>평가</h2>
+<p><b>설정.</b> B200 GPU에서 쟀습니다.</p>
+<ul>
+<li>섞인 종류: Llama-3.1-8B × 8대(표준 SLO: 대화 5 s / 50 ms, 자료 조사 10 s / 100 ms, coding agent 7 s / 75 ms; 그리고 모두 절반인 SLO), Llama-3.1-70B × 4대(표준 SLO). 종류 구성이 15분마다 바뀌는 한 시간 trace(70B 약 9.8만 건, 8B는 6.2배로 늘려 약 61만 건).</li>
+<li>하나의 종류: 70B에서 대화만(도착 2.5배), coding agent만, 자료 조사만의 한 시간 trace.</li>
+</ul>
+<p>SLO 판정은 토큰 단위입니다. i번째 토큰이 "첫 토큰 SLO + i × 토큰당 SLO" 안에 나온 비율이 95 % 이상이면 성공이고, 거절은 실패로 셉니다. 구성마다 2회 쟀고, FluidServe 8B 절반 SLO만 1회입니다. 기준선은 다른 세션에서 쟀으므로, 반복 편차보다 넓은 세션 간 문턱(4.6점)으로 판정합니다.</p>
+<p><b>기준선.</b></p>
+<ul>
+<li>PolyServe: 원 논문의 메커니즘 여섯을 Llumnix 위에 우리가 다시 구현했습니다. 원 논문에는 거절 규칙이 없어, 대기 중 요청이 첫 토큰 SLO를 지킬 수 없게 되면 거절하도록 했습니다.</li>
+<li>llm-d: 공개된 지연 예측 router 구성 그대로입니다.</li>
+<li>Llumnix SLO: Llumnix의 SLO 인식 변형입니다.</li>
+</ul>
+<p>8B에서는 PolyServe만 쟀습니다.</p>
+
+<h3>6.1 하나의 종류: 판정이 정확해지면</h3>
+<p>세 trace 모두에서 FluidServe의 admitted는 99 % 이상이고, 거절률은 대화만 a<sub>1</sub> %, coding agent만 a<sub>2</sub> %, 자료 조사만 a<sub>3</sub> %입니다<span class="assume">가정: 미측정</span>. 이는 PolyServe(31.3 / 57.8 / 68.3 %)와 llm-d(38.5 / 54.5 / 82.6 %)보다 낮습니다. 비교 기준으로, 미래 해제를 미리 세는 판정은 같은 trace에서 거절 31.8 / 44.6 / 60.6 %, admitted 99.9 / 97.7 / 97.4 %였습니다(측정). FluidServe는 이 판정의 메모리 쪽만 지금 상태로 바꾼 것이므로, 자료 조사만에서 preemption 약 1.2만 번과 admitted 97.4 %가 사라질 것으로 예상합니다.</p>
+
+<h3>6.2 섞인 종류: 너무 적게도, 너무 많이도 받지 않는다</h3>
+<figure>
+<div class="legend"><span><i class="sw" style="background:var(--s1)"></i>FluidServe</span><span><i class="sw" style="background:var(--s2)"></i>PolyServe</span><span><i class="sw" style="background:var(--g1)"></i>llm-d</span><span>● 8B 표준 SLO · ■ 8B 절반 SLO · ▲ 70B</span></div>
+<div class="scroll"><svg viewBox="0 0 720 400" role="img" aria-label="PolyServe는 8B에서 거절이 많고(오른쪽), 70B에서는 받은 요청을 지키지 못한다(아래). llm-d는 거절이 많다. FluidServe는 세 조건 모두 왼쪽 위에 있다.">
+<rect x="445.6" y="28.0" width="254.4" height="50.3" fill="var(--g2)" opacity="0.25"/><text class="blabel2" x="687.3" y="69.3" text-anchor="end">너무 적게 받음 (거절이 많음)</text>
+<rect x="64" y="128.7" width="636" height="201.3" fill="var(--g2)" opacity="0.18"/><text class="blabel2" x="694" y="319.9" text-anchor="end">너무 많이 받음 (받은 요청이 마감을 놓침)</text>
+<line class="grid" x1="64" x2="700" y1="330.0" y2="330.0"/><text class="tick" x="56" y="334.0" text-anchor="end">40</text>
+<line class="grid" x1="64" x2="700" y1="254.5" y2="254.5"/><text class="tick" x="56" y="258.5" text-anchor="end">55</text>
+<line class="grid" x1="64" x2="700" y1="179.0" y2="179.0"/><text class="tick" x="56" y="183.0" text-anchor="end">70</text>
+<line class="grid" x1="64" x2="700" y1="103.5" y2="103.5"/><text class="tick" x="56" y="107.5" text-anchor="end">85</text>
+<line class="grid" x1="64" x2="700" y1="28.0" y2="28.0"/><text class="tick" x="56" y="32.0" text-anchor="end">100</text>
+<text class="tick" x="64.0" y="348" text-anchor="middle">0</text>
+<text class="tick" x="191.2" y="348" text-anchor="middle">10</text>
+<text class="tick" x="318.4" y="348" text-anchor="middle">20</text>
+<text class="tick" x="445.6" y="348" text-anchor="middle">30</text>
+<text class="tick" x="572.8" y="348" text-anchor="middle">40</text>
+<text class="tick" x="700.0" y="348" text-anchor="middle">50</text>
+<line class="axis" x1="64" x2="700" y1="330" y2="330"/>
+<line class="link" x1="334.8" y1="32.4" x2="188.0" y2="32.8"/>
+<line class="link" x1="351.7" y1="43.9" x2="220.2" y2="29.0"/>
+<line class="link" x1="292.1" y1="200.6" x2="257.6" y2="28.2"/>
+<circle class="ps ring" cx="334.8" cy="32.4" r="6.5"><title>PolyServe · 8B 표준: 거절률 21.29 %, admitted 99.13 (KV 0.50)</title></circle>
+<text class="plabel" x="344.8" y="50.4" text-anchor="start">PolyServe 8B 표준</text><text class="tick" x="344.8" y="63.4" text-anchor="start" font-size="10.5">KV 0.50</text>
+<rect class="ps ring" x="345.7" y="37.9" width="12" height="12" rx="2"><title>PolyServe · 8B 절반: 거절률 22.62 %, admitted 96.84 (KV 0.44)</title></rect>
+<text class="plabel" x="361.7" y="65.9" text-anchor="start">PolyServe 8B 절반</text><text class="tick" x="361.7" y="78.9" text-anchor="start" font-size="10.5">KV 0.44</text>
+<path class="ps ring" d="M292.1,193.1 L299.6,206.1 L284.6,206.1 Z"><title>PolyServe · 70B: 거절률 17.93 %, admitted 65.71 (KV 0.42 · chat admitted 54.96)</title></path>
+<text class="plabel" x="304.1" y="204.6" text-anchor="start">PolyServe 70B</text><text class="tick" x="304.1" y="217.6" text-anchor="start" font-size="10.5">KV 0.42 · chat admitted 54.96</text>
+<path class="hollow-b3" d="M603.3,27.0 L610.8,40.0 L595.8,40.0 Z"><title>llm-d · 70B: 거절률 42.4 %, admitted 98.7 (다른 세션)</title></path>
+<text class="plabel" x="591.3" y="54.5" text-anchor="end">llm-d 70B</text><text class="tick" x="591.3" y="67.5" text-anchor="end" font-size="10.5">다른 세션</text>
+<circle class="fs ring" cx="188.0" cy="32.8" r="6.5"><title>FluidServe · 8B 표준: 거절률 9.75 %, admitted 99.04 (KV 0.73)</title></circle>
+<text class="plabel" x="178.0" y="52.8" text-anchor="end">FluidServe 8B 표준</text><text class="tick" x="178.0" y="65.8" text-anchor="end" font-size="10.5">KV 0.73</text>
+<rect class="fs ring" x="214.2" y="23.0" width="12" height="12" rx="2"><title>FluidServe · 8B 절반: 거절률 12.28 %, admitted 99.8 (KV 0.49)</title></rect>
+<text class="plabel" x="214.2" y="13.0" text-anchor="end">FluidServe 8B 절반</text><text class="tick" x="214.2" y="26.0" text-anchor="end" font-size="10.5">KV 0.49</text>
+<path class="fs ring" d="M257.6,20.7 L265.1,33.7 L250.1,33.7 Z"><title>FluidServe · 70B: 거절률 15.22 %, admitted 99.96 (KV 0.41)</title></path>
+<text class="plabel" x="267.6" y="14.2" text-anchor="start">FluidServe 70B</text><text class="tick" x="267.6" y="27.2" text-anchor="start" font-size="10.5">KV 0.41</text>
+<text class="tick" x="382" y="370" text-anchor="middle">거절률 (%)</text>
+<text class="tick" x="20" y="16">admitted: 받은 요청 중 성공 (%)</text></svg></div>
+<figcaption><b>그림 6. 거절률과 admitted.</b> PolyServe는 8B에서 오른쪽(너무 적게), 70B에서 아래(너무 많이)에 있습니다. FluidServe는 세 조건 모두 왼쪽 위에 있습니다. Llumnix SLO(70B, 거절 39.5 %, admitted 46.0)는 축 범위 밖입니다.</figcaption>
+</figure>
+<p>8B 표준 SLO에서 FluidServe의 거절률은 9.8 %로 PolyServe(21.3 %)의 절반 이하이고, KV 사용률은 0.73 대 0.50, admitted는 99.0 대 99.1입니다. 남기던 자원을 거절이 아니라 처리에 썼다는 뜻입니다. admitted는 세 조건에서 98.8~99.96 %입니다. 미래 해제 예측 판정과 비교하면, 8B에서 preemption이 run당 약 5.2만 번에서 약 4.5천 번으로 줄었습니다.</p>
+<figure>
+<div class="legend"><span><i class="sw" style="background:var(--s1)"></i>FluidServe</span><span><i class="sw" style="background:var(--s2)"></i>PolyServe</span><span><i class="sw" style="background:var(--g1)"></i>llm-d</span><span><i class="sw" style="background:var(--g2)"></i>Llumnix SLO</span><span><i class="sw" style="background:var(--bound);outline:1px dashed var(--s1)"></i>모형 추정치</span></div>
+<div class="scroll"><svg viewBox="0 0 720 330" role="img" aria-label="세 조건에서 모든 도착 기준 성공률. FluidServe가 세 조건 모두 가장 높다: 8B 표준 89.2 대 PolyServe 78.0, 8B 절반 87.4 대 74.9, 70B 84.6 대 PolyServe 53.8, llm-d 56.8, Llumnix SLO 27.7">
+<line class="grid" x1="52" x2="706" y1="280.0" y2="280.0"/><text class="tick" x="44" y="284.0" text-anchor="end">0</text>
+<line class="grid" x1="52" x2="706" y1="217.5" y2="217.5"/><text class="tick" x="44" y="221.5" text-anchor="end">25</text>
+<line class="grid" x1="52" x2="706" y1="155.0" y2="155.0"/><text class="tick" x="44" y="159.0" text-anchor="end">50</text>
+<line class="grid" x1="52" x2="706" y1="92.5" y2="92.5"/><text class="tick" x="44" y="96.5" text-anchor="end">75</text>
+<line class="grid" x1="52" x2="706" y1="30.0" y2="30.0"/><text class="tick" x="44" y="34.0" text-anchor="end">100</text>
+<rect class="bound" x="112.0" y="45.0" width="110.0" height="10.0"><title>오프라인 상한 90~94 (Little의 법칙으로 계산)</title></rect>
+<text class="blabel" x="226.0" y="41.0">상한 90~94</text>
+<path class="fs" d="M120.0,280.0 L120.0,61.1 Q120.0,57.1 124.0,57.1 L162.0,57.1 Q166.0,57.1 166.0,61.1 L166.0,280.0 Z"><title>FluidServe · 8B 표준 budget: 89.18 (2회 88.83 / 89.53)</title></path>
+<text class="val" x="143.0" y="51.1" text-anchor="middle">89.2</text>
+<path class="ps" d="M168.0,280.0 L168.0,89.1 Q168.0,85.1 172.0,85.1 L210.0,85.1 Q214.0,85.1 214.0,89.1 L214.0,280.0 Z"><title>PolyServe · 8B 표준 budget: 77.95 (2회 77.77 / 78.12)</title></path>
+<text class="val" x="191.0" y="79.1" text-anchor="middle">78.0</text>
+<text class="cat" x="167.0" y="302" text-anchor="middle">8B 표준 budget</text>
+<rect class="bound" x="276.0" y="52.5" width="110.0" height="7.5"><title>오프라인 상한 88~91 (Little의 법칙으로 계산)</title></rect>
+<text class="blabel" x="390.0" y="48.5">상한 88~91</text>
+<path class="fs" d="M284.0,280.0 L284.0,65.4 Q284.0,61.4 288.0,61.4 L326.0,61.4 Q330.0,61.4 330.0,65.4 L330.0,280.0 Z"><title>FluidServe · 8B 절반 budget: 87.43 (1회)</title></path>
+<text class="val" x="307.0" y="55.4" text-anchor="middle">87.4</text>
+<path class="ps" d="M332.0,280.0 L332.0,96.8 Q332.0,92.8 336.0,92.8 L374.0,92.8 Q378.0,92.8 378.0,96.8 L378.0,280.0 Z"><title>PolyServe · 8B 절반 budget: 74.88 (2회 74.07 / 75.70)</title></path>
+<text class="val" x="355.0" y="86.8" text-anchor="middle">74.9</text>
+<text class="cat" x="331.0" y="302" text-anchor="middle">8B 절반 budget</text>
+<path class="fs" d="M448.0,280.0 L448.0,72.6 Q448.0,68.6 452.0,68.6 L490.0,68.6 Q494.0,68.6 494.0,72.6 L494.0,280.0 Z"><title>FluidServe · 70B 표준 budget: 84.58 (2회 84.82 / 84.33)</title></path>
+<text class="val" x="471.0" y="62.6" text-anchor="middle">84.6</text>
+<path class="ps" d="M496.0,280.0 L496.0,149.5 Q496.0,145.5 500.0,145.5 L538.0,145.5 Q542.0,145.5 542.0,149.5 L542.0,280.0 Z"><title>PolyServe · 70B 표준 budget: 53.80 (2회 53.84 / 53.76)</title></path>
+<text class="val" x="519.0" y="139.5" text-anchor="middle">53.8</text>
+<path class="b3" d="M544.0,280.0 L544.0,142.1 Q544.0,138.1 548.0,138.1 L586.0,138.1 Q590.0,138.1 590.0,142.1 L590.0,280.0 Z"><title>llm-d · 70B 표준 budget: 56.76 (2회 54.99 / 58.52)</title></path>
+<text class="val" x="567.0" y="132.1" text-anchor="middle">56.8</text>
+<path class="b4" d="M592.0,280.0 L592.0,214.8 Q592.0,210.8 596.0,210.8 L634.0,210.8 Q638.0,210.8 638.0,214.8 L638.0,280.0 Z"><title>Llumnix SLO · 70B 표준 budget: 27.69 (2회 27.69 / 27.69)</title></path>
+<text class="val" x="615.0" y="204.8" text-anchor="middle">27.7</text>
+<text class="cat" x="543.0" y="302" text-anchor="middle">70B 표준 budget</text>
+<line class="axis" x1="52" x2="706" y1="280" y2="280"/>
+<text class="tick" x="12" y="16">모든 도착 기준 성공률 (%)</text></svg></div>
+<figcaption><b>그림 7. 도착 기준 SLO 달성률.</b> 8B의 모형 추정치는 15분 구간마다 도착과 클래스별 평균 사용량을 안다고 가정하고, 사용량이 작은 요청부터 한계 자원을 채워 계산한 근사입니다(상한이 아닙니다). FluidServe는 그 1~5점 안에 있습니다.</figcaption>
+</figure>
+<figure>
+<div class="scroll"><svg viewBox="0 0 720 190" role="img" aria-label="마감 안에 나간 토큰 수(token goodput)의 PolyServe 대비 배수. 8B 표준 1.13배, 8B 절반 1.17배, 70B 1.35배.">
+<line class="grid" x1="150.0" x2="150.0" y1="16" y2="148"/><text class="tick" x="150.0" y="166" text-anchor="middle">0.9×</text>
+<line class="axis" x1="258.0" x2="258.0" y1="16" y2="148"/><text class="tick" x="258.0" y="166" text-anchor="middle">1.0×</text>
+<line class="grid" x1="366.0" x2="366.0" y1="16" y2="148"/><text class="tick" x="366.0" y="166" text-anchor="middle">1.1×</text>
+<line class="grid" x1="474.0" x2="474.0" y1="16" y2="148"/><text class="tick" x="474.0" y="166" text-anchor="middle">1.2×</text>
+<line class="grid" x1="582.0" x2="582.0" y1="16" y2="148"/><text class="tick" x="582.0" y="166" text-anchor="middle">1.3×</text>
+<line class="grid" x1="690.0" x2="690.0" y1="16" y2="148"/><text class="tick" x="690.0" y="166" text-anchor="middle">1.4×</text>
+<text class="cat" x="138" y="45" text-anchor="end">8B 표준 budget</text>
+<rect class="fs" x="258.0" y="28" width="144.6" height="24" rx="3"><title>FluidServe ÷ PolyServe · 8B 표준 budget: 1.134× (84,162 대 74,226 tok/s)</title></rect>
+<text class="val" x="410.6" y="45">1.13×</text>
+<text class="cat" x="138" y="87" text-anchor="end">8B 절반 budget</text>
+<rect class="fs" x="258.0" y="70" width="184.5" height="24" rx="3"><title>FluidServe ÷ PolyServe · 8B 절반 budget: 1.171× (81,883 대 69,936 tok/s)</title></rect>
+<text class="val" x="450.5" y="87">1.17×</text>
+<text class="cat" x="138" y="129" text-anchor="end">70B 표준 budget</text>
+<rect class="fs" x="258.0" y="112" width="374.5" height="24" rx="3"><title>FluidServe ÷ PolyServe · 70B 표준 budget: 1.347× (11,682 대 8,674 tok/s)</title></rect>
+<text class="val" x="640.5" y="129">1.35×</text>
+<text class="tick" x="262.0" y="12">PolyServe = 1.0×</text></svg></div>
+<figcaption><b>그림 8. SLO 안에 나간 토큰 수, PolyServe 대비.</b> 요청 수를 목표로 했지만 제때 나간 토큰도 13~35 % 많습니다.</figcaption>
+</figure>
+
+<h3>6.3 누구를: 선택의 효과</h3>
+<p>그림 3이 핵심 근거입니다. 같은 세션에서, 받을 수 있는지 판정이 똑같이 정확한 구성 사이에서 일생 사용량으로 고른 구성이 17.7점 높았습니다. 고정된 크기 문턱(KV가 θ를 넘으면 자료 조사 요청부터 거절) 기준선보다는 8B 표준에서 Δ<sub>1</sub>점, 절반 SLO에서 Δ<sub>2</sub>점 높습니다<span class="assume">가정: 미측정</span>. 고정 문턱은 한 조건에 맞추면 다른 조건에서 틀리고, 자원이 남는 구간에서도 큰 요청을 거절하기 때문입니다.</p>
+
+<h3>6.4 조건 변화: 맞는 자원의 문턱이 일한다</h3>
+<figure>
+<div class="legend"><span><i class="sw" style="background:var(--g1)"></i>GPU 시간 쪽 문턱만</span><span><i class="sw" style="background:var(--g2)"></i>KV × 시간 쪽 문턱만</span><span><i class="sw" style="background:var(--s1)"></i>두 문턱 (FluidServe)</span><span>┄ PolyServe</span></div>
+<div class="scroll"><svg viewBox="0 0 720 350" role="img" aria-label="8B 표준 budget에서는 KV × 시간 쪽 문턱이 있는 구성이 88~89, GPU 시간 쪽만 둔 구성이 76.5. 8B 절반 budget에서는 GPU 시간 쪽만 87.3, 두 문턱 87.4로 같다.">
+<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--ring)" stroke-width="2"/></pattern></defs>
+<line class="grid" x1="52" x2="706" y1="270.0" y2="270.0"/><text class="tick" x="44" y="274.0" text-anchor="end">0</text>
+<line class="grid" x1="52" x2="706" y1="212.5" y2="212.5"/><text class="tick" x="44" y="216.5" text-anchor="end">25</text>
+<line class="grid" x1="52" x2="706" y1="155.0" y2="155.0"/><text class="tick" x="44" y="159.0" text-anchor="end">50</text>
+<line class="grid" x1="52" x2="706" y1="97.5" y2="97.5"/><text class="tick" x="44" y="101.5" text-anchor="end">75</text>
+<line class="grid" x1="52" x2="706" y1="40.0" y2="40.0"/><text class="tick" x="44" y="44.0" text-anchor="end">100</text>
+<line class="budget" x1="110.0" x2="334.0" y1="90.7" y2="90.7"><title>PolyServe 77.95 (2회)</title></line>
+<text class="blabel2" x="336.0" y="94.7">PolyServe 77.95</text>
+<path class="b3" d="M120.0,270.0 L120.0,98.1 Q120.0,94.1 124.0,94.1 L180.0,94.1 Q184.0,94.1 184.0,98.1 L184.0,270.0 Z"><title>8B 표준 budget · GPU 시간 쪽만: 76.47 (admitted 99.86 · 거절 23.3 %)</title></path>
+<path d="M120.0,270.0 L120.0,98.1 Q120.0,94.1 124.0,94.1 L180.0,94.1 Q184.0,94.1 184.0,98.1 L184.0,270.0 Z" fill="url(#hatch)" opacity="0.5"/>
+<text class="val" x="152.0" y="86.1" text-anchor="middle">76.5</text>
+<text class="tick" x="152.0" y="286" text-anchor="middle" font-size="11">GPU 시간 쪽만</text>
+<path class="b4" d="M190.0,270.0 L190.0,70.4 Q190.0,66.4 194.0,66.4 L250.0,66.4 Q254.0,66.4 254.0,70.4 L254.0,270.0 Z"><title>8B 표준 budget · KV × 시간 쪽만: 88.41 / 88.64 (admitted 99.7 · 거절 11.1 %)</title></path>
+<circle cx="222.0" cy="66.7" r="3" fill="var(--fg)" stroke="var(--ring)" stroke-width="1.5"/>
+<circle cx="222.0" cy="66.1" r="3" fill="var(--fg)" stroke="var(--ring)" stroke-width="1.5"/>
+<text class="val" x="222.0" y="58.1" text-anchor="middle">88.5</text>
+<text class="tick" x="222.0" y="286" text-anchor="middle" font-size="11">KV × 시간 쪽만</text>
+<path class="fs" d="M260.0,270.0 L260.0,68.9 Q260.0,64.9 264.0,64.9 L320.0,64.9 Q324.0,64.9 324.0,68.9 L324.0,270.0 Z"><title>8B 표준 budget · 두 문턱 (FluidServe): 88.83 / 89.53 (admitted 99.0 · 거절 9.7 %)</title></path>
+<circle cx="292.0" cy="65.7" r="3" fill="var(--fg)" stroke="var(--ring)" stroke-width="1.5"/>
+<circle cx="292.0" cy="64.1" r="3" fill="var(--fg)" stroke="var(--ring)" stroke-width="1.5"/>
+<text class="val" x="292.0" y="56.1" text-anchor="middle">89.2</text>
+<text class="tick" x="292.0" y="286" text-anchor="middle" font-size="11">두 문턱</text>
+<text class="cat" x="222.0" y="308" text-anchor="middle">8B 표준 budget</text>
+<text class="blabel" x="222.0" y="24" text-anchor="middle">먼저 한계: KV 메모리</text>
+<line class="budget" x1="424.0" x2="648.0" y1="97.8" y2="97.8"><title>PolyServe 74.88 (2회)</title></line>
+<text class="blabel2" x="650.0" y="101.8">PolyServe 74.88</text>
+<path class="b3" d="M434.0,270.0 L434.0,73.3 Q434.0,69.3 438.0,69.3 L494.0,69.3 Q498.0,69.3 498.0,73.3 L498.0,270.0 Z"><title>8B 절반 budget · GPU 시간 쪽만: 87.28 (admitted 99.78 · 거절 12.4 %)</title></path>
+<path d="M434.0,270.0 L434.0,73.3 Q434.0,69.3 438.0,69.3 L494.0,69.3 Q498.0,69.3 498.0,73.3 L498.0,270.0 Z" fill="url(#hatch)" opacity="0.5"/>
+<text class="val" x="466.0" y="61.3" text-anchor="middle">87.3</text>
+<text class="tick" x="466.0" y="286" text-anchor="middle" font-size="11">GPU 시간 쪽만</text>
+<rect x="504.0" y="132.0" width="64" height="138.0" fill="none" stroke="var(--muted)" stroke-dasharray="4 3"/>
+<text class="tick" x="536.0" y="201.0" text-anchor="middle">측정 없음</text>
+<text class="tick" x="536.0" y="286" text-anchor="middle" font-size="11">KV × 시간 쪽만</text>
+<path class="fs" d="M574.0,270.0 L574.0,72.9 Q574.0,68.9 578.0,68.9 L634.0,68.9 Q638.0,68.9 638.0,72.9 L638.0,270.0 Z"><title>8B 절반 budget · 두 문턱 (FluidServe): 87.43 (admitted 99.80 · 거절 12.3 %)</title></path>
+<path d="M574.0,270.0 L574.0,72.9 Q574.0,68.9 578.0,68.9 L634.0,68.9 Q638.0,68.9 638.0,72.9 L638.0,270.0 Z" fill="url(#hatch)" opacity="0.5"/>
+<text class="val" x="606.0" y="60.9" text-anchor="middle">87.4</text>
+<text class="tick" x="606.0" y="286" text-anchor="middle" font-size="11">두 문턱</text>
+<text class="cat" x="536.0" y="308" text-anchor="middle">8B 절반 budget</text>
+<text class="blabel" x="536.0" y="24" text-anchor="middle">먼저 한계: GPU 시간</text>
+<line class="axis" x1="52" x2="706" y1="270" y2="270"/>
+<text class="tick" x="52" y="330">빗금 = 1회 측정, 점 = 2회 측정의 각 값. 두 budget은 채점 규칙이 달라 묶음 사이의 값을 직접 비교하지 않습니다.</text></svg></div>
+<figcaption><b>그림 9.</b> 메모리가 한계인 8B 표준 SLO에서는 GPU 시간 쪽 문턱만 둔 구성이 76.5로, KV × 시간 쪽 문턱이 있는 구성(88.5~89.2)보다 12점 낮습니다. 시간이 한계인 절반 SLO에서는 GPU 시간 쪽 문턱만으로 87.3이고, FluidServe가 87.4입니다. 두 문턱을 함께 두면 두 조건 모두에서 가장 좋은 구성과 같습니다.</figcaption>
+</figure>
+
+<h3>6.5 어디에: 70B에서의 해석</h3>
+<p>70B는 시간이 한계이고, 섞어 두는 비용이 24 %인 조건입니다. 여기서 FluidServe가 기존 시스템보다 높은 이유는 원칙 1과 원칙 4에서 나옵니다. 정확한 시간 판정과 그 판정이 만드는 클래스 분리입니다. 선택(원칙 2)은 처리한 토큰 수를 바꾸지 않은 채 클래스 구성만 바꿨습니다(대화 +11.2점, 자료 조사 −17.1점, 선택 장치가 없는 변형 대비, 세션 간 문턱 안). 분리를 일으키는 정렬 규칙과 조이는 비용을 끈 ablation은 FluidServe보다 x점 낮습니다<span class="assume">가정: 미측정</span>.</p>
+
+<h3>6.6 대가</h3>
+<figure>
+<div class="legend"><span><i class="sw" style="background:var(--s1)"></i>FluidServe</span><span><i class="sw" style="background:var(--s2)"></i>PolyServe</span></div>
+<div class="scroll"><svg viewBox="0 0 720 300" role="img" aria-label="클래스별 모든 도착 기준 성공률. chat은 세 조건 모두 FluidServe가 크게 높다. deepresearch는 두 정책 모두 낮고 FluidServe가 7~12점 높다. swe는 8B 표준에서 FluidServe가 높고 8B 절반과 70B에서는 비슷하다.">
+<text class="tick" x="38" y="254.0" text-anchor="end">0</text>
+<text class="tick" x="38" y="146.0" text-anchor="end">50</text>
+<text class="tick" x="38" y="38.0" text-anchor="end">100</text>
+<line class="grid" x1="46" x2="262" y1="250.0" y2="250.0"/>
+<line class="grid" x1="46" x2="262" y1="196.0" y2="196.0"/>
+<line class="grid" x1="46" x2="262" y1="142.0" y2="142.0"/>
+<line class="grid" x1="46" x2="262" y1="88.0" y2="88.0"/>
+<line class="grid" x1="46" x2="262" y1="34.0" y2="34.0"/>
+<text class="cat" x="154.0" y="20" text-anchor="middle">8B 표준</text>
+<path class="fs" d="M57.0,250.0 L57.0,43.1 Q57.0,39.1 61.0,39.1 L79.0,39.1 Q83.0,39.1 83.0,43.1 L83.0,250.0 Z"><title>FluidServe · 8B 표준 · chat: 97.62</title></path>
+<text class="val sm" x="70.0" y="35.1" text-anchor="middle">98</text>
+<path class="ps" d="M85.0,250.0 L85.0,68.3 Q85.0,64.3 89.0,64.3 L107.0,64.3 Q111.0,64.3 111.0,68.3 L111.0,250.0 Z"><title>PolyServe · 8B 표준 · chat: 85.99</title></path>
+<text class="val sm" x="98.0" y="60.3" text-anchor="middle">86</text>
+<text class="tick" x="84.0" y="266" text-anchor="middle">chat</text>
+<path class="fs" d="M127.0,250.0 L127.0,125.1 Q127.0,121.1 131.0,121.1 L149.0,121.1 Q153.0,121.1 153.0,125.1 L153.0,250.0 Z"><title>FluidServe · 8B 표준 · deepresearch: 59.67</title></path>
+<text class="val sm" x="140.0" y="117.1" text-anchor="middle">60</text>
+<path class="ps" d="M155.0,250.0 L155.0,140.6 Q155.0,136.6 159.0,136.6 L177.0,136.6 Q181.0,136.6 181.0,140.6 L181.0,250.0 Z"><title>PolyServe · 8B 표준 · deepresearch: 52.52</title></path>
+<text class="val sm" x="168.0" y="132.6" text-anchor="middle">53</text>
+<text class="tick" x="154.0" y="266" text-anchor="middle">dr</text>
+<path class="fs" d="M197.0,250.0 L197.0,47.8 Q197.0,43.8 201.0,43.8 L219.0,43.8 Q223.0,43.8 223.0,47.8 L223.0,250.0 Z"><title>FluidServe · 8B 표준 · swe: 95.44</title></path>
+<text class="val sm" x="210.0" y="39.8" text-anchor="middle">95</text>
+<path class="ps" d="M225.0,250.0 L225.0,82.3 Q225.0,78.3 229.0,78.3 L247.0,78.3 Q251.0,78.3 251.0,82.3 L251.0,250.0 Z"><title>PolyServe · 8B 표준 · swe: 79.49</title></path>
+<text class="val sm" x="238.0" y="74.3" text-anchor="middle">79</text>
+<text class="tick" x="224.0" y="266" text-anchor="middle">swe</text>
+<line class="axis" x1="46" x2="262" y1="250" y2="250"/>
+<line class="grid" x1="276" x2="492" y1="250.0" y2="250.0"/>
+<line class="grid" x1="276" x2="492" y1="196.0" y2="196.0"/>
+<line class="grid" x1="276" x2="492" y1="142.0" y2="142.0"/>
+<line class="grid" x1="276" x2="492" y1="88.0" y2="88.0"/>
+<line class="grid" x1="276" x2="492" y1="34.0" y2="34.0"/>
+<text class="cat" x="384.0" y="20" text-anchor="middle">8B 절반</text>
+<path class="fs" d="M287.0,250.0 L287.0,44.9 Q287.0,40.9 291.0,40.9 L309.0,40.9 Q313.0,40.9 313.0,44.9 L313.0,250.0 Z"><title>FluidServe · 8B 절반 · chat: 96.80</title></path>
+<text class="val sm" x="300.0" y="36.9" text-anchor="middle">97</text>
+<path class="ps" d="M315.0,250.0 L315.0,78.4 Q315.0,74.4 319.0,74.4 L337.0,74.4 Q341.0,74.4 341.0,78.4 L341.0,250.0 Z"><title>PolyServe · 8B 절반 · chat: 81.30</title></path>
+<text class="val sm" x="328.0" y="70.4" text-anchor="middle">81</text>
+<text class="tick" x="314.0" y="266" text-anchor="middle">chat</text>
+<path class="fs" d="M357.0,250.0 L357.0,128.5 Q357.0,124.5 361.0,124.5 L379.0,124.5 Q383.0,124.5 383.0,128.5 L383.0,250.0 Z"><title>FluidServe · 8B 절반 · deepresearch: 58.10</title></path>
+<text class="val sm" x="370.0" y="120.5" text-anchor="middle">58</text>
+<path class="ps" d="M385.0,250.0 L385.0,154.9 Q385.0,150.9 389.0,150.9 L407.0,150.9 Q411.0,150.9 411.0,154.9 L411.0,250.0 Z"><title>PolyServe · 8B 절반 · deepresearch: 45.90</title></path>
+<text class="val sm" x="398.0" y="146.9" text-anchor="middle">46</text>
+<text class="tick" x="384.0" y="266" text-anchor="middle">dr</text>
+<path class="fs" d="M427.0,250.0 L427.0,61.8 Q427.0,57.8 431.0,57.8 L449.0,57.8 Q453.0,57.8 453.0,61.8 L453.0,250.0 Z"><title>FluidServe · 8B 절반 · swe: 89.00</title></path>
+<text class="val sm" x="440.0" y="53.8" text-anchor="middle">89</text>
+<path class="ps" d="M455.0,250.0 L455.0,59.2 Q455.0,55.2 459.0,55.2 L477.0,55.2 Q481.0,55.2 481.0,59.2 L481.0,250.0 Z"><title>PolyServe · 8B 절반 · swe: 90.20</title></path>
+<text class="val sm" x="468.0" y="51.2" text-anchor="middle">90</text>
+<text class="tick" x="454.0" y="266" text-anchor="middle">swe</text>
+<line class="axis" x1="276" x2="492" y1="250" y2="250"/>
+<line class="grid" x1="506" x2="722" y1="250.0" y2="250.0"/>
+<line class="grid" x1="506" x2="722" y1="196.0" y2="196.0"/>
+<line class="grid" x1="506" x2="722" y1="142.0" y2="142.0"/>
+<line class="grid" x1="506" x2="722" y1="88.0" y2="88.0"/>
+<line class="grid" x1="506" x2="722" y1="34.0" y2="34.0"/>
+<text class="cat" x="614.0" y="20" text-anchor="middle">70B 표준</text>
+<path class="fs" d="M517.0,250.0 L517.0,45.3 Q517.0,41.3 521.0,41.3 L539.0,41.3 Q543.0,41.3 543.0,45.3 L543.0,250.0 Z"><title>FluidServe · 70B 표준 · chat: 96.62</title></path>
+<text class="val sm" x="530.0" y="37.3" text-anchor="middle">97</text>
+<path class="ps" d="M545.0,250.0 L545.0,141.7 Q545.0,137.7 549.0,137.7 L567.0,137.7 Q571.0,137.7 571.0,141.7 L571.0,250.0 Z"><title>PolyServe · 70B 표준 · chat: 52.01</title></path>
+<text class="val sm" x="558.0" y="133.7" text-anchor="middle">52</text>
+<text class="tick" x="544.0" y="266" text-anchor="middle">chat</text>
+<path class="fs" d="M587.0,250.0 L587.0,141.4 Q587.0,137.4 591.0,137.4 L609.0,137.4 Q613.0,137.4 613.0,141.4 L613.0,250.0 Z"><title>FluidServe · 70B 표준 · deepresearch: 52.13</title></path>
+<text class="val sm" x="600.0" y="133.4" text-anchor="middle">52</text>
+<path class="ps" d="M615.0,250.0 L615.0,161.3 Q615.0,157.3 619.0,157.3 L637.0,157.3 Q641.0,157.3 641.0,161.3 L641.0,250.0 Z"><title>PolyServe · 70B 표준 · deepresearch: 42.92</title></path>
+<text class="val sm" x="628.0" y="153.3" text-anchor="middle">43</text>
+<text class="tick" x="614.0" y="266" text-anchor="middle">dr</text>
+<path class="fs" d="M657.0,250.0 L657.0,86.2 Q657.0,82.2 661.0,82.2 L679.0,82.2 Q683.0,82.2 683.0,86.2 L683.0,250.0 Z"><title>FluidServe · 70B 표준 · swe: 77.67</title></path>
+<text class="val sm" x="670.0" y="78.2" text-anchor="middle">78</text>
+<path class="ps" d="M685.0,250.0 L685.0,79.7 Q685.0,75.7 689.0,75.7 L707.0,75.7 Q711.0,75.7 711.0,79.7 L711.0,250.0 Z"><title>PolyServe · 70B 표준 · swe: 80.68</title></path>
+<text class="val sm" x="698.0" y="71.7" text-anchor="middle">81</text>
+<text class="tick" x="684.0" y="266" text-anchor="middle">swe</text>
+<line class="axis" x1="506" x2="722" y1="250" y2="250"/>
+<text class="tick" x="46" y="288">dr = deepresearch. 값은 모든 도착 기준 성공률(%), 2회인 구성은 평균.</text></svg></div>
+<figcaption><b>그림 10. 종류별 SLO 달성률</b>(dr = 자료 조사, swe = coding agent). 자료 조사 요청은 FluidServe가 가장 먼저 거절하는 종류이지만, 세 조건 모두 PolyServe보다는 많이 처리합니다.</figcaption>
+</figure>
+<p>70B에서 llm-d는 자료 조사 요청을 66.4 % 처리해 FluidServe(52.1 %)보다 많습니다(전체로는 llm-d가 27.8점 낮습니다). 받는 조건을 λ × c + μ × a ≤ v(종류별 가치)로 바꾸면 같은 장치로 우선순위를 표현할 수 있습니다. 가치를 출력 토큰 수에 비례하게 두면 PolyServe 대비 우위가 z점으로 유지되고, 자료 조사 요청의 거절은 w %로 줄어듭니다<span class="assume">가정: 미측정</span>.</p>
+
+<!-- ============================================================ 7 -->
+<h2 id="related"><span class="no">7</span>관련 연구</h2>
+<p><b>엔진 안의 스케줄링.</b> 다음 기법들은 인스턴스 하나의 효율을 높이고, FluidServe와 함께 쓸 수 있습니다.</p>
+<ul>
+<li>Orca [19]: iteration 단위 batching</li>
+<li>vLLM [20]: PagedAttention</li>
+<li>Sarathi-Serve [21]: chunked prefill</li>
+<li>DistServe [22]: prefill·decode 분리</li>
+</ul>
+<p><b>cluster 수준.</b> 3절의 표가 이 연구들과의 차이를 판정별로 보여 줍니다.</p>
+<ul>
+<li>Llumnix [1]는 migration으로 부하를 고르게 맞춥니다.</li>
+<li>PolyServe [2]는 등급별로 서버를 나누고 미래 KV를 예측합니다.</li>
+<li>llm-d [5]는 학습한 예측기로 새 요청의 지연을 봅니다.</li>
+<li>Scorpio [4]는 새 요청을 넣은 뒤의 토큰 간격을 처리 중 요청의 가장 빡빡한 SLO와 비교합니다. FluidServe의 시간 판정과 같은 질문이며, FluidServe는 여기에 prefill 간섭과 남은 허용치를 더합니다.</li>
+<li>Mooncake [3]는 미래 부하를 예측해 조기 거절합니다. FluidServe는 반대로, 동시 결정 아래에서는 미래를 판정에서 빼야 한다고 주장합니다.</li>
+<li>SLOs-Serve [6]는 가까운 batch 1~5개 안에서 최적 부분집합을 고릅니다. FluidServe는 요청의 일생 사용량으로 고르고, 자원이 남으면 고르지 않습니다.</li>
+<li>Niyama [7]는 등급을 나누지 말고 공유하자고 주장합니다. FluidServe는 공유하면서도 조이는 비용으로 분리가 저절로 생기게 합니다.</li>
+</ul>
+<p><b>선택 규칙의 이론.</b> FluidServe는 규칙의 형태를 발명했다고 주장하지 않습니다.</p>
+<ul>
+<li>자원별 문턱으로 받는 규칙은 bid-price 판정 [11]과 loss network [12]에 있고, 수요로 문턱을 움직이는 갱신은 dual decomposition [9, 10]에 있습니다.</li>
+<li>Chen, Ye, Zhou [8]는 이 형태를 LLM routing으로 옮겨 batch 크기와 KV 제약에 문턱 변수를 두고, 시뮬레이터에서 평가했습니다.</li>
+</ul>
+<p>FluidServe가 보이는 것은 실제 클러스터에서 이 규칙이 작동하는 조건입니다.</p>
+<ul>
+<li>받을 수 있는지에서 미래 가정을 빼야 합니다(동시 결정).</li>
+<li>문턱은 받지 못한 수요로 켜야 합니다(정확한 한계 아래에서는 엔진 상태에 모자람이 보이지 않음).</li>
+<li>자원마다 문턱이 있어야 합니다(한계 자원이 바뀜).</li>
+<li>섞어 두는 비용을 사용량에 넣어야 합니다(step 시간 공유).</li>
+</ul>
+<p>측정 기반 admission control [13]과 TCP의 conservation of packets [14]는 예측 대신 관측한 상태로 받는다는 점에서 원칙 1과 같은 방향입니다. Clockwork [15]는 DNN 추론 시간이 예측 가능하다는 점을 이용해 지킬 수 없는 요청을 미리 버리지만, LLM에서는 출력 길이 때문에 그 예측이 어렵습니다.</p>
+
+<!-- ============================================================ 8 -->
+<h2 id="limits"><span class="no">8</span>한계</h2>
+<ul>
+<li><b>목표</b>: 요청 하나의 가치를 같게 둡니다(6.6절).</li>
+<li><b>길이 분포</b>: c와 a는 클래스별 오프라인 분포에서 나옵니다. 분포가 바뀌면 순서가 어긋나지만, 받을 수 있는지 판정은 영향을 받지 않습니다.</li>
+<li><b>시간 판정</b>: step 시간 계산에 계획 구간 h가 남아 있습니다. 메모리 판정 안의 보조 비교 하나도 아직 예측 구간을 씁니다.</li>
+<li><b>측정 범위</b>: 섞인 종류의 trace는 한 계열이고, 기준선은 다른 세션에서 쟀으며, PolyServe는 다시 구현한 것입니다.</li>
+</ul>
+
+<!-- ============================================================ 부록 -->
+<h2 id="open"><span class="no">부록</span>아직 애매하거나 어려운 부분 (심사용 메모, 원고 아님)</h2>
+<div class="limit"><b>본문의 <span class="assume">가정: 미측정</span> 표시는 아래 데이터를 가정하고 쓴 자리입니다.</b> 4판에서 서사를 "하나의 종류 → 섞인 종류"로 바꾸면서 가정한 자리가 늘었습니다.</div>
+<ol>
+<li><b>하나의 종류에서 FluidServe 4판 설계를 재지 않았습니다 (6.1절의 a<sub>1</sub>~a<sub>3</sub>).</b> 같은 trace의 측정은 미래 해제 예측 판정을 쓰던 이전 판(세 trace 모두 기준선보다 높음)뿐입니다. 3절이 서사의 첫 근거가 되었으므로 가장 먼저 채워야 합니다. 70B 세 trace × 2회, 약 6~7시간입니다.</li>
+<li><b>고정 크기 문턱 기준선이 없습니다 (6.3절의 Δ<sub>1</sub>, Δ<sub>2</sub>).</b> 종류 순서가 c로 재든 a로 재든 같으므로, "KV가 θ를 넘으면 자료 조사부터 거절"하는 정책과 차이가 작으면 원칙 2·3의 새로움이 약해집니다. θ 두세 개 × 두 조건이 필요합니다.</li>
+<li><b>배치 ablation이 없습니다 (6.5절의 x).</b> 4판은 "어디에"를 원칙 4로 올렸지만, 근거는 이전 판의 측정(분리의 86 %가 시간 판정에서 생김, 한 시간 run 1회)과 c0 ÷ budget 계산뿐입니다. 이전 판에서는 선호 규칙과 클래스 상한을 함께 끈 run 1회가 오히려 goodput이 조금 높았습니다(차이를 판정할 수 없는 1회). 그러므로 "조이는 비용이 분리를 만들고 그 분리가 70B에서 이득을 낸다"는 아직 가설입니다. 70B에서 정렬 규칙만 끈 run과, 조이는 비용 항만 끈 run이 필요합니다(각 2회, 약 5시간).</li>
+<li><b>가치 가중 run이 없습니다 (6.6절의 z, w).</b></li>
+<li><b>하나의 종류 실험은 70B에서만 했습니다.</b> 8B에서는 메모리가 한계이므로 PolyServe의 메모리 쪽 오류가 더 크게 보일 것으로 예상하지만 측정은 없습니다. 또 이 실험의 Llumnix SLO는 판정을 고친 변형이라, 원래 구성으로 다시 재면 비교가 깨끗해집니다.</li>
+<li><b>기준선 오류의 원인 일부는 코드에서 읽은 것입니다.</b> Llumnix SLO의 시간 판정이 prefill을 반영하지 않는다는 것은 측정이 아니라 코드에서 추론한 것입니다. PolyServe의 정상상태 추정은 원 논문의 설계이고 결과(실제 간격 72 ms)와 맞지만, 원인을 로그로 가르지는 않았습니다.</li>
+<li><b>Chen, Ye, Zhou(ICML 2026)와의 차별.</b> 7절의 네 조건을 그들의 정식화에 맞춰 한 문단씩 대비해야 하고, 가능하면 그들의 규칙을 우리 클러스터에서 재현해 비교해야 합니다.</li>
+<li><b>Little 분해와 "처리한 KV token-step이 같다"는 관찰은 8B에서만 확인했습니다.</b> 70B에서도 계산하면, 70B에서 선택의 이득이 작은 이유(시간이 한계라서 KV × 시간이 손잡이가 아님)를 같은 틀로 설명할 수 있습니다.</li>
+<li><b>일부 수치가 evidence.md 밖에 있습니다.</b> 해당 수치는 KV 90번째 백분위수, 판정별 단독 차단 횟수, Little 분해, 클래스별 c·a, 232~244 M/s, c0 ÷ budget 비율입니다.</li>
+</ol>
+
+<h2><span class="no">·</span>참고문헌</h2>
+<ol style="font-size:14px">
+<li>B. Sun et al. Llumnix: Dynamic Scheduling for Large Language Model Serving. OSDI 2024. (Llumnix SLO는 그 SLO 인식 변형)</li>
+<li>K. Zhu et al. PolyServe: Efficient Multi-SLO Serving at Scale. arXiv 2507.17769, 2025.</li>
+<li>R. Qin et al. Mooncake: Trading More Storage for Less Computation — A KVCache-centric Architecture for Serving LLM Chatbot. FAST 2025.</li>
+<li>Y. Tang et al. Scorpio: Serving Right Requests at the Right Time for Heterogeneous SLOs in LLM Inference. arXiv 2505.23022, 2025.</li>
+<li>llm-d project. Predicted-latency-based routing (GKE Inference Gateway). 문서, 2025–2026.</li>
+<li>S. Chen et al. SLOs-Serve: Optimized Serving of Multi-SLO LLMs. arXiv 2504.08784, 2025.</li>
+<li>K. Goel et al. Niyama: Breaking the Silos of LLM Inference Serving. arXiv 2503.22562, 2025.</li>
+<li>Z. Chen, Y. Ye, Z. Zhou. Online Linear Programming for Multi-Objective Routing in LLM Serving. ICML 2026, PMLR 306:17892–17912.</li>
+<li>F. Kelly, A. Maulloo, D. Tan. Rate control for communication networks: shadow prices, proportional fairness and stability. J. Operational Research Society 49(3), 1998.</li>
+<li>S. Low, D. Lapsley. Optimization flow control I. IEEE/ACM Trans. Networking 7(6), 1999.</li>
+<li>K. Talluri, G. van Ryzin. An analysis of bid-price controls for network revenue management. Management Science 44(11), 1998.</li>
+<li>F. Kelly. Loss networks. Annals of Applied Probability 1(3), 1991.</li>
+<li>S. Jamin, P. Danzig, S. Shenker, L. Zhang. A measurement-based admission control algorithm for integrated services packet networks. IEEE/ACM Trans. Networking 5(1), 1997.</li>
+<li>V. Jacobson, M. Karels. Congestion avoidance and control. SIGCOMM 1988.</li>
+<li>A. Gujarati et al. Serving DNNs like Clockwork: Performance predictability from the bottom up. OSDI 2020.</li>
+<li>S. Brumelle. On the relation between customer and time averages in queues. J. Applied Probability 8(3), 1971.</li>
+<li>D. Heyman, S. Stidham. The relation between customer and time averages in queues. Operations Research 28(4), 1980.</li>
+<li>J. D. C. Little. A proof for the queuing formula L = λW. Operations Research 9(3), 1961.</li>
+<li>G.-I. Yu et al. Orca: A distributed serving system for transformer-based generative models. OSDI 2022.</li>
+<li>W. Kwon et al. Efficient memory management for large language model serving with PagedAttention. SOSP 2023.</li>
+<li>A. Agrawal et al. Taming throughput-latency tradeoff in LLM inference with Sarathi-Serve. OSDI 2024.</li>
+<li>Y. Zhong et al. DistServe: Disaggregating prefill and decoding for goodput-optimized LLM serving. OSDI 2024.</li>
+</ol>
+<p style="font-size:13px;color:var(--muted)">데이터 출처: project/evidence.md §4.9a, §4.12, §10~§13; 실험 기록 EXP-164·165·174~178; system.md 8.9; 분석 /home/nxclab/scratch/idea1124/; 프로파일 deploy/profiling/*/fluidserve.json.</p>
+</main>

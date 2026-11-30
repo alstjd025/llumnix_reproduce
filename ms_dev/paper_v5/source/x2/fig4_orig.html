@@ -1,0 +1,7 @@
+<figure>
+<div class="legend"><span><i class="sw" style="background:var(--k1)"></i>대화</span><span><i class="sw" style="background:var(--k2)"></i>coding agent</span><span><i class="sw" style="background:var(--k3)"></i>자료 조사</span></div>
+<!-- {{mix}}. x축 "시간 (분)", y축 "클래스별 도착 비율 (%)", 15분 구간별 누적 막대(또는 분 단위 누적 영역). trace 파일 dyn60_shift_m2Am1B_b1045.csv에서 직접 그린다.
+  대조값(evidence §2): 대화 비율 93.0 → 33.3 → 76.9 → 60.0 %, 한 시간 전체 대화 65.4 %(98,240건 중 64,292건). 클래스 구성은 합성 일정이다. -->
+<div class="scroll">{{mix}}</div>
+<figcaption><b>그림 4. 섞인 한 시간 trace의 15분 구간별 SLO 클래스 구성.</b> 대화 요청의 비율이 15분마다 93.0 %, 33.3 %, 76.9 %, 60.0 %로 바뀝니다. PolyServe는 한 시간 내내 70B 인스턴스 넷 가운데 둘을 대화 요청에 두었으므로, 대화 비율이 93.0 %인 구간과 33.3 %인 구간에 같은 분할을 썼습니다. (클래스 구성은 합성한 일정, 도착 순서는 Azure LLM 추론 trace.)</figcaption>
+</figure>

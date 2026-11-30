@@ -1,0 +1,85 @@
+
+<!-- ============================================================ 8 -->
+<h2 id="related"><span class="no">8</span>관련 연구</h2>
+<p><b>cluster 수준의 SLO routing과 admission.</b> Llumnix [1]는 인스턴스 사이 migration으로 부하를 고르게 맞추고, 그 SLO 인식 정책은 새 요청의 예측 decode 시간으로 받을지 정합니다. PolyServe [2]는 SLO 등급마다 서버를 나누고 평균 출력 길이로 미래 KV를 투영합니다. llm-d [3]는 학습한 예측기로 새 요청의 지연 백분위수를 예측해 routing합니다. Mooncake [4]는 예측한 미래 부하로 요청을 미리 거절합니다. SLOs-Serve [12]는 여러 SLO 아래에서 지킬 수 있는 새 요청의 부분집합을 고릅니다. 이 논문과 같은 시기에 공개된 PackServe [10]는 prefill 간섭과 인스턴스별 측정 보정을 넣은 토큰 간격 예측으로 요청을 인스턴스에 채우며, 토큰 간격 목표가 pool 전체에 하나이고 넣을 곳이 없으면 부하 균등화로 물러섭니다. Scorpio [11]는 엔진 하나 안에서 넣은 뒤의 토큰 간격을 처리 중 요청의 가장 빡빡한 budget과 비교합니다. Lin 외 [18]는 prefill admission과 decode routing을 prefill과 decode의 경합을 넣은 fluid 모형으로 다룹니다. 이 시스템들은 feasibility를 예측한 미래로 답하거나 SLO 목표가 하나이고, selection은 도착 순서이거나 같은 예측을 씁니다. FluidServe는 feasibility를 측정한 지금 상태로 답하고, 토큰 간격 budget이 다른 여러 클래스가 섞인 과부하에서 기대 사용량을 selection에만 씁니다. 또 이 논문은 배포된 세 시스템의 판정이 서로 반대 방향으로 틀린다는 것을 클래스 하나짜리 workload에서 측정합니다(3절).</p>
+<p><b>LLM 서빙의 OR과 대기열 이론.</b> Chen–Ye–Zhou [5]는 batch 크기와 KV 두 자원의 쌍대 변수로 LLM 요청을 routing하는 online LP를 제안하고 시뮬레이터에서 평가했으며, KV 제약은 예측 출력 길이로 앞으로의 모든 decode step에 겁니다. PARK [6](같은 시기의 연구)는 계산과 메모리의 shadow price로 multi-turn agent 요청의 admission과 routing을 정하고, 용량 검사 전에 센 수요로 가격을 갱신하며, 예측 footprint를 bid와 용량 검사에 함께 씁니다. Nie–Si–Zhou [7]는 KV 메모리 제약 아래 GPU 하나의 안정 처리율을 용량 ÷ (batch 시간 × 요청 하나의 일생 메모리 사용량)으로 보이고 이를 용량 계획에 씁니다. MC-SF [8]는 예측 출력 길이로 미래 각 시점의 메모리를 계산하는 feasibility 검사와 짧은 것을 먼저 넣는 순서를 분석합니다. Ao 외 [9]는 지금 메모리만 보고 받는 정책이 출력 길이가 같은 workload에서 eviction 주기에 빠질 수 있음을 보였습니다. 판정의 형태(자원별 문턱 변수 × 자원량 ≤ 가치), 처리율 식, 쌍대 변수의 갱신은 이 연구들과 고전 이론 [20–25]에서 옵니다. 우리가 보이는 것은 실제 클러스터에서 이 형태가 작동하는 조건입니다. 예측은 feasibility에서 빼야 하고(4.1절, 4.2절), 문턱은 받지 못한 요청으로 켜야 하며(4.3절), 문턱은 자원마다 따로 있어야 합니다(4.4절). Ao 외의 결과는 우리 원리의 경계와 일치하고, 9절에서 답합니다.</p>
+<p><b>엔진 안에서 일생 비용으로 순서를 정하는 연구.</b> SVF [14]는 요청의 일생 KV 면적이 작은 것부터 엔진의 대기열을 정렬하고, cμ 규칙 연구 [15](같은 시기의 연구)는 메모리 제약 아래 클래스별 실효 서비스율로 정한 우선순위의 점근적 최적성을 보입니다. Justitia [16]와 SageSched [17]는 KV × 시간을 요청 비용으로 정의해 엔진 안의 공정 순서나 Gittins 순서를 정합니다. 이 연구들은 언젠가 처리할 요청의 순서를 정하고, 항상 켜져 있으며, 거절하지 않습니다. FluidServe는 cluster에서 되돌릴 수 없는 거절을 정하고, 그 자원 때문에 받지 못한 요청이 있을 때만 작동합니다. 순서는 틀려도 뒤에서 바로잡을 수 있지만 거절은 그렇지 않으므로, 누구를 희생하는지가 목표의 선택이 됩니다(7.5절).</p>
+<p><b>등급을 나눌 것인가, 공유할 것인가.</b> QoServe [13]는 엔진 하나 안에서 등급이 다른 요청을 함께 처리하자고 주장하고, SageServe [19]는 운영 trace에서 등급별로 pool을 나누면 이용률이 낮아진다는 것을 보입니다. PolyServe [2]는 빡빡한 요청이 섞이면 batch가 작아진다는 관찰을 등급별 분할의 근거로 씁니다. 이 연구들은 엔진 안의 공유나 pool 단위의 분할을 다룹니다. FluidServe는 cluster routing에서 섞는 비용을 요청의 사용량에 넣어, 경계를 미리 정하지 않고 클래스가 갈라지게 합니다(원칙 3, 효과는 미측정).</p>
+<p><b>overload control과 측정 기반 admission.</b> 측정 기반 admission control [27]은 예측한 요구 대신 관측한 부하로 흐름을 받고, Breakwater [28]와 Protego [37]는 측정한 큐 지연이나 처리량 증가분으로 credit을 발급합니다. Rajomon [29]은 서비스마다 가격을 매겨 token이 모자란 요청을 버리고, Svalinn [30]은 병목 자원마다 따로 반응하는 제어기를 둡니다. Cap-and-Track [31](같은 시기의 연구)은 출력 길이 예측 없이 replica의 거절 신호만으로 LLM 요청의 dispatch 속도를 조절합니다. Clockwork [32]는 DNN 추론 시간이 예측 가능하다는 점을 이용해 지킬 수 없는 요청을 미리 버립니다. 일반 overload control은 요청의 비용이 비슷하거나 실행 중에 드러난다고 봅니다. LLM 요청은 KV가 decode 동안 자라고 출력 길이를 모르며 토큰마다 마감이 있어, 받는 순간의 약속이 일생에 걸쳐 남습니다. FluidServe는 이 조건에서 측정 기반 판정과 자원별 반응을 함께 쓰는 방법을 보입니다.</p>
+<p><b>엔진 안의 기법.</b> iteration 단위 batching [34], PagedAttention [33], chunked prefill [35], prefill과 decode의 분리 [36]는 인스턴스 하나의 효율을 높이고, FluidServe와 함께 쓸 수 있습니다.</p>
+
+<!-- ============================================================ 9 -->
+<h2 id="limits"><span class="no">9</span>한계와 논의</h2>
+<p><b>출력 길이가 좁게 모인 workload.</b> 지금 상태로 판정하는 메모리 판정은 처리 중 요청들의 완료 시점이 흩어져 있을 때 정확한 미래 판정과 같은 답을 냅니다(4.1절). 출력이 길고 길이가 비슷한 요청만 오는 자료 조사만 trace에서는 이 조건이 깨져 run당 preemption이 6,807회와 6,636회 남았고, admitted가 97.78 %와 97.44 %였습니다. Ao 외 [9]는 이런 workload에서 eviction이 없는 평형 속도로 admission에 상한을 두는 방법과, 지속되는 eviction을 운영 구간을 벗어났다는 신호로 쓰는 방법을 제안합니다. FluidServe에서는 엔진이 보고하는 preemption을 메모리 부족도 u에 더해 KV 쪽 문턱을 켜는 것이 자연스러운 다음 단계이고, 출력 길이 분포의 폭으로 미래 판정과 지금 상태 판정을 바꿔 쓰는 방법도 가능합니다. 둘 다 아직 구현하지 않았습니다.</p>
+<p><b>시간 판정에 남은 투영.</b> 메모리 판정에서는 출력 길이 기대를 모두 뺐지만, 시간 판정의 평균 step 시간 계산에는 처리 중 요청들의 h step 뒤 KV를 투영한 값이 KV 항에 남아 있습니다. step 시간에서 KV 항이 차지하는 몫은 작지만(70B에서 KV 30만 토큰이면 약 3.8 ms), 이 투영을 지금 KV로 바꾼 구성은 재지 않았습니다. 같은 h는 문턱 변수 갱신의 시간 상수에도 들어 있고, h의 민감도도 재지 않았습니다.</p>
+<p><b>목표.</b> FluidServe는 요청 하나의 가치를 모두 같게 두고 SLO를 지켜 끝나는 요청 수를 늘립니다. 그 결과 자료 조사 요청을 가장 먼저 거절합니다(7.5절). 클래스별 가치를 두면 같은 장치로 우선순위를 표현할 수 있지만 측정하지 않았습니다.</p>
+<p><b>측정 범위.</b> 기준선은 FluidServe와 다른 세션에서 쟀고, 우리는 그 차이를 세션 간 문턱으로 판정했습니다. PolyServe는 우리가 다시 구현한 것이고, 기준선 판정의 원인 일부(Llumnix SLO의 prefill 미반영, PolyServe의 정상상태 추정)는 코드에서 읽은 것입니다. 섞인 workload의 trace는 한 계열이고, 그 클래스 구성은 합성한 일정입니다. FluidServe의 8B 절반 budget과 4절의 일부 대안 구성은 1회 측정입니다. 8B에서는 PolyServe만 기준선으로 쟀습니다.</p>
+<p><b>인스턴스 수가 더 많을 때.</b> 우리는 실제 하드웨어에서 8대까지만 쟀고, 대수를 늘리면 다음 네 가지가 예상과 다르게 작동할 수 있습니다. 첫째, 어느 인스턴스에도 넣지 못한 요청의 수요는 그 요청을 받지 못한 모든 인스턴스의 부족도에 각각 더해집니다. 그래서 인스턴스 하나의 부족도가 대수에 비례해 커지고, 문턱이 실제 부족보다 낮게 내려가 값싼 요청까지 거절할 수 있습니다. 요청 하나의 수요를 클러스터 전체에서 한 번만 세는 변형이 필요합니다. 둘째, 구현의 prefix index가 인스턴스를 32비트 표식으로 기록하므로, 33번째 이후 인스턴스에서는 prefix cache에 있는 토큰을 0으로 봅니다. 셋째, 같은 클래스를 가장 많이 처리 중인 인스턴스를 먼저 고르는 정렬은 대수가 늘면 같은 세션의 다음 요청이 앞 요청의 인스턴스로 갈 확률을 낮춰 prefix cache 적중을 줄일 수 있습니다. 넷째, 결정 하나가 모든 인스턴스를 평가하므로 scheduler의 계산량이 대수에 따라 늘어납니다. 이 논문의 주장은 8대까지의 측정에 한정합니다.</p>
+<p><b>prefill과 decode를 분리한 배포.</b> prefill과 decode를 다른 인스턴스에서 처리하면 decode 인스턴스의 step에 prefill이 섞이지 않으므로, 시간 판정의 prefill 간섭 지연 항은 작아집니다. 메모리 판정이 미래 해제를 거듭 쓰는 문제(4.1절), 엔진 상태가 부족을 드러내지 않는 문제(4.3절), 한계 자원이 바뀌는 문제(4.4절)는 decode 인스턴스에서도 그대로 성립한다고 보지만, 측정하지 않았습니다.</p>
+
+<!-- ============================================================ 10 -->
+<h2 id="concl"><span class="no">10</span>결론</h2>
+<p>과부하의 LLM 클러스터에서 SLO를 지켜 끝나는 요청의 수는 admission이 정합니다. 우리는 배포된 cluster scheduler가 SLO 클래스가 하나뿐인 workload에서도 너무 많이 받거나 너무 적게 받으며, 그 방향은 각 판정이 인스턴스의 미래를 무엇으로 대신하느냐가 정한다는 것을 보였습니다. 미래를 더 정확하게 내다보는 고침과 미래를 빼는 고침, 엔진 상태로 고르는 고침과 한 자원으로 고르는 고침은 모두 측정에서 실패했고, 그 실패들이 FluidServe의 형태를 정했습니다. 이 논문에서 독자가 가져갈 교훈은 셋입니다.</p>
+<div class="key">
+<ol style="margin:0">
+<li><b>cluster admission에서 예측은 feasibility가 아니라 selection에 속합니다.</b> 처리 중 요청의 완료가 흩어져 있으면 지금 상태 판정은 완벽한 예측기를 가진 미래 판정과 같은 답을 내고, 예측의 오차는 selection에서만 싸집니다.</li>
+<li><b>feasibility가 정확해지면 엔진의 사용률은 부족을 알려 주지 않습니다.</b> 부족은 받지 못한 요청에서 읽어야 합니다.</li>
+<li><b>무엇을 아껴야 하는지는 모델 크기와 budget이 정합니다.</b> 그래서 정확한 feasibility와 자원별 selection은 서로 다른 조건에서 결과를 정하고, 한쪽만 가진 정책은 조건이 바뀌면 집니다.</li>
+</ol>
+</div>
+
+<!-- ============================================================ refs -->
+<h2 id="refs"><span class="no">·</span>참고문헌</h2>
+<ol style="font-size:14px">
+<li>B. Sun et al. Llumnix: Dynamic Scheduling for Large Language Model Serving. OSDI 2024.</li>
+<li>K. Zhu et al. PolyServe: Efficient Multi-SLO Serving at Scale. arXiv 2507.17769, 2025.</li>
+<li>llm-d project. Predicted-latency-based routing (predicted-latency-slo 구성). 문서와 소스, 2025–2026.</li>
+<li>R. Qin et al. Mooncake: Trading More Storage for Less Computation — A KVCache-centric Architecture for Serving LLM Chatbot. FAST 2025. (미리 거절 절은 arXiv 2407.00079 판)</li>
+<li>Z. Chen, Y. Ye, Z. Zhou. Online Linear Programming for Multi-Objective Routing in LLM Serving. ICML 2026, PMLR 306:17892–17912.</li>
+<li>S. Miao, T. Nie, Y. Zhou, S. Yuan, Y. Lu, Y. Zhu. Routing and Cache Retention for Multi-Turn LLM Inference: Theory and Implementation. arXiv 2611.34584, 2026.</li>
+<li>C. Nie, N. Si, Z. Zhou. A Queueing-Theoretic Framework for Stability Analysis of LLM Inference with KV Cache Memory Constraints. ICML 2026 (arXiv 2605.04595).</li>
+<li>P. Jaillet, J. Jiang, K. Mellou, M. Molinaro, C. Podimata, Z. Zhou. Online Scheduling for LLM Inference with KV Cache Constraints. arXiv 2502.07115, 2025.</li>
+<li>Ao, Dong, Luo, Simchi-Levi. Service-Induced Congestion in Memory-Constrained LLM Serving. arXiv 2606.15555, 2026.</li>
+<li>Tan et al. PackServe. arXiv 2609.33224, 2026.</li>
+<li>Y. Tang et al. Scorpio: Serving Right Requests at the Right Time for Heterogeneous SLOs in LLM Inference. arXiv 2505.23022, 2025.</li>
+<li>S. Chen et al. SLOs-Serve: Optimized Serving of Multi-SLO LLMs. arXiv 2504.08784, 2025.</li>
+<li>K. Goel et al. QoServe: Breaking the Silos of LLM Inference Serving. ASPLOS 2026 (arXiv 2503.22562, Niyama).</li>
+<li>L. Kong, Q. Qi, Y. Ye, Z. Zhou. Geometry-Aware Online Scheduling for LLM Serving: From Theoretical Bound to System Practice. arXiv 2606.22327, 2026.</li>
+<li>Li, Wang, Si. Asymptotic Optimality of cμ-Rule for LLM Inference Scheduling under Memory Constraint. arXiv 2611.04807, 2026.</li>
+<li>M. Yang et al. Justitia: Fair and Efficient Scheduling of Task-parallel LLM Agents with Selective Pampering. arXiv 2510.17015, 2025.</li>
+<li>Z. Gan et al. SageSched: Efficient LLM Scheduling Confronting Demand Uncertainty and Hybridity. arXiv 2603.07917, 2026.</li>
+<li>Lin et al. Large-Scale LLM Inference with Heterogeneous Workloads: Prefill-Decode Contention and Asymptotically Optimal Control. arXiv 2602.02987, 2026.</li>
+<li>S. Jaiswal et al. SageServe: Optimizing LLM Serving on Cloud Data Centers with Forecast Aware Auto-Scaling. POMACS 9(3), 2025.</li>
+<li>K. Talluri, G. van Ryzin. An analysis of bid-price controls for network revenue management. Management Science 44(11), 1998.</li>
+<li>F. Kelly. Loss networks. Annals of Applied Probability 1(3), 1991.</li>
+<li>F. Kelly, A. Maulloo, D. Tan. Rate control for communication networks: shadow prices, proportional fairness and stability. J. Operational Research Society 49(3), 1998.</li>
+<li>S. Low, D. Lapsley. Optimization flow control I: basic algorithm and convergence. IEEE/ACM Trans. Networking 7(6), 1999.</li>
+<li>S. Brumelle. On the relation between customer and time averages in queues. J. Applied Probability 8(3), 1971.</li>
+<li>D. Heyman, S. Stidham. The relation between customer and time averages in queues. Operations Research 28(4), 1980.</li>
+<li>J. D. C. Little. A proof for the queuing formula L = λW. Operations Research 9(3), 1961.</li>
+<li>S. Jamin, P. Danzig, S. Shenker, L. Zhang. A measurement-based admission control algorithm for integrated services packet networks. IEEE/ACM Trans. Networking 5(1), 1997.</li>
+<li>I. Cho, A. Saeed, J. Fried, S. J. Park, M. Alizadeh, A. Belay. Overload Control for µs-scale RPCs with Breakwater. OSDI 2020.</li>
+<li>J. Xing et al. Rajomon: Decentralized and Coordinated Overload Control for Latency-Sensitive Microservices. NSDI 2025.</li>
+<li>B. S. Pardeshi et al. Svalinn: Overload Control in Large-Scale Servers with Multiple Resource Bottlenecks. OSDI 2026.</li>
+<li>B. Novotny et al. Cap-and-Track: Optimizing LLM Inference Request Dispatch Across Shifting Capacity. arXiv 2611.24891, 2026.</li>
+<li>A. Gujarati et al. Serving DNNs like Clockwork: Performance Predictability from the Bottom Up. OSDI 2020.</li>
+<li>W. Kwon et al. Efficient Memory Management for Large Language Model Serving with PagedAttention. SOSP 2023.</li>
+<li>G.-I. Yu et al. Orca: A Distributed Serving System for Transformer-Based Generative Models. OSDI 2022.</li>
+<li>A. Agrawal et al. Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve. OSDI 2024.</li>
+<li>Y. Zhong et al. DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving. OSDI 2024.</li>
+<li>I. Cho, A. Saeed, S. J. Park, M. Alizadeh, A. Belay. Protego: Overload Control for Applications with Unpredictable Lock Contention. NSDI 2023.</li>
+</ol>
+
+<h2><span class="no">·</span>데이터 출처 (원고 밖, 검토용)</h2>
+<ul style="font-size:13px;color:var(--ink2)">
+<li>섞인 trace 8B 표준 budget: evidence.md §10.1(PolyServe, 미리 세는 설계, 넘침으로 켜는 문턱), §10.2(미리 세는 설계의 admitted 3회), §13.1(FluidServe, 4.2절의 세 구성).</li>
+<li>섞인 trace 8B 절반 budget: §12.1(PolyServe), §13.2(FluidServe, GPU 시간 쪽만).</li>
+<li>섞인 trace 70B: §11.1(PolyServe, 선택 없는 구성), §13.3(FluidServe, 판정별 단독 차단 약 2.5천, KV 0.40), §4.9a(llm-d). Llumnix SLO(처리 중 요청 기준 판)의 43.58 / 51.62 / 15.3 % / 7,773과 클래스별 값, llm-d의 KV 0.38·goodput 8,950·클래스별 admitted, PolyServe의 인스턴스 배분과 정상상태 추정 0.59~0.70배, Llumnix SLO의 예측 0.46~0.62배·preemption 6,136 / 6,793·KV p90 1.00은 실험 기록 EXP-168에만 있다 → evidence.md로 옮겨야 함(evidence §17은 3회 평균 43.65를 적고 있어 회수를 하나로 맞출 것).</li>
+<li>클래스 하나 trace: §15(EXP-180 절; 모든 시스템의 도착 기준·admitted·거절률·goodput·preemption). 판정별 원인(PolyServe 거절의 89~100 %가 메모리, 투영 약 588,000 대 584,928, 엔진 KV 최대 44 % / 69~71 %, 토큰 간격 중앙값 71.5 / 81.7 ms, 첫 토큰 중앙값 9.56 / 22.2 s, llm-d 예측 편향)은 EXP-165 기록에만 있다 → 옮겨야 함. 사용량 문턱 단독 차단 107,737 / 105,362, 335,004 / 353,235와 메모리 0 / 0은 EXP-180 기록에만 있다 → 옮겨야 함.</li>
+<li>미리 세는 설계의 순 해제(지금 KV의 중앙값 6~8 %, 10~90번째 백분위수 4~13 %)는 /home/nxclab/scratch/idea1124/brief.md에만 있다 → 옮겨야 함. evidence §13 머리말은 "상한보다 6~8 % 위"로 적고 있다.</li>
+<li>길이 통계: §4.2(입력·출력 중앙값과 90번째 백분위수, 평균), §4.7(출력 길이 추정 오차 35.6 / 43.8 %, p90/p10 비 12.0 / 2.2 / 1.8). trace 구성: §2.</li>
+<li>step 시간 계수와 prefill 시간: deploy/profiling/llama31-8b-b200-tp1, llama31-70b-b200-tp2의 fluidserve.json. 섞는 비용 비율(1 − c0 ÷ budget: 8B 0.957 → 0.914, 70B 0.836 → 0.673)은 이 계수로 계산했다 → evidence.md로 옮겨야 함. 70B pool 584,928 토큰은 EXP-165 기록.</li>
+<li>v0.62와 v0.61의 관계(70B run에서 어느 엔진도 2.1분 넘게 비지 않음): §17. 8B 섞인 trace의 빈 시간은 미확인.</li>
+<li>일생 KV × 시간 약 40만 / 468만(coding agent 약 321만)은 §4.2의 평균 길이로 계산한 근사(prefix hit 미반영).</li>
+</ul>
+</main>
