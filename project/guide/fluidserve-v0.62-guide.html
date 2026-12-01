@@ -6,7 +6,7 @@
 :root{
   --bg:#f6f7f9; --surface:#ffffff; --fg:#1b2530; --muted:#5b6876; --line:#d9dee5;
   --accent:#0f6e7a; --accent-soft:#e3f1f2; --mark:#9a5b00; --mark-soft:#fbf1e1;
-  --ex:#3d5a99; --ex-soft:#eaeff9; --good:#1d7a45; --bad:#b03a2e;
+  --ex:#3d5a99; --ex-soft:#eaeff9; --good:#1d7a45; --bad:#b03a2e; --tag:#8a2c7a; --tag-soft:#f7e8f3;
   --f-display:"Noto Serif KR","Apple SD Gothic Neo","Malgun Gothic",serif;
   --f-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
   --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
@@ -14,11 +14,11 @@
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#12171c; --surface:#192028; --fg:#e4e9ee; --muted:#9aa7b4; --line:#2c3641;
   --accent:#5cc2cc; --accent-soft:#183238; --mark:#e3a54d; --mark-soft:#33281a;
-  --ex:#9db4ec; --ex-soft:#1d2638; --good:#5fc98a; --bad:#ef8a7e; color-scheme:dark }}
+  --ex:#9db4ec; --ex-soft:#1d2638; --good:#5fc98a; --bad:#ef8a7e; --tag:#e7a1d9; --tag-soft:#33202f; color-scheme:dark }}
 :root[data-theme="dark"]{
   --bg:#12171c; --surface:#192028; --fg:#e4e9ee; --muted:#9aa7b4; --line:#2c3641;
   --accent:#5cc2cc; --accent-soft:#183238; --mark:#e3a54d; --mark-soft:#33281a;
-  --ex:#9db4ec; --ex-soft:#1d2638; --good:#5fc98a; --bad:#ef8a7e; color-scheme:dark }
+  --ex:#9db4ec; --ex-soft:#1d2638; --good:#5fc98a; --bad:#ef8a7e; --tag:#e7a1d9; --tag-soft:#33202f; color-scheme:dark }
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:16px;line-height:1.75;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -72,6 +72,19 @@ figcaption{font-size:13.5px;color:var(--muted);margin-top:8px}
   nav.toc{position:static;max-height:none;border-bottom:1px solid var(--line);padding-bottom:12px}
   nav.toc ol{grid-template-columns:1fr 1fr}
   h1{font-size:27px} h2{font-size:22px}}
+/* review tags: a pill before the sentence under review, the sentence on a soft tint; resolved tags turn green */
+.tg{display:inline-block;font-family:var(--f-mono);font-size:12px;line-height:1.5;font-weight:500;padding:0 7px;margin-right:5px;
+  background:var(--tag);color:var(--surface);text-decoration:none;white-space:nowrap;scroll-margin-top:24px;vertical-align:baseline}
+.tg:hover,.tg:focus-visible{filter:brightness(1.12)}
+.tg.done{background:var(--good)}
+mark.tgm{background:var(--tag-soft);color:inherit;padding:0 1px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.tagrule{background:var(--tag-soft);border-left:3px solid var(--tag);padding:10px 14px;margin:14px 0;font-size:15px}
+.tagrule b{color:var(--tag)}
+.tagrule ul{margin:6px 0}
+td.tid{white-space:nowrap;font-family:var(--f-mono)}
+td.tid a{color:var(--tag);font-weight:600}
+td.tst{white-space:nowrap}
+tr:target td{background:var(--tag-soft)}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
@@ -93,6 +106,7 @@ html{scroll-behavior:smooth}
     <li class="sub"><a href="#m-dual">2.8 제약 최적화와 쌍대 변수</a></li>
     <li class="sub"><a href="#m-little">2.9 Little의 법칙</a></li>
     <li><a href="#symbols">3. 기호표</a></li>
+    <li><a href="#tags">검토 태그 (42)</a></li>
     <li><a href="#path">4. 요청 하나가 거치는 경로</a></li>
     <li><a href="#prep">5. 판정 전에 계산하는 값</a></li>
     <li><a href="#j1">6. 판정 1·2: 토큰 간격</a></li>
@@ -341,6 +355,68 @@ N: 시스템 안에 평균적으로 있는 개수      X: 처리되는 속도(�
 </table></div>
 </section>
 
+<section id="tags">
+<h2>검토 태그 (4~10절, 2026-12-01)</h2>
+<p>4~10절에서 코드 검토 중에 우려를 적은 곳, 사용자 질문에 답하면서 열린 질문이 남은 곳에 표지를 붙였습니다. 본문은 그대로 두고 표지와 옅은 배경만 더했습니다. 하나씩 같이 정리하려는 목록입니다.</p>
+<div class="tagrule">
+<b>표지 읽는 법</b>
+<ul>
+<li><a class="tg" href="#tags" tabindex="-1">! 6-4 불일치</a> 문장 앞의 분홍 표지와 옅은 분홍 배경이 검토할 곳입니다. 표지를 누르면 아래 목록의 그 줄로, 목록의 번호를 누르면 본문의 그 자리로 갑니다.</li>
+<li><b>번호</b>: 절 번호-순번입니다. 6-4는 6절의 넷째 태그입니다.</li>
+<li><b>종류</b> 네 가지: <b>결함</b> 코드가 의도와 다르게 동작하거나 틀린 값을 낼 수 있는 곳 · <b>불일치</b> 판정끼리, 또는 판정과 채점 규칙이 정의·시점·범위를 다르게 쓰는 곳 · <b>미확인</b> 추론만 있고 재거나 대조하지 않은 곳 · <b>결정</b> 설계를 정해야 하는 곳(아이디어 포함).</li>
+<li><b>상태</b>: 열림 → 해결. 해결하면 이 목록의 상태 칸에 결론 한 줄과 날짜를 적고, 본문 표지를 초록 <a class="tg done" href="#tags" tabindex="-1">✓ 6-4</a>로 바꿉니다. 본문의 설명이 바뀌어야 하면 그때 함께 고칩니다.</li>
+<li><b>댓글</b>: 표지가 붙은 문장에 댓글을 다실 때 첫머리에 번호를 적어 주세요(예: "6-4: …"). 대화에서 "댓글 확인"이라고 하시면 읽어서 이 목록에 반영합니다.</li>
+</ul>
+</div>
+<p>지금 42개입니다: 결함 7, 불일치 12, 미확인 13, 결정 10. 같은 문제가 여러 절에 걸칠 때는 가장 자세히 설명한 곳 하나에만 붙였습니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>번호</th><th>종류</th><th>내용</th><th>상태</th></tr></thead>
+<tbody>
+<tr id="tag-5-1"><td class="tid"><a href="#t5-1">5-1</a></td><td>불일치</td><td>판정 4 첫 부분은 아직 일어나지 않은 유출을 빼지 않는데, 판정 1·2의 step 시간·판정 4 둘째 부분·정렬 room은 h step 유출 하한을 뺀 proj를 계속 씁니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-5-2"><td class="tid"><a href="#t5-2">5-2</a></td><td>불일치</td><td>meanAfter 한 식 안에서 KV는 h step 끝 시점, 요청 수는 지금 n + 1, prefill은 h step 평균을 봅니다. h 안에 끝날 요청은 KV에서만 빠집니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-5-3"><td class="tid"><a href="#t5-3">5-3</a></td><td>불일치</td><td>같은 인스턴스의 속도를 meanStep은 지금 KV로, meanAfter는 h step 끝 KV로 예측합니다. 판정 2의 제외 판단(A_r &lt; meanStep)이 앞의 것을 씁니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-5-4"><td class="tid"><a href="#t5-4">5-4</a></td><td>결정</td><td>h는 예측 기간이 아니라 &#x27;긴 prompt를 빡빡한 인스턴스에 얼마나 넣을지&#x27;를 정하는 값으로 작동합니다(효과는 v0.5에서만 잼). h를 이 역할로 남길지, 명시적 규칙으로 바꿀지.</td><td class="tst">열림</td></tr>
+<tr id="tag-6-1"><td class="tid"><a href="#t6-1">6-1</a></td><td>미확인</td><td>판정 1이 클래스 분리를 얼마나 만드는지 따로 잰 값이 없습니다(이전의 86 %는 정렬 on/off 비교였음).</td><td class="tst">열림</td></tr>
+<tr id="tag-6-2"><td class="tid"><a href="#t6-2">6-2</a></td><td>미확인</td><td>j_r을 step 번호로 추정하므로 preemption된 요청은 A_r이 계속 줄어 보호에서 빠지기 쉽습니다. 의도한 동작인지, 빈도는 얼마인지.</td><td class="tst">열림</td></tr>
+<tr id="tag-6-3"><td class="tid"><a href="#t6-3">6-3</a></td><td>미확인</td><td>decode 시작 시각이 상태 보고 시각으로 잡혀 최대 약 500 ms 늦고, 그만큼 A_r이 느슨할 수 있습니다(추론, 미확인).</td><td class="tst">열림</td></tr>
+<tr id="tag-6-4"><td class="tid"><a href="#t6-4">6-4</a></td><td>불일치</td><td>A_r은 decode 시작 기준이라 ladder95의 TTFT 여유와 토큰 5 % 허용을 쓰지 않습니다. 판정 기준이 채점 규칙보다 엄격합니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-6-5"><td class="tid"><a href="#t6-5">6-5</a></td><td>불일치</td><td>A_r은 남은 수명 전체, meanAfter는 h step 평균입니다. q의 한 번 생기는 prefill 지연을 R_r이 아니라 h로 나눠, 막 시작한 요청에 엄격하고 끝나 가는 요청에 느슨합니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-6-6"><td class="tid"><a href="#t6-6">6-6</a></td><td>결함</td><td>R_r이 클래스 평균이라 평균보다 긴 요청의 A_r이 실제 필요보다 느슨합니다(EXP-157 추가 분석: 마감을 놓친 chat은 출력 중앙값 837 토큰).</td><td class="tst">열림</td></tr>
+<tr id="tag-6-7"><td class="tid"><a href="#t6-7">6-7</a></td><td>미확인</td><td>&#x27;A_r &lt; meanStep이면 판정 2에서 뺀다&#x27;가 결정을 몇 번 바꿨는지 모릅니다. meanStep은 관측이 아니라 모델 예측이라, 회복할 요청을 버릴 수 있습니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-6-8"><td class="tid"><a href="#t6-8">6-8</a></td><td>결정</td><td>판정 2는 음수 여유 요청만 지킵니다. 양수 여유(ladder95 기준 남은 시간)를 판정선에 쓰는 안을 시험할지(사용자 질문 1-2 (d)).</td><td class="tst">열림</td></tr>
+<tr id="tag-7-1"><td class="tid"><a href="#t7-1">7-1</a></td><td>불일치</td><td>코드 주석·테스트의 &#x27;swe는 end-to-end라 판정 3에서 빠진다&#x27;가 지금 구성과 다릅니다(주석 정리).</td><td class="tst">열림</td></tr>
+<tr id="tag-7-2"><td class="tid"><a href="#t7-2">7-2</a></td><td>불일치</td><td>판정 3의 쌓인 몫에 h 동안 도착할 prefill이 들어가는데, FCFS에서는 q 뒤에 붙는 작업입니다. 첫 토큰 예측이 비관적인 주된 원인입니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-7-3"><td class="tid"><a href="#t7-3">7-3</a></td><td>미확인</td><td>preemption된 요청의 재계산량은 마지막 상태 보고까지만 들어가고, 도착 항과 max로 합쳐져 가려질 수 있습니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-7-4"><td class="tid"><a href="#t7-4">7-4</a></td><td>결정</td><td>처리 중 요청의 첫 토큰은 어느 판정도 보호하지 않고 엔진 FCFS에 기댑니다. 이 가정을 논문에 명시할지, 보호를 넣을지.</td><td class="tst">열림</td></tr>
+<tr id="tag-7-5"><td class="tid"><a href="#t7-5">7-5</a></td><td>결함</td><td>prompt 전체가 prefix hit이면 prefillMs = 0이 되어 대기열을 무시합니다(8대 swe에서 52.0~73.6 %가 첫 토큰 초과, 70B 4대 0.0 %).</td><td class="tst">열림</td></tr>
+<tr id="tag-7-6"><td class="tid"><a href="#t7-6">7-6</a></td><td>미확인</td><td>첫 토큰 예측의 비관이 prefill 수용을 막는 제동으로 작동해 왔는데(EXP-118), v0.62에서도 그런지 모릅니다. 고치려면 다시 재야 합니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-7-7"><td class="tid"><a href="#t7-7">7-7</a></td><td>결정</td><td>정렬은 첫 토큰 여유(prefillMs)를 보지 않습니다. 가능한 인스턴스 가운데 첫 토큰 여유가 큰 곳을 고르게 할지.</td><td class="tst">열림</td></tr>
+<tr id="tag-8-1"><td class="tid"><a href="#t8-1">8-1</a></td><td>결함</td><td>판정 4 첫 부분은 받은 뒤 자라는 KV를 세지 않습니다. 자료 조사만 trace(70B, v0.61, 2회)에서 preemption 6,807 / 6,636, admitted 97.78 / 97.44.</td><td class="tst">열림</td></tr>
+<tr id="tag-8-2"><td class="tid"><a href="#t8-2">8-2</a></td><td>미확인</td><td>vLLM의 preemption 조건(실행 중 요청이 다음 step의 block을 못 얻을 때)은 이 저장소 코드로 확인하지 않은 이해입니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-8-3"><td class="tid"><a href="#t8-3">8-3</a></td><td>결정</td><td>판정 4 둘째 부분(capKv)은 혼자 거절한 적이 없습니다(실측 15 run, 시뮬레이터 0). 남은 효과는 μ 입력(paceSole)뿐입니다. 뺄지, 둘지. prefill 시간 단조 가정도 미확인.</td><td class="tst">열림</td></tr>
+<tr id="tag-8-4"><td class="tid"><a href="#t8-4">8-4</a></td><td>미확인</td><td>evidence.md §13.3의 &#x27;메모리 판정 하나로 막힌 평가 약 2.5천&#x27;과 이번 집계 3,317 / 3,012가 다릅니다. 대조가 필요합니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-8-5"><td class="tid"><a href="#t8-5">8-5</a></td><td>미확인</td><td>&#x27;1,100개 순간 중 1,099개에서 지금이 최대&#x27;의 출처가 에이전트 초안이고 섞인 8B trace 한정입니다. evidence.md로 옮길지, 인용을 뺄지.</td><td class="tst">열림</td></tr>
+<tr id="tag-9-1"><td class="tid"><a href="#t9-1">9-1</a></td><td>결함</td><td>받지 못한 수요를 적을 때 판정 5를 보지 않아, 그 인스턴스에서 이미 문턱에 걸린 요청도 수요로 적힙니다. λ·μ를 부풀리는 방향입니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-9-2"><td class="tid"><a href="#t9-2">9-2</a></td><td>불일치</td><td>capKv에 같이 걸린 후보는 KV 쪽에도 시간 쪽에도 수요로 적히지 않습니다. 8-3과 같이 정할 문제입니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-9-3"><td class="tid"><a href="#t9-3">9-3</a></td><td>결함</td><td>R35: 요청 하나가 거부한 인스턴스 수만큼 중복으로 적힙니다(4대에서 최대 4번). 고칠 방향: 거부한 인스턴스 수로 나눠 적기.</td><td class="tst">열림</td></tr>
+<tr id="tag-9-4"><td class="tid"><a href="#t9-4">9-4</a></td><td>결정</td><td>pend 중인 요청은 상태 구간마다 다시 적힙니다(흐름이 아니라 수준). 단위는 u의 다른 항과 맞지만, 9-3과 겹치면 오래 기다리는 요청이 m배로 커집니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-9-5"><td class="tid"><a href="#t9-5">9-5</a></td><td>불일치</td><td>시간 쪽 부족도 s의 분자 meanStep이 h 동안 도착할 prefill 추정을 포함합니다. KV 쪽 u(지금 값만)와 원칙이 다릅니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-9-6"><td class="tid"><a href="#t9-6">9-6</a></td><td>불일치</td><td>도착 요청의 c는 E[L²]/2, 처리 중 요청의 처음값은 R²/2로 정의가 달라, 문턱이 생기는 순간 가장 큰 처리 중 요청과 같은 요청도 막힙니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-9-7"><td class="tid"><a href="#t9-7">9-7</a></td><td>결함</td><td>R35 일부: u·s에 위 한계가 없어 한 번에 오르는 배율은 제한이 없고 내리는 배율은 최소 exp(−Δt/H)입니다. 고칠 방향: 갱신 전 [0, 2]로 자르기.</td><td class="tst">열림</td></tr>
+<tr id="tag-9-8"><td class="tid"><a href="#t9-8">9-8</a></td><td>결정</td><td>문턱 변수의 시간 상수 H가 h에서 왔고 자원 회전 시간에서 오지 않았습니다. 요청 하나가 머무는 동안 λ가 여러 번 바뀝니다. H를 어떻게 정할지.</td><td class="tst">열림</td></tr>
+<tr id="tag-9-9"><td class="tid"><a href="#t9-9">9-9</a></td><td>미확인</td><td>μ를 보여 주는 gauge가 없고 거절 카운터도 λ·μ를 나누지 않습니다. μ gauge와 λ/μ별 카운터를 넣을지(결정은 바뀌지 않음).</td><td class="tst">열림</td></tr>
+<tr id="tag-9-10"><td class="tid"><a href="#t9-10">9-10</a></td><td>불일치</td><td>a의 prefill 항에는 corr가 없고 decode 항에는 있습니다(영향은 작음).</td><td class="tst">열림</td></tr>
+<tr id="tag-9-11"><td class="tid"><a href="#t9-11">9-11</a></td><td>미확인</td><td>판정 5만 끈 깨끗한 ablation이 없습니다. &#x27;stock 판정 + λ = μ = 0&#x27; 모드가 코드에 없어 새로 만들어야 합니다(시뮬레이터 먼저 가능).</td><td class="tst">열림</td></tr>
+<tr id="tag-10-1"><td class="tid"><a href="#t10-1">10-1</a></td><td>결정</td><td>정렬 2~4번 기준이 route를 정한 비율은 0.04~0.10 %입니다. 논문에서 정렬을 어떻게 설명할지(사실상 같은 클래스 수 하나).</td><td class="tst">열림</td></tr>
+<tr id="tag-10-2"><td class="tid"><a href="#t10-2">10-2</a></td><td>불일치</td><td>정렬의 room이 아직 proj(h, z)와 0.95, min(h, E[L])을 씁니다. 메모리 판정과 원칙이 다릅니다(영향은 작음).</td><td class="tst">열림</td></tr>
+<tr id="tag-10-3"><td class="tid"><a href="#t10-3">10-3</a></td><td>결함</td><td>pend 여부를 harm이 가장 작은 불가 인스턴스의 prefill로 판단합니다. 다른 인스턴스라면 기다릴 수 있었던 요청이 거절될 수 있습니다(EXP-117이 2026-09에 지적).</td><td class="tst">열림</td></tr>
+<tr id="tag-10-4"><td class="tid"><a href="#t10-4">10-4</a></td><td>미확인</td><td>class cap을 끈 근거는 4~8대 함대에서 나왔습니다. 큰 함대에서 chat 판정선이 퍼지는지는 측정되지 않았고 그 지표도 없습니다.</td><td class="tst">열림</td></tr>
+<tr id="tag-10-5"><td class="tid"><a href="#t10-5">10-5</a></td><td>결정</td><td>class cap을 끈 것은 후보 구성의 일부로 들어왔고 따로 정한 기록이 없습니다. 확정할지.</td><td class="tst">열림</td></tr>
+<tr id="tag-10-6"><td class="tid"><a href="#t10-6">10-6</a></td><td>미확인</td><td>8·10절의 카운터 집계(단독 거절, 정렬 동점, N_eff)가 아직 evidence.md에 없습니다. 옮길지.</td><td class="tst">열림</td></tr>
+<tr id="tag-10-7"><td class="tid"><a href="#t10-7">10-7</a></td><td>결정</td><td>R37: 정렬이 같은 클래스 수를 prefix 위치보다 먼저 봅니다. 직전 호출의 인스턴스를 먼저 고르게 바꿀지.</td><td class="tst">열림</td></tr>
+</tbody></table></div>
+</section>
+
 <section id="path">
 <h2>4. 요청 하나가 거치는 경로</h2>
 <p>두 개의 시계가 따로 돕니다.</p>
@@ -396,7 +472,7 @@ p_r      = ( S(j_r) − S(j_r + h) ) ÷ S(j_r)</div>
 <dt>p_r</dt><dd>r이 앞으로 h step 안에 끝날 확률입니다(2.4절의 조건부 확률).</dd>
 <dt>outflow</dt><dd>h step 안에 끝날 요청들이 풀어 줄 KV입니다. 기댓값에서 표준편차의 1.65배를 뺀, 약 95 % 하한입니다(2.5절). 엔진 대기열에 있는 요청(preemption된 요청 포함)은 h 안에 끝나지 않는다고 보고 뺍니다. 코드는 <code>expectedOutflow</code>(1487행)입니다.</dd>
 </dl>
-<p><b>뜻</b>: 지금 처리 중인 요청들이 100 step 뒤에 쥐고 있을 KV입니다. 새로 올 요청의 KV는 넣지 않습니다(도착 항 = 0). v0.61부터 판정 4의 첫 부분은 이 값을 쓰지 않습니다. 다만 판정 1·2의 step 시간 계산, 판정 4의 둘째 부분(capKv 비교), 정렬의 KV 여유(room)에는 아직 남아 있습니다.</p>
+<p><b>뜻</b>: 지금 처리 중인 요청들이 100 step 뒤에 쥐고 있을 KV입니다. 새로 올 요청의 KV는 넣지 않습니다(도착 항 = 0). <a class="tg" id="t5-1" href="#tag-5-1" title="판정 4 첫 부분은 아직 일어나지 않은 유출을 빼지 않는데, 판정 1·2의 step 시간·판정 4 둘째 부분·정렬 room은 h step 유출 하한을 뺀 proj를 계속 씁니다.">! 5-1 불일치</a><mark class="tgm">v0.61부터 판정 4의 첫 부분은 이 값을 쓰지 않습니다. 다만 판정 1·2의 step 시간 계산, 판정 4의 둘째 부분(capKv 비교), 정렬의 KV 여유(room)에는 아직 남아 있습니다.</mark></p>
 
 <h4>(b) 넣은 뒤의 평균 step 시간 meanAfter</h4>
 <div class="eq">meanAfter     = corr × [ (h − s_p) × t_dec + s_p × ( t_pre + t_dec − c0 ) ] ÷ h
@@ -410,7 +486,7 @@ prefillCharge = (P_q − hit) × κ</div>
 <dt>s_p</dt><dd>앞으로 h step 가운데 prefill chunk가 섞이는 step 수입니다.</dd>
 <dt>t_pre + t_dec − c0</dt><dd>prefill과 decode가 함께 실린 step의 시간입니다. c0을 한 번 빼는 것은 고정 비용을 두 번 세지 않기 위해서입니다.</dd>
 </dl>
-<p><b>뜻</b>: 앞으로 h step 가운데 s_p개는 prefill이 섞여 길어지고, 나머지는 decode만 합니다. 그 평균입니다. 다만 h step 평균의 모양을 갖춘 것은 prefill이 섞이는 step의 비율뿐입니다. KV는 h step 끝 시점의 값을, 요청 수는 지금 값을 씁니다. 한 식 안의 세 항이 서로 다른 시점을 보는 셈입니다(15.4절). 참고로 q를 넣기 전 값인 meanStep은 KV에 h step 끝 예측이 아니라 지금의 kvLogical을 씁니다.</p>
+<p><b>뜻</b>: 앞으로 h step 가운데 s_p개는 prefill이 섞여 길어지고, 나머지는 decode만 합니다. 그 평균입니다. <a class="tg" id="t5-2" href="#tag-5-2" title="meanAfter 한 식 안에서 KV는 h step 끝 시점, 요청 수는 지금 n + 1, prefill은 h step 평균을 봅니다. h 안에 끝날 요청은 KV에서만 빠집니다.">! 5-2 불일치</a><mark class="tgm">다만 h step 평균의 모양을 갖춘 것은 prefill이 섞이는 step의 비율뿐입니다. KV는 h step 끝 시점의 값을, 요청 수는 지금 값을 씁니다. 한 식 안의 세 항이 서로 다른 시점을 보는 셈입니다</mark>(15.4절). <a class="tg" id="t5-3" href="#tag-5-3" title="같은 인스턴스의 속도를 meanStep은 지금 KV로, meanAfter는 h step 끝 KV로 예측합니다. 판정 2의 제외 판단(A_r &lt; meanStep)이 앞의 것을 씁니다.">! 5-3 불일치</a><mark class="tgm">참고로 q를 넣기 전 값인 meanStep은 KV에 h step 끝 예측이 아니라 지금의 kvLogical을 씁니다.</mark></p>
 <p class="note"><b>핵심 사실</b>: 엔진은 step 하나마다 처리 중인 모든 요청에서 토큰을 하나씩 만듭니다. 그래서 <b>step 시간이 곧 그 인스턴스에 있는 모든 요청의 토큰 간격</b>입니다. 토큰 간격 판정이 이 값 하나를 budget과 비교하는 이유입니다.</p>
 <div class="ex"><span class="lab">예시 (8B, 설명용 상태)</span>
 decode 중인 요청 n = 300개, proj + q의 청구 = 100만 토큰, 앞으로 100 step 가운데 prefill이 섞이는 step s_p = 2개(chunk 8,192 토큰, t_pre 117 ms), corr = 1이라고 하겠습니다.
@@ -418,7 +494,7 @@ decode 중인 요청 n = 300개, proj + q의 청구 = 100만 토큰, 앞으로 1
 meanAfter = [ 98 × 20.4 + 2 × (117 + 20.4 − 4.29) ] ÷ 100 ≈ (1,999 + 266) ÷ 100 ≈ 22.7 ms</div>
 표준 budget(chat 50 ms)과 비교하면 여유가 큽니다. 그런데 이 정도 KV(엔진 하나의 pool이 약 104만)는 이미 메모리의 한계에 가깝습니다. 그래서 <b>8B 표준 budget에서는 시간보다 KV가 먼저 한계에 닿습니다.</b> 반대로 절반 budget(chat 25 ms)에서는 22.7 ms가 판정선에 거의 닿으므로 <b>시간이 먼저 한계</b>가 됩니다. 14절의 두 결과가 다르게 나오는 이유가 여기에 있습니다.</div>
 <div class="note"><b>h가 하는 일</b>: 식만 보면 h는 prefill 간섭을 몇 step에 나눠 평균 낼지(s_p ÷ h)를 정합니다. 그런데 effectivePrefill이 arrivingPrefill(측정한 prefill 비중 duty에서 나온 값)일 때는 그 값 자체가 h에 비례하므로, h로 다시 나누면 h가 약분되어 그 몫은 "duty × 측정 step 시간"이 됩니다. EXP-152(h에 따라 무엇이 바뀌는지 분해한 실험)에서도 지금 상태의 예측은 분모 25·50·100에서 중앙값 1 % 안으로 같았습니다. 그래서 prefill 항에서 h가 실제로 결과를 바꾸는 것은 두 경우뿐입니다. (1) 그 순간 엔진 대기열에 실제로 쌓인 prefill이 arrivingPrefill보다 클 때, (2) q 자신의 prompt입니다. 둘 다 h로 나뉘므로, h가 크면 긴 prompt 하나가 만드는 prefill 간섭 지연(그 prefill을 하는 동안 decode 중인 요청 전부가 기다리는 시간)이 평균에 작게 잡힙니다. 예를 들어 deepresearch 3.8K 토큰 prompt의 prefill 한 번(70B에서 약 230 ms, EXP-152)은 h = 100이면 평균에 약 2.3 ms, h = 25이면 약 9.2 ms를 더합니다. KV 항의 h(proj의 n × h와 유출 창, q의 청구 min(h, E[L]))가 바꾸는 값은 작습니다. EXP-149(70B, v0.5, shadow 판정)에서 proj만 h = 25로 바꾸면 예측 step 시간이 0.4~0.6 ms 변했고, EXP-151(70B, 2회)에서는 KV 쪽 h를 100에 둔 채 prefill 분모만 25·50으로 바꿔도 h = 25·50 효과의 87~107 %가 재현됐습니다.
-<br><br>70B × 4, 섞인 한 시간 trace에서 h를 25·50으로 줄이면 모든 도착이 85.97 / 85.09로, h = 100의 79.39보다 높았습니다(EXP-148, 2회; h = 100은 다른 세션의 EXP-147). 이 값은 <b>v0.5 구성(판정선 0.9)</b>에서 잰 것이고, 같은 실험에서 deepresearch 모든 도착은 h = 25가 61.66으로 h = 100의 69.04보다 낮았습니다. EXP-152는 이 이득이 예측이 정확해져서가 아니라, chat 인스턴스에서 긴 prompt를 더 강하게 밀어낸 배분의 변화에서 왔다고 결론냈습니다. 즉 h는 "예측이 얼마나 불확실한가"를 나타내는 값이 아니라 "긴 prompt를 빡빡한 클래스의 인스턴스에 얼마나 넣을지"를 정하는 값으로 작동합니다. v0.6 이후 구성(판정선 1.0, 첫 토큰 판정, stock 메모리 판정, 사용량 문턱 판정)에서는 h를 바꿔 다시 잰 적이 없습니다.</div>
+<br><br>70B × 4, 섞인 한 시간 trace에서 h를 25·50으로 줄이면 모든 도착이 85.97 / 85.09로, h = 100의 79.39보다 높았습니다(EXP-148, 2회; h = 100은 다른 세션의 EXP-147). 이 값은 <b>v0.5 구성(판정선 0.9)</b>에서 잰 것이고, 같은 실험에서 deepresearch 모든 도착은 h = 25가 61.66으로 h = 100의 69.04보다 낮았습니다. EXP-152는 이 이득이 예측이 정확해져서가 아니라, chat 인스턴스에서 긴 prompt를 더 강하게 밀어낸 배분의 변화에서 왔다고 결론냈습니다. <a class="tg" id="t5-4" href="#tag-5-4" title="h는 예측 기간이 아니라 &#x27;긴 prompt를 빡빡한 인스턴스에 얼마나 넣을지&#x27;를 정하는 값으로 작동합니다(효과는 v0.5에서만 잼). h를 이 역할로 남길지, 명시적 규칙으로 바꿀지.">! 5-4 결정</a><mark class="tgm">즉 h는 "예측이 얼마나 불확실한가"를 나타내는 값이 아니라 "긴 prompt를 빡빡한 클래스의 인스턴스에 얼마나 넣을지"를 정하는 값으로 작동합니다. v0.6 이후 구성(판정선 1.0, 첫 토큰 판정, stock 메모리 판정, 사용량 문턱 판정)에서는 h를 바꿔 다시 잰 적이 없습니다.</mark></div>
 </section>
 
 <section id="j1">
@@ -430,7 +506,7 @@ meanAfter = [ 98 × 20.4 + 2 × (117 + 20.4 − 4.29) ] ÷ 100 ≈ (1,999 + 266)
 <p><b>B_min은 어느 요청에서 나오나</b>: scheduler 장부(<code>f.live</code>)에 있는 그 인스턴스의 요청 전부가 대상입니다. 이미 decode 중인 요청뿐 아니라 아직 prefill 중인 요청, 엔진 대기열에 있는 요청(preemption된 요청 포함)도 들어갑니다. 그 가운데 남은 허용치 A_r(판정 2)이 floor(빈 인스턴스의 step 시간, corr × c0)보다 작은 요청만 뺍니다. 비교하는 값은 남은 허용치가 아니라 각 요청의 <b>명목</b> 토큰당 budget입니다. 코드 주석은 그 이유를 이렇게 적고 있습니다. 남은 허용치를 판정선에 쓰면 요청이 늦어질수록 인스턴스가 받을 수 있는 양이 줄고, 그러면 더 늦어지는 되먹임이 생깁니다(<code>fluidserve.go</code> 407~415행). 처리 중 요청이 하나도 없으면 B_min = ∞이고, 판정선은 q 자신의 budget이 됩니다.</p>
 <p><b>1.0의 뜻</b>: v0.5까지는 budget의 0.9배를 판정선으로 썼고, v0.6에서 1.0배가 됐습니다(EXP-158~161, 판정선 비율을 바꿔 본 실험). 코드에서는 <code>gateUtil()</code>입니다.</p>
 <p><b>플래그와의 관계</b>: <code>FS_PREFILL_INTERLEAVE</code>(판정 3의 관측 대기열 시간을 늘리는 플래그)는 판정 1에 영향을 주지 않습니다. meanAfter를 계산하는 <code>meanStepMs</code>는 이 플래그를 읽지 않습니다.</p>
-<p><b>부수 효과</b>: 빡빡한 요청이 있는 인스턴스는 느슨한 요청을 덜 받게 됩니다. 그래서 클래스가 서로 다른 인스턴스로 나뉘는 쪽으로 움직입니다. 다만 이 판정 하나가 분리를 얼마나 만드는지는 따로 잰 적이 없습니다. 이전 판에 적었던 "70B에서 나뉜 몫의 약 86 %가 이 판정에서 생겼다"는 지웠습니다. 그 값은 같은 클래스 선호 정렬을 켰을 때와 껐을 때를 비교한 것이었습니다(chat이 없는 인스턴스가 4대 가운데 선호 켬 2.1대, 끔 1.8대; class instance cap은 둘 다 켬; 반복 1회; 2026-09 구성; EXP-132). 그러므로 86 %는 정렬을 뺀 판정 조건 전체(cap 포함)가 만든 몫이고, 판정 1 하나가 만든 몫이 아닙니다.</p>
+<p><b>부수 효과</b>: 빡빡한 요청이 있는 인스턴스는 느슨한 요청을 덜 받게 됩니다. 그래서 클래스가 서로 다른 인스턴스로 나뉘는 쪽으로 움직입니다. <a class="tg" id="t6-1" href="#tag-6-1" title="판정 1이 클래스 분리를 얼마나 만드는지 따로 잰 값이 없습니다(이전의 86 %는 정렬 on/off 비교였음).">! 6-1 미확인</a><mark class="tgm">다만 이 판정 하나가 분리를 얼마나 만드는지는 따로 잰 적이 없습니다.</mark> 이전 판에 적었던 "70B에서 나뉜 몫의 약 86 %가 이 판정에서 생겼다"는 지웠습니다. 그 값은 같은 클래스 선호 정렬을 켰을 때와 껐을 때를 비교한 것이었습니다(chat이 없는 인스턴스가 4대 가운데 선호 켬 2.1대, 끔 1.8대; class instance cap은 둘 다 켬; 반복 1회; 2026-09 구성; EXP-132). 그러므로 86 %는 정렬을 뺀 판정 조건 전체(cap 포함)가 만든 몫이고, 판정 1 하나가 만든 몫이 아닙니다.</p>
 
 <h3>판정 2. 처리 중 요청 보호</h3>
 <p><b>묻는 것</b>: 판정 1은 명목 budget만 봅니다. 이미 늦어진 요청이 있으면, 그 요청이 앞으로 지켜야 할 더 빡빡한 간격도 지키는가?</p>
@@ -440,22 +516,22 @@ A_r = ( B_r × (j_r + R_r) − (지금 − r의 decode 시작 시각) ) ÷ R_r
 <dl class="vars">
 <dt>B_r × (j_r + R_r)</dt><dd>r이 끝날 때까지 쓸 수 있는 전체 시간입니다(토큰 수 × 토큰당 budget). 길이를 모르므로 "이미 만든 수 + 남은 기대 수"를 씁니다.</dd>
 <dt>R_r</dt><dd>생존함수로 구한 남은 길이의 조건부 기댓값 E[L − j | L &gt; j]입니다(2.4절). h에서 자르지 않은, 남은 수명 전체입니다.</dd>
-<dt>j_r</dt><dd>엔진 step 번호에서 보낸 시점의 step, 추정 prefill step 수, 대기열에서 기다린 step을 빼서 추정합니다. 토큰 수를 직접 받는 것이 아닙니다. 그래서 preemption되어 기다리는 요청은 j_r이 늘지 않는 동안 쓴 시간만 늘어 A_r이 계속 줄어듭니다.</dd>
-<dt>decode 시작 시각</dt><dd>엔진 상태에서 j_r &gt; 0이 처음 보인 시각입니다. 상태 보고가 약 500 ms마다 오므로 실제보다 최대 한 간격 늦게 잡힐 수 있고, 그만큼 A_r이 느슨하게 계산될 수 있습니다(코드 검토의 추론이고 확인하지 않았습니다).</dd>
+<dt>j_r</dt><dd>엔진 step 번호에서 보낸 시점의 step, 추정 prefill step 수, 대기열에서 기다린 step을 빼서 추정합니다. 토큰 수를 직접 받는 것이 아닙니다. <a class="tg" id="t6-2" href="#tag-6-2" title="j_r을 step 번호로 추정하므로 preemption된 요청은 A_r이 계속 줄어 보호에서 빠지기 쉽습니다. 의도한 동작인지, 빈도는 얼마인지.">! 6-2 미확인</a><mark class="tgm">그래서 preemption되어 기다리는 요청은 j_r이 늘지 않는 동안 쓴 시간만 늘어 A_r이 계속 줄어듭니다.</mark></dd>
+<dt>decode 시작 시각</dt><dd>엔진 상태에서 j_r &gt; 0이 처음 보인 시각입니다. <a class="tg" id="t6-3" href="#tag-6-3" title="decode 시작 시각이 상태 보고 시각으로 잡혀 최대 약 500 ms 늦고, 그만큼 A_r이 느슨할 수 있습니다(추론, 미확인).">! 6-3 미확인</a><mark class="tgm">상태 보고가 약 500 ms마다 오므로 실제보다 최대 한 간격 늦게 잡힐 수 있고, 그만큼 A_r이 느슨하게 계산될 수 있습니다(코드 검토의 추론이고 확인하지 않았습니다).</mark></dd>
 <dt>A_r</dt><dd>남은 시간 ÷ 남은 토큰 수, 즉 r이 앞으로 토큰 하나마다 쓸 수 있는 평균 시간입니다. 둘째 줄처럼 쓰면 "명목 budget + (decode 시작 기준 budget 여유) ÷ R_r"입니다. 지금까지 늦었으면 A_r &lt; B_r이 되고, 빨랐으면 A_r &gt; B_r이 됩니다. 아직 decode를 시작하지 않은 요청은 A_r = B_r입니다.</dd>
 </dl>
 <div class="ex"><span class="lab">예시 (설명용)</span>
 chat 요청 r(B_r = 50 ms)이 6.0 초 동안 100 토큰을 만들었다고 하겠습니다(지금까지 토큰당 60 ms라 늦은 상태입니다). 남은 기대 길이가 R_r = 300이면
 <div class="eq">A_r = ( 50 × (100 + 300) − 6,000 ) ÷ 300 = 14,000 ÷ 300 ≈ 46.7 ms</div>
 이 인스턴스는 앞으로 step을 46.7 ms 안에 맞춰야 합니다. 판정 1의 50 ms보다 빡빡합니다.</div>
-<p><b>채점 규칙과 기준이 다릅니다</b>: A_r은 decode 시작 시각부터 셉니다. ladder95의 i번째 토큰 마감(도착 + TTFT budget + i × 토큰당 budget)과 달리, 첫 토큰에서 남긴 TTFT budget을 여유로 세지 않고 토큰의 5 %를 놓쳐도 된다는 허용도 쓰지 않습니다. 대신 "마지막 토큰까지의 평균 간격 ≤ B_r"을 요구합니다. 그래서 채점보다 엄격합니다.</p>
-<p><b>비교하는 두 양의 시간 길이가 다릅니다</b>: A_r은 남은 수명 전체(R_r) 기준이고, meanAfter는 앞으로 h step의 평균입니다. 이 비교는 "다음 h step의 평균 속도가 r의 남은 수명 내내 이어진다"고 가정합니다. 차이가 가장 크게 나는 곳은 q 자신의 prefill처럼 한 번만 생기는 지연 D입니다. r이 마지막 마감을 지키는 정확한 조건은 "지속 속도 + D ÷ R_r ≤ A_r"인데, meanAfter는 D를 R_r이 아니라 h로 나눕니다. 그래서 R_r &gt; h인 요청(막 시작한 요청)에게는 D를 R_r ÷ h배 크게 보아 실제보다 엄격하고(예: R_r = 400이면 4배, 설명용), R_r &lt; h인 끝나 가는 요청에게는 실제보다 느슨합니다. 또 R_r이 클래스 평균이라 평균보다 긴 요청에게는 A_r이 느슨합니다(17절의 admitted 항목).</p>
+<p><b>채점 규칙과 기준이 다릅니다</b>: <a class="tg" id="t6-4" href="#tag-6-4" title="A_r은 decode 시작 기준이라 ladder95의 TTFT 여유와 토큰 5 % 허용을 쓰지 않습니다. 판정 기준이 채점 규칙보다 엄격합니다.">! 6-4 불일치</a><mark class="tgm">A_r은 decode 시작 시각부터 셉니다. ladder95의 i번째 토큰 마감(도착 + TTFT budget + i × 토큰당 budget)과 달리, 첫 토큰에서 남긴 TTFT budget을 여유로 세지 않고 토큰의 5 %를 놓쳐도 된다는 허용도 쓰지 않습니다. 대신 "마지막 토큰까지의 평균 간격 ≤ B_r"을 요구합니다. 그래서 채점보다 엄격합니다.</mark></p>
+<p><b>비교하는 두 양의 시간 길이가 다릅니다</b>: A_r은 남은 수명 전체(R_r) 기준이고, meanAfter는 앞으로 h step의 평균입니다. <a class="tg" id="t6-5" href="#tag-6-5" title="A_r은 남은 수명 전체, meanAfter는 h step 평균입니다. q의 한 번 생기는 prefill 지연을 R_r이 아니라 h로 나눠, 막 시작한 요청에 엄격하고 끝나 가는 요청에 느슨합니다.">! 6-5 불일치</a><mark class="tgm">이 비교는 "다음 h step의 평균 속도가 r의 남은 수명 내내 이어진다"고 가정합니다. 차이가 가장 크게 나는 곳은 q 자신의 prefill처럼 한 번만 생기는 지연 D입니다. r이 마지막 마감을 지키는 정확한 조건은 "지속 속도 + D ÷ R_r ≤ A_r"인데, meanAfter는 D를 R_r이 아니라 h로 나눕니다. 그래서 R_r &gt; h인 요청(막 시작한 요청)에게는 D를 R_r ÷ h배 크게 보아 실제보다 엄격하고(예: R_r = 400이면 4배, 설명용), R_r &lt; h인 끝나 가는 요청에게는 실제보다 느슨합니다.</mark> <a class="tg" id="t6-6" href="#tag-6-6" title="R_r이 클래스 평균이라 평균보다 긴 요청의 A_r이 실제 필요보다 느슨합니다(EXP-157 추가 분석: 마감을 놓친 chat은 출력 중앙값 837 토큰).">! 6-6 결함</a><mark class="tgm">또 R_r이 클래스 평균이라 평균보다 긴 요청에게는 A_r이 느슨합니다</mark>(17절의 admitted 항목).</p>
 <p><b>계산에서 빼는 요청 두 종류</b>(<code>buildFlux</code> 1312~1349행):</p>
 <ol>
 <li><b>A_r &lt; floor(빈 인스턴스의 step 시간, corr × c0)인 요청</b>: 어떤 batch로도 구할 수 없으므로 판정 1의 B_min과 판정 2에서 모두 뺍니다. 이런 요청 하나 때문에 인스턴스 전체가 새 요청을 못 받게 되는 것을 막기 위해서입니다. 이런 요청 수는 gauge <code>scheduler_fluidserve_unachievable_requests</code>로 나옵니다.</li>
-<li><b>A_r &lt; meanStep인 요청</b>: meanStep은 관측값이 아니라, q를 넣지 않은 지금 상태(지금 kvLogical, n, effectivePrefill)로 모델이 예측한 h step 평균 step 시간에 corr를 곱한 값입니다. meanAfter가 KV에 proj + q의 청구를 쓰는 것과 달리 meanStep은 지금 KV를 쓰므로, 같은 인스턴스의 속도를 두 KV 기준으로 예측하는 셈입니다. 이 요청은 판정 2에서만 빼고, 그 요청의 명목 budget은 판정 1의 B_min에 그대로 남습니다. 이유는 코드 주석이 "보호는 miss를 일으키지 않기 위한 것이다(The protection is against CAUSING a miss)"라고 적은 그대로입니다. 지금 내고 있는 속도로도 이미 늦어지고 있는 요청은 새 요청을 거절해도 구할 수 없고, 이 요청이 판정선을 정하게 두면 그 요청이 끝날 때까지 인스턴스가 다른 모든 클래스를 받지 못합니다. 주석에 적힌 측정은 "인스턴스가 가장 빡빡한 허용치 28 ms, 실제 속도 32 ms인 상태에서, 받을 수 있는 양의 3분의 1을 쥔 채 새 요청을 거절했다"입니다. 이 제외가 결정을 바꾼 횟수를 세는 카운터는 없습니다.</li>
+<li><b>A_r &lt; meanStep인 요청</b>: meanStep은 관측값이 아니라, q를 넣지 않은 지금 상태(지금 kvLogical, n, effectivePrefill)로 모델이 예측한 h step 평균 step 시간에 corr를 곱한 값입니다. meanAfter가 KV에 proj + q의 청구를 쓰는 것과 달리 meanStep은 지금 KV를 쓰므로, 같은 인스턴스의 속도를 두 KV 기준으로 예측하는 셈입니다. 이 요청은 판정 2에서만 빼고, 그 요청의 명목 budget은 판정 1의 B_min에 그대로 남습니다. 이유는 코드 주석이 "보호는 miss를 일으키지 않기 위한 것이다(The protection is against CAUSING a miss)"라고 적은 그대로입니다. 지금 내고 있는 속도로도 이미 늦어지고 있는 요청은 새 요청을 거절해도 구할 수 없고, 이 요청이 판정선을 정하게 두면 그 요청이 끝날 때까지 인스턴스가 다른 모든 클래스를 받지 못합니다. 주석에 적힌 측정은 "인스턴스가 가장 빡빡한 허용치 28 ms, 실제 속도 32 ms인 상태에서, 받을 수 있는 양의 3분의 1을 쥔 채 새 요청을 거절했다"입니다. <a class="tg" id="t6-7" href="#tag-6-7" title="&#x27;A_r &lt; meanStep이면 판정 2에서 뺀다&#x27;가 결정을 몇 번 바꿨는지 모릅니다. meanStep은 관측이 아니라 모델 예측이라, 회복할 요청을 버릴 수 있습니다.">! 6-7 미확인</a><mark class="tgm">이 제외가 결정을 바꾼 횟수를 세는 카운터는 없습니다.</mark></li>
 </ol>
-<p><b>판정 2가 혼자 결정을 바꾸는 범위</b>: 판정선 1.0에서 판정 1의 판정선 min(B_q, B_min)은 B_r 이하입니다. 그래서 앞선 요청(A_r ≥ B_r)은 판정 2를 혼자 걸리게 만들 수 없습니다. 그 요청 때문에 판정 2가 걸리면 판정 1도 반드시 같이 걸리기 때문입니다. 위의 두 제외 규칙까지 합치면, 판정 2가 혼자 결정을 바꾸는 것은 <b>meanStep ≤ A_r &lt; min(B_q, B_min)</b>인 요청, 즉 budget 여유가 음수로 늦어졌지만 지금 속도로 돌면 마지막 마감까지 회복하는 요청이 있을 때뿐입니다. 판정 2는 q가 step을 늘려 이 요청을 "놓칠 요청"으로 바꾸는 것을 막습니다.</p>
+<p><b>판정 2가 혼자 결정을 바꾸는 범위</b>: 판정선 1.0에서 판정 1의 판정선 min(B_q, B_min)은 B_r 이하입니다. 그래서 앞선 요청(A_r ≥ B_r)은 판정 2를 혼자 걸리게 만들 수 없습니다. 그 요청 때문에 판정 2가 걸리면 판정 1도 반드시 같이 걸리기 때문입니다. 위의 두 제외 규칙까지 합치면, <a class="tg" id="t6-8" href="#tag-6-8" title="판정 2는 음수 여유 요청만 지킵니다. 양수 여유(ladder95 기준 남은 시간)를 판정선에 쓰는 안을 시험할지(사용자 질문 1-2 (d)).">! 6-8 결정</a><mark class="tgm">판정 2가 혼자 결정을 바꾸는 것은 <b>meanStep ≤ A_r &lt; min(B_q, B_min)</b>인 요청, 즉 budget 여유가 음수로 늦어졌지만 지금 속도로 돌면 마지막 마감까지 회복하는 요청이 있을 때뿐입니다.</mark> 판정 2는 q가 step을 늘려 이 요청을 "놓칠 요청"으로 바꾸는 것을 막습니다.</p>
 </section>
 
 <section id="j3">
@@ -473,18 +549,18 @@ prefillMs = 자기 몫 + 쌓인 몫
 <tr><td>관측 대기열 &gt; 0, 측정 prefill 비중 duty &gt; 0.05</td><td>max( 관측 대기열의 prefill 시간 ÷ duty , 도착 항 )</td></tr>
 <tr><td>관측 대기열 &gt; 0, duty ≤ 0.05</td><td>effectivePrefill = max(관측 대기열, arrivingPrefill)의 prefill 시간(늘리지 않음)</td></tr>
 </table></div>
-<p class="cap">세 클래스의 budget이 모두 토큰당 형태(<code>25:decode:75</code>, <code>50:decode</code>, <code>100:decode</code>)라서 v0.62에서는 swe도 이 판정을 받습니다. 코드 머리말 주석과 테스트에 남은 "swe는 end-to-end 형태라 빠진다"는 지금 구성에 맞지 않는 낡은 서술입니다.</p>
+<p class="cap">세 클래스의 budget이 모두 토큰당 형태(<code>25:decode:75</code>, <code>50:decode</code>, <code>100:decode</code>)라서 v0.62에서는 swe도 이 판정을 받습니다. <a class="tg" id="t7-1" href="#tag-7-1" title="코드 주석·테스트의 &#x27;swe는 end-to-end라 판정 3에서 빠진다&#x27;가 지금 구성과 다릅니다(주석 정리).">! 7-1 불일치</a><mark class="tgm">코드 머리말 주석과 테스트에 남은 "swe는 end-to-end 형태라 빠진다"는 지금 구성에 맞지 않는 낡은 서술입니다.</mark></p>
 <dl class="vars">
 <dt>κ</dt><dd>prefix 보정 계수입니다(3절). 자기 몫의 step 수는 prefix hit를 빼고 κ를 곱한 청구로 셉니다.</dd>
-<dt>도착 항</dt><dd>측정한 prefill 비중이 앞으로 h step 동안 이어진다고 보고, 그동안 처리될 prefill(arrivingPrefill)의 시간을 잰 값입니다. h에 비례합니다. 그런데 엔진(vLLM)은 대기열을 FCFS로 처리하므로 앞으로 도착할 prompt는 q <b>뒤에</b> 붙습니다. 그래서 이 항은 q의 첫 토큰 앞에 놓인 작업이 아닙니다. 관측 대기열이 0이면 쌓인 몫 전체가 이 항입니다.</dd>
-<dt>관측 대기열</dt><dd>pendingPrefill입니다(3절). 엔진이 보고한 대기열 전체가 들어가므로 preemption된 요청의 재계산량도 들어갑니다. vLLM은 preemption한 요청의 KV를 비우고 계산된 토큰 수를 0으로 되돌린 뒤 대기열 맨 앞에 넣으므로, prompt + 이미 만든 출력 − 아직 prefix cache에 남은 block이 q 앞의 작업으로 잡힙니다. 다만 마지막 상태 보고(약 500 ms 간격)까지 일어난 preemption만 들어가고, q가 기다리는 동안 새로 생길 preemption은 예측하지 않습니다. 또 관측 대기열은 도착 항과 max로 합쳐지므로, 도착 항이 더 크면 결과에 영향을 주지 않습니다.</dd>
+<dt>도착 항</dt><dd>측정한 prefill 비중이 앞으로 h step 동안 이어진다고 보고, 그동안 처리될 prefill(arrivingPrefill)의 시간을 잰 값입니다. h에 비례합니다. <a class="tg" id="t7-2" href="#tag-7-2" title="판정 3의 쌓인 몫에 h 동안 도착할 prefill이 들어가는데, FCFS에서는 q 뒤에 붙는 작업입니다. 첫 토큰 예측이 비관적인 주된 원인입니다.">! 7-2 불일치</a><mark class="tgm">그런데 엔진(vLLM)은 대기열을 FCFS로 처리하므로 앞으로 도착할 prompt는 q <b>뒤에</b> 붙습니다. 그래서 이 항은 q의 첫 토큰 앞에 놓인 작업이 아닙니다.</mark> 관측 대기열이 0이면 쌓인 몫 전체가 이 항입니다.</dd>
+<dt>관측 대기열</dt><dd>pendingPrefill입니다(3절). 엔진이 보고한 대기열 전체가 들어가므로 preemption된 요청의 재계산량도 들어갑니다. vLLM은 preemption한 요청의 KV를 비우고 계산된 토큰 수를 0으로 되돌린 뒤 대기열 맨 앞에 넣으므로, prompt + 이미 만든 출력 − 아직 prefix cache에 남은 block이 q 앞의 작업으로 잡힙니다. <a class="tg" id="t7-3" href="#tag-7-3" title="preemption된 요청의 재계산량은 마지막 상태 보고까지만 들어가고, 도착 항과 max로 합쳐져 가려질 수 있습니다.">! 7-3 미확인</a><mark class="tgm">다만 마지막 상태 보고(약 500 ms 간격)까지 일어난 preemption만 들어가고, q가 기다리는 동안 새로 생길 preemption은 예측하지 않습니다. 또 관측 대기열은 도착 항과 max로 합쳐지므로, 도착 항이 더 크면 결과에 영향을 주지 않습니다.</mark></dd>
 </dl>
 <p><b>왜 필요한가</b>: 판정 1·2는 토큰 간격만 봅니다. 토큰 간격이 괜찮아도 prefill 대기열이 길면 첫 토큰이 늦게 나옵니다. 이 판정이 없던 때는 prefill 대기열이 8만 토큰 쌓인 인스턴스로 deepresearch가 보내져 첫 토큰까지 12.6~13.2 초가 걸린 적이 있습니다(budget 10 초).</p>
-<p><b>누구의 첫 토큰을 보나</b>: q 자신의 첫 토큰만 봅니다. 이미 그 인스턴스에 있는 요청(아직 prefill 중인 요청 포함)의 첫 토큰 마감은 어느 판정도 보지 않습니다. 아직 decode를 시작하지 않은 요청은 판정 1·2에 토큰당 budget(A_r = B_r)으로만 들어갑니다. 이렇게 해도 되는 근거는 엔진이 FCFS라는 것입니다. q는 이미 기다리는 요청들 뒤에 붙으므로 그 요청들의 prefill 순서를 밀지 않고, q가 그 요청들에게 주는 영향은 decode에 들어간 뒤의 step 시간 증가(판정 1·2)와 KV 압박으로 생기는 preemption(판정 4·5)뿐입니다. 엔진 정책을 priority나 EDF로 바꾸면 이 근거가 깨집니다.</p>
-<p><b>prompt 전체가 prefix에 있으면 prefillMs = 0이 됩니다</b>: (P_q − hit) = 0이면 자기 몫의 step 수가 0이 되고, 코드는 쌓인 몫을 더하기 전에 prefillMs = 0을 돌려줍니다(<code>fluidserve.go</code> 3075~3095행). 그러면 대기열이 아무리 길어도 판정 3은 waited ≤ TTFT만 확인합니다. 코드 주석의 측정(2026-09, 8대 함대의 한 시간 run 넷)에서는 placement의 1.50~1.95 %가 이 경로를 탔고, 그 가운데 swe 1,470~2,038건은 첫 토큰 중앙값이 7,190~8,921 ms(budget 7,000 ms)였으며 52.0~73.6 %가 budget을 넘었습니다. 70B 4대 함대에서는 같은 경로의 swe 276~303건 가운데 budget을 넘은 것이 0.0 %였습니다. 이것을 고치는 플래그(<code>--fluidserve-prefill-resident-queue</code>: 이 경우에도 쌓인 몫을 더함)는 v0.62에서 꺼져 있고, 8B에서 v0.61·v0.62로 다시 잰 기록은 없습니다.</p>
+<p><b>누구의 첫 토큰을 보나</b>: q 자신의 첫 토큰만 봅니다. <a class="tg" id="t7-4" href="#tag-7-4" title="처리 중 요청의 첫 토큰은 어느 판정도 보호하지 않고 엔진 FCFS에 기댑니다. 이 가정을 논문에 명시할지, 보호를 넣을지.">! 7-4 결정</a><mark class="tgm">이미 그 인스턴스에 있는 요청(아직 prefill 중인 요청 포함)의 첫 토큰 마감은 어느 판정도 보지 않습니다.</mark> 아직 decode를 시작하지 않은 요청은 판정 1·2에 토큰당 budget(A_r = B_r)으로만 들어갑니다. 이렇게 해도 되는 근거는 엔진이 FCFS라는 것입니다. q는 이미 기다리는 요청들 뒤에 붙으므로 그 요청들의 prefill 순서를 밀지 않고, q가 그 요청들에게 주는 영향은 decode에 들어간 뒤의 step 시간 증가(판정 1·2)와 KV 압박으로 생기는 preemption(판정 4·5)뿐입니다. 엔진 정책을 priority나 EDF로 바꾸면 이 근거가 깨집니다.</p>
+<p><b>prompt 전체가 prefix에 있으면 prefillMs = 0이 됩니다</b>: (P_q − hit) = 0이면 자기 몫의 step 수가 0이 되고, 코드는 쌓인 몫을 더하기 전에 prefillMs = 0을 돌려줍니다(<code>fluidserve.go</code> 3075~3095행). <a class="tg" id="t7-5" href="#tag-7-5" title="prompt 전체가 prefix hit이면 prefillMs = 0이 되어 대기열을 무시합니다(8대 swe에서 52.0~73.6 %가 첫 토큰 초과, 70B 4대 0.0 %).">! 7-5 결함</a><mark class="tgm">그러면 대기열이 아무리 길어도 판정 3은 waited ≤ TTFT만 확인합니다.</mark> 코드 주석의 측정(2026-09, 8대 함대의 한 시간 run 넷)에서는 placement의 1.50~1.95 %가 이 경로를 탔고, 그 가운데 swe 1,470~2,038건은 첫 토큰 중앙값이 7,190~8,921 ms(budget 7,000 ms)였으며 52.0~73.6 %가 budget을 넘었습니다. 70B 4대 함대에서는 같은 경로의 swe 276~303건 가운데 budget을 넘은 것이 0.0 %였습니다. 이것을 고치는 플래그(<code>--fluidserve-prefill-resident-queue</code>: 이 경우에도 쌓인 몫을 더함)는 v0.62에서 꺼져 있고, 8B에서 v0.61·v0.62로 다시 잰 기록은 없습니다.</p>
 <p><b>알려진 성질: 평균으로는 비관적입니다</b>. v0.6 명세에는 "첫 토큰을 넘긴 swe에서도 예측이 실제보다 1.3~1.5 초 길었다"고 적혀 있습니다. 이 값은 EXP-160 사전 확인(EXP-159의 판정선 1.0 run 2회의 결정 로그를 70B × 4, 한 시간 trace로 맞춘 분석)에서 <b>TTFT를 넘긴 swe 집단</b>에 대해 잰 것이고, 모든 요청의 평균 오차가 아닙니다. 주된 원인은 관측 대기열이 0일 때도 들어가는 도착 항입니다. 코드 주석에 남은 2026-09 측정으로 예측 오차는 대기열이 0인 인스턴스에서 3.06~3.63배로 가장 컸고(대기열 5만 토큰 이상에서는 1.17~1.24배, 8대 한 시간 run), 두 번의 상태 보고에서 모두 대기열이 0이었던 placement(29.6~46.2 %)에서 예측 평균은 1,619~2,275 ms, 실측은 399~574 ms였습니다(한 시간 run 6개, 함대 모양 2종). 코드는 <code>missesTtftDeadline</code>(2583행), <code>prefillEstimateParts</code>(3057행), <code>queuedDrainMs</code>(3219행)이고, v0.6 이후 이 판정에는 배치 지연 여유를 더하지 않습니다(<code>deadlinedelay=false</code>).</p>
-<p><b>이 비관이 해 온 일</b>: 이 비관을 고친 시도는 admitted를 무너뜨렸습니다. EXP-118(2026-09-10, 8B 8대, 정적 도착률 210 req/s, 조건당 1회; evidence.md에 옮겨진 값은 아닙니다)에서 대기열 식을 고치는 수정(<code>--fluidserve-prefill-full-iteration</code>: 도착 항을 빼고 관측 대기열을 chunk가 실린 step의 비용으로 계산)을 켜자 거절률은 21.5 %에서 16.9 %로 줄었지만 admitted가 90.0에서 72.3으로 떨어졌습니다. 기록은 당시 KV가 이미 넘치는 상태에서 과대한 예측이 만드는 거절이 유일한 admission 제동이었고, 예측이 정확해지자 더 받아들여 KV가 더 넘쳤다고 해석합니다. EXP-172(8B, 1회)에서도 두 수정(full-iteration, resident-queue)을 함께 켜자 admitted가 무너졌습니다(옛 gateway에서 잰 값이라 evidence.md 규칙에 따라 수치는 옮기지 않습니다). 그 기록의 결론은 "첫 토큰 예측의 비관은 고칠 오차가 아니라 prefill 처리량을 넘는 수용을 막는 사실상의 제어"입니다. v0.61·v0.62는 메모리 쪽 제동(stock 판정과 사용량 문턱 판정)을 따로 갖췄으므로, 지금도 이 비관이 제동 역할을 하는지는 다시 재 보기 전에는 모릅니다.</p>
-<p><b>pend와의 관계</b>: 가능한 인스턴스가 없을 때 pend 여부는 정렬 1위 인스턴스로 판단합니다(10절). 그 1위가 판정 3에 걸려 있으면 waited + prefillMs &gt; TTFT이므로, canWait의 조건(waited &lt; TTFT − prefillMs − 배치 지연 여유 − recheckMs, 배치 지연 여유는 0 이상)은 항상 거짓이 되어 <b>pend하지 않고 바로 거절</b>됩니다. waited는 시간이 지나며 커지기만 하므로 판정 3은 기다려서 다시 물을 대상이 아닙니다. 또 정렬은 prefillMs를 읽지 않으므로, 가능한 인스턴스들 가운데 첫 토큰 여유가 큰 곳을 고르지는 않습니다.</p>
+<p><b>이 비관이 해 온 일</b>: 이 비관을 고친 시도는 admitted를 무너뜨렸습니다. EXP-118(2026-09-10, 8B 8대, 정적 도착률 210 req/s, 조건당 1회; evidence.md에 옮겨진 값은 아닙니다)에서 대기열 식을 고치는 수정(<code>--fluidserve-prefill-full-iteration</code>: 도착 항을 빼고 관측 대기열을 chunk가 실린 step의 비용으로 계산)을 켜자 거절률은 21.5 %에서 16.9 %로 줄었지만 admitted가 90.0에서 72.3으로 떨어졌습니다. 기록은 당시 KV가 이미 넘치는 상태에서 과대한 예측이 만드는 거절이 유일한 admission 제동이었고, 예측이 정확해지자 더 받아들여 KV가 더 넘쳤다고 해석합니다. EXP-172(8B, 1회)에서도 두 수정(full-iteration, resident-queue)을 함께 켜자 admitted가 무너졌습니다(옛 gateway에서 잰 값이라 evidence.md 규칙에 따라 수치는 옮기지 않습니다). 그 기록의 결론은 "첫 토큰 예측의 비관은 고칠 오차가 아니라 prefill 처리량을 넘는 수용을 막는 사실상의 제어"입니다. <a class="tg" id="t7-6" href="#tag-7-6" title="첫 토큰 예측의 비관이 prefill 수용을 막는 제동으로 작동해 왔는데(EXP-118), v0.62에서도 그런지 모릅니다. 고치려면 다시 재야 합니다.">! 7-6 미확인</a><mark class="tgm">v0.61·v0.62는 메모리 쪽 제동(stock 판정과 사용량 문턱 판정)을 따로 갖췄으므로, 지금도 이 비관이 제동 역할을 하는지는 다시 재 보기 전에는 모릅니다.</mark></p>
+<p><b>pend와의 관계</b>: 가능한 인스턴스가 없을 때 pend 여부는 정렬 1위 인스턴스로 판단합니다(10절). 그 1위가 판정 3에 걸려 있으면 waited + prefillMs &gt; TTFT이므로, canWait의 조건(waited &lt; TTFT − prefillMs − 배치 지연 여유 − recheckMs, 배치 지연 여유는 0 이상)은 항상 거짓이 되어 <b>pend하지 않고 바로 거절</b>됩니다. waited는 시간이 지나며 커지기만 하므로 판정 3은 기다려서 다시 물을 대상이 아닙니다. <a class="tg" id="t7-7" href="#tag-7-7" title="정렬은 첫 토큰 여유(prefillMs)를 보지 않습니다. 가능한 인스턴스 가운데 첫 토큰 여유가 큰 곳을 고르게 할지.">! 7-7 결정</a><mark class="tgm">또 정렬은 prefillMs를 읽지 않으므로, 가능한 인스턴스들 가운데 첫 토큰 여유가 큰 곳을 고르지는 않습니다.</mark></p>
 <div class="ex"><span class="lab">예시 (설명용)</span>
 chat(TTFT 5 s)이 1.2 초 기다렸고, 이 인스턴스의 관측 대기열은 0이지만 도착 항 때문에 prefillMs가 2.0 초로 계산된다고 하겠습니다. 1.2 + 2.0 = 3.2 ≤ 5이므로 통과합니다. 같은 상태에서 3.5 초 기다린 chat은 5.5 &gt; 5라 불가이고, 이 인스턴스가 정렬 1위이면 pend하지 않고 바로 거절됩니다. 대기열이 0인 인스턴스에서도 2026-09 측정의 예측 평균이 1.6~2.3 초였으므로, 도착 항만으로 이 정도 값이 나오는 것은 드물지 않습니다.</div>
 </section>
@@ -513,12 +589,12 @@ capKv  = 토큰 간격 판정선에서 거꾸로 푼 최대 논리 KV</div>
 <dt>pool</dt><dd>엔진이 보고한 KV 용량 그 자체입니다. 0.95 같은 여유 비율을 곱하지 않습니다.</dd>
 </dl>
 <p><b>왜 이렇게 생겼나</b>: 아직 일어나지 않은 유출도, 아직 오지 않은 도착도 미리 세지 않습니다. 앞으로 오는 요청은 도착할 때 각자 이 판정을 받기 때문입니다. 물리 단위로 쓰므로 공유 비율 환산과 0.95 여유가 필요 없습니다. 첫 부분에서는 h, z = 1.65, 0.95가 빠졌습니다. 다만 둘째 부분, 판정 1·2의 step 시간, 정렬의 KV 여유(room)에는 남아 있습니다. 코드는 <code>evaluate</code> 2393~2397행입니다.</p>
-<p><b>첫 부분이 막지 못하는 것</b>: 이 합은 받은 뒤에 처리 중 요청과 q가 한 step에 한 토큰씩 자라며 늘리는 KV를 세지 않습니다. 그래서 이 합이 pool 안이어도 preemption이 납니다. vLLM에서 preemption은 실행 중인 요청이 다음 step에 쓸 KV block을 얻지 못할 때 일어나기 때문입니다(엔진 동작에 대한 이해이고, 이 저장소 코드로 확인한 것은 아닙니다). 출력이 길고 길이가 비슷한 요청만 오는 경우에 이것이 드러납니다. 70B × 4, 자료 조사만 있는 한 시간 trace(EXP-180, v0.61로 측정, 2회)에서 preemption이 6,807 / 6,636회 남았고 admitted는 97.78 / 97.44였습니다. 판정 4의 코드는 v0.62에서 바뀌지 않았습니다.</p>
+<p><b>첫 부분이 막지 못하는 것</b>: 이 합은 받은 뒤에 처리 중 요청과 q가 한 step에 한 토큰씩 자라며 늘리는 KV를 세지 않습니다. <a class="tg" id="t8-1" href="#tag-8-1" title="판정 4 첫 부분은 받은 뒤 자라는 KV를 세지 않습니다. 자료 조사만 trace(70B, v0.61, 2회)에서 preemption 6,807 / 6,636, admitted 97.78 / 97.44.">! 8-1 결함</a><mark class="tgm">그래서 이 합이 pool 안이어도 preemption이 납니다.</mark> <a class="tg" id="t8-2" href="#tag-8-2" title="vLLM의 preemption 조건(실행 중 요청이 다음 step의 block을 못 얻을 때)은 이 저장소 코드로 확인하지 않은 이해입니다.">! 8-2 미확인</a><mark class="tgm">vLLM에서 preemption은 실행 중인 요청이 다음 step에 쓸 KV block을 얻지 못할 때 일어나기 때문입니다</mark>(엔진 동작에 대한 이해이고, 이 저장소 코드로 확인한 것은 아닙니다). 출력이 길고 길이가 비슷한 요청만 오는 경우에 이것이 드러납니다. 70B × 4, 자료 조사만 있는 한 시간 trace(EXP-180, v0.61로 측정, 2회)에서 preemption이 6,807 / 6,636회 남았고 admitted는 97.78 / 97.44였습니다. 판정 4의 코드는 v0.62에서 바뀌지 않았습니다.</p>
 <div class="ex"><span class="lab">예시 (8B, 설명용)</span>
 pool = 1,037,648이고, 지금 쥔 KV가 100만, 대기 prefill이 2만이라고 하겠습니다. 이때 chat(raw 500)은 1,020,500 ≤ 1,037,648이므로 통과합니다. 대기 prefill이 3.5만이었다면 1,035,500으로 역시 통과하지만, 그 상태에서 deepresearch(raw 3,300)는 1,038,300으로 넘치므로 막힙니다.</div>
 
 <h4>둘째 부분은 메모리 한계가 아닙니다</h4>
-<p>둘째 부분의 capKv는 토큰 간격 판정선에서 나온 KV 상한입니다. capKv를 거꾸로 풀 때 쓰는 요청 수는 q를 넣지 않은 n(판정 1은 n + 1), prefill은 q의 prompt를 더하지 않은 effectivePrefill(판정 1은 여기에 prefillCharge를 더함), 판정선은 B_min(판정 1은 min(B_q, B_min))입니다. 세 가지 모두 판정 1보다 느슨한 쪽입니다. 그래서 prefill step 시간이 토큰 수에 대해 늘어난다는 가정(프로파일의 성질이고 코드로 증명되지는 않음) 아래, 둘째 부분이 걸리면 판정 1도 반드시 걸립니다. 즉 둘째 부분은 <b>판정 1보다 느슨한 같은 종류의 제약</b>이고 혼자 거절하지 않습니다. 아래 표처럼 측정에서도 혼자 거절한 경우가 없었습니다.</p>
+<p>둘째 부분의 capKv는 토큰 간격 판정선에서 나온 KV 상한입니다. capKv를 거꾸로 풀 때 쓰는 요청 수는 q를 넣지 않은 n(판정 1은 n + 1), prefill은 q의 prompt를 더하지 않은 effectivePrefill(판정 1은 여기에 prefillCharge를 더함), 판정선은 B_min(판정 1은 min(B_q, B_min))입니다. 세 가지 모두 판정 1보다 느슨한 쪽입니다. 그래서 prefill step 시간이 토큰 수에 대해 늘어난다는 가정(프로파일의 성질이고 코드로 증명되지는 않음) 아래, 둘째 부분이 걸리면 판정 1도 반드시 걸립니다. <a class="tg" id="t8-3" href="#tag-8-3" title="판정 4 둘째 부분(capKv)은 혼자 거절한 적이 없습니다(실측 15 run, 시뮬레이터 0). 남은 효과는 μ 입력(paceSole)뿐입니다. 뺄지, 둘지. prefill 시간 단조 가정도 미확인.">! 8-3 결정</a><mark class="tgm">즉 둘째 부분은 <b>판정 1보다 느슨한 같은 종류의 제약</b>이고 혼자 거절하지 않습니다.</mark> 아래 표처럼 측정에서도 혼자 거절한 경우가 없었습니다.</p>
 <p>또 둘째 부분이 첫 부분보다 "항상 큰 값"을 비교하는 것도 아닙니다. 이유는 셋입니다. ① proj는 h step 안의 유출 하한을 빼므로 지금 KV보다 작은 경우가 많습니다(EXP-170, 8B × 8, v0.6, 2회: 논리 KV가 capMem의 0.95배 이상인 표본에서 proj ÷ 논리 KV 중앙값 0.936 / 0.937). ② 단위가 다릅니다. 첫 부분은 공유 prefix block을 한 번만 세는 물리 KV이고, 둘째 부분은 요청마다 세는 논리 KV입니다. ③ 비교하는 한계가 pool과 capKv로 다릅니다.</p>
 <p><b>둘째 부분에 남은 효과</b>는 하나입니다. 둘째 부분이 같이 걸린 후보는 판정 5의 시간 쪽 "받지 못한 수요"(9.3절의 paceSole)에 기록되지 않습니다. 그래서 둘째 부분을 빼면 가능/불가 결과는 바로 바뀌지 않아도 μ의 입력이 바뀝니다(16절 E1). 이 조건은 v0.3부터 기본으로 켜져 있었습니다. 도입 당시의 이유는 capMem(0.95)이 pool이 거의 찰 때까지 아무것도 거절하지 않으므로 속도에서 나온 상한을 가능 판정에 넣자는 것이었습니다(<code>fluidserve.go</code> 2359~2381행 주석). 근거는 이 조건과 인스턴스별 보정 계수를 각각 켜고 끈 EXP-98이었고, 그때는 판정 4가 capMem을 쓰던 구성이었습니다.</p>
 <div class="tbl"><table>
@@ -531,8 +607,8 @@ pool = 1,037,648이고, 지금 쥔 KV가 100만, 대기 prefill이 2만이라고
 <tr><td>EXP-180 대화만 1회째 / 2회째 (v0.62)</td><td>4 × 70B</td><td class="n">1,999,076 / 1,946,374</td><td class="n">0 / 0</td><td class="n">0 / 0</td><td class="n">514,766 / 501,118</td><td class="n">0 / 0</td></tr>
 <tr><td>시뮬레이터 (BLIS, v0.62, 섞인 trace, 결정적 1회)</td><td>4 × 70B</td><td class="n">1,003,044</td><td class="n">2,674</td><td class="n">1,297</td><td class="n">205,058</td><td class="n">0</td></tr>
 </table></div>
-<p class="cap">단위는 "결정 1회 × 인스턴스 1대 평가"이고 요청 수가 아닙니다. pend된 요청이 다시 물을 때마다 모든 인스턴스를 다시 평가하므로 다시 셉니다. memory는 첫 부분, pace_kv는 둘째 부분이고, "단독"은 판정 조건 일곱 개(unpredictable, gate, incumbents, memory, pace_kv, deadline, price) 가운데 그것 하나만 걸린 평가입니다. 값은 각 run의 <code>server_metrics/scheduler.jsonl</code> 마지막 줄(시뮬레이터는 같은 형식의 출력)이고, 클래스 합계입니다. 표에 없는 stock·dual run(EXP-177 A 2회, EXP-180 coding agent만·대화만의 v0.61)까지 합친 실측 15 run 모두 pace_kv 단독이 0입니다. 첫 부분이 실제로 많이 막는 곳은 8B 표준 budget(단독이 평가의 7.5 % / 6.9 %)과 70B 자료 조사만입니다. 14.3절의 "메모리 판정 하나로 막힌 평가 약 2.5천"(evidence.md §13.3)과 이 표의 70B 섞인 trace 값(3,317 / 3,012)은 세는 방식이 다를 수 있고, 아직 대조하지 않았습니다.</p>
-<p class="note"><b>출처를 바로잡은 서술</b>: 이전 판은 "처리 중인 요청 수백 개의 기대 KV를 생존함수로 앞으로 그려 보면, 실제 run의 1,100개 순간 가운데 1,099개에서 지금이 가장 높았다"고 적고, 그래서 이 지금 상태 판정이 "끝까지 내다본 최대치" 판정과 결정이 같다고 했습니다. 이 수치의 출처는 evidence.md가 아니라 에이전트가 쓴 종합 초안(<code>/home/nxclab/scratch/idea1124/synthesis_draft.md</code>)이고, 클래스가 섞인 8B trace에서 계산한 값입니다. 섞인 trace에서는 끝나 가는 요청이 풀어 주는 양이 막 들어온 요청이 자라는 양보다 커서 지금이 최대에 가까울 수 있습니다. 그러나 위의 자료 조사만 trace처럼 출력이 길고 길이가 비슷한 요청만 오면 성립하지 않습니다. 그래서 "논문 알고리즘 1의 최대치 판정을 정상 상태에서 구현한 형태"라는 서술은 섞인 trace에 한정해야 하고, 근거를 evidence.md로 옮기기 전에는 원고에 인용하지 않는 것이 맞습니다.</p>
+<p class="cap">단위는 "결정 1회 × 인스턴스 1대 평가"이고 요청 수가 아닙니다. pend된 요청이 다시 물을 때마다 모든 인스턴스를 다시 평가하므로 다시 셉니다. memory는 첫 부분, pace_kv는 둘째 부분이고, "단독"은 판정 조건 일곱 개(unpredictable, gate, incumbents, memory, pace_kv, deadline, price) 가운데 그것 하나만 걸린 평가입니다. 값은 각 run의 <code>server_metrics/scheduler.jsonl</code> 마지막 줄(시뮬레이터는 같은 형식의 출력)이고, 클래스 합계입니다. 표에 없는 stock·dual run(EXP-177 A 2회, EXP-180 coding agent만·대화만의 v0.61)까지 합친 실측 15 run 모두 pace_kv 단독이 0입니다. 첫 부분이 실제로 많이 막는 곳은 8B 표준 budget(단독이 평가의 7.5 % / 6.9 %)과 70B 자료 조사만입니다. <a class="tg" id="t8-4" href="#tag-8-4" title="evidence.md §13.3의 &#x27;메모리 판정 하나로 막힌 평가 약 2.5천&#x27;과 이번 집계 3,317 / 3,012가 다릅니다. 대조가 필요합니다.">! 8-4 미확인</a><mark class="tgm">14.3절의 "메모리 판정 하나로 막힌 평가 약 2.5천"(evidence.md §13.3)과 이 표의 70B 섞인 trace 값(3,317 / 3,012)은 세는 방식이 다를 수 있고, 아직 대조하지 않았습니다.</mark></p>
+<p class="note"><b>출처를 바로잡은 서술</b>: 이전 판은 "처리 중인 요청 수백 개의 기대 KV를 생존함수로 앞으로 그려 보면, 실제 run의 1,100개 순간 가운데 1,099개에서 지금이 가장 높았다"고 적고, 그래서 이 지금 상태 판정이 "끝까지 내다본 최대치" 판정과 결정이 같다고 했습니다. <a class="tg" id="t8-5" href="#tag-8-5" title="&#x27;1,100개 순간 중 1,099개에서 지금이 최대&#x27;의 출처가 에이전트 초안이고 섞인 8B trace 한정입니다. evidence.md로 옮길지, 인용을 뺄지.">! 8-5 미확인</a><mark class="tgm">이 수치의 출처는 evidence.md가 아니라 에이전트가 쓴 종합 초안(<code>/home/nxclab/scratch/idea1124/synthesis_draft.md</code>)이고, 클래스가 섞인 8B trace에서 계산한 값입니다.</mark> 섞인 trace에서는 끝나 가는 요청이 풀어 주는 양이 막 들어온 요청이 자라는 양보다 커서 지금이 최대에 가까울 수 있습니다. 그러나 위의 자료 조사만 trace처럼 출력이 길고 길이가 비슷한 요청만 오면 성립하지 않습니다. 그래서 "논문 알고리즘 1의 최대치 판정을 정상 상태에서 구현한 형태"라는 서술은 섞인 trace에 한정해야 하고, 근거를 evidence.md로 옮기기 전에는 원고에 인용하지 않는 것이 맞습니다.</p>
 </section>
 
 <section id="j5">
@@ -561,7 +637,7 @@ deepresearch는 chat보다 KV × 시간을 약 12배 씁니다. KV가 모자랄 
     + corr × c0 × E[L] × ( 1 − B_q ÷ B_min )   (B_q &lt; B_min일 때만)  ← ③ 조이는 비용
 (단위: ms)</div>
 <ol>
-<li><b>prefill 작업</b>: q의 prompt를 계산하는 step들에서, 고정 비용 c0을 뺀 순수 prefill 시간입니다. step 수는 "raw ≤ chunk이면 1, 크면 raw ÷ chunk(소수 그대로)"입니다. 이 항에는 corr가 곱해지지 않습니다(영향은 작습니다).</li>
+<li><b>prefill 작업</b>: q의 prompt를 계산하는 step들에서, 고정 비용 c0을 뺀 순수 prefill 시간입니다. step 수는 "raw ≤ chunk이면 1, 크면 raw ÷ chunk(소수 그대로)"입니다. <a class="tg" id="t9-10" href="#tag-9-10" title="a의 prefill 항에는 corr가 없고 decode 항에는 있습니다(영향은 작음).">! 9-10 불일치</a><mark class="tgm">이 항에는 corr가 곱해지지 않습니다</mark>(영향은 작습니다).</li>
 <li><b>decode</b>:
 <ul>
 <li>c_n × E[L]: q는 E[L] step 동안 batch에 있고, step마다 요청 하나만큼의 시간(c_n)을 더합니다.</li>
@@ -578,17 +654,17 @@ deepresearch는 chat보다 KV × 시간을 약 12배 씁니다. KV가 모자랄 
 시간 쪽:  s_i = ( meanStep − corr × c0 + Σ unmetTime_i ) ÷ ( B_min × gateUtil − corr × c0 )     (gateUtil = 1.0)</div>
 <dl class="vars">
 <dt>u의 분자</dt><dd>지금 쥔 KV + 곧 쥘 KV + 이 인스턴스가 받고 싶었지만 못 받은 KV입니다.</dd>
-<dt>s의 분자</dt><dd>지금 step 시간에서 고정 비용을 뺀 "요청들이 쓰는 몫"에, 못 받은 요청들이 step마다 썼을 몫을 더한 것입니다. meanStep은 모델 예측이고 effectivePrefill(h 동안 들어올 prefill 추정 포함)을 쓰므로, 시간 쪽 부족도는 h와 그 추정에 의존합니다.</dd>
+<dt>s의 분자</dt><dd>지금 step 시간에서 고정 비용을 뺀 "요청들이 쓰는 몫"에, 못 받은 요청들이 step마다 썼을 몫을 더한 것입니다. <a class="tg" id="t9-5" href="#tag-9-5" title="시간 쪽 부족도 s의 분자 meanStep이 h 동안 도착할 prefill 추정을 포함합니다. KV 쪽 u(지금 값만)와 원칙이 다릅니다.">! 9-5 불일치</a><mark class="tgm">meanStep은 모델 예측이고 effectivePrefill(h 동안 들어올 prefill 추정 포함)을 쓰므로, 시간 쪽 부족도는 h와 그 추정에 의존합니다.</mark></dd>
 <dt>s의 분모</dt><dd>판정선(B_min × gateUtil, 지금은 1.0이라 B_min)까지 요청들이 쓸 수 있는 몫입니다. B_min은 6절의 그것(남은 허용치가 floor 이상인 요청들의 명목 budget 최솟값)입니다. 처리 중 요청이 없으면(B_min = ∞) s = 0입니다.</dd>
 <dt>unmetKV_i</dt><dd>route할 곳이 하나도 없다고 결정된 요청에 대해, 인스턴스 i에서 <b>판정 4의 첫 부분(stock) 하나 때문에만</b> 불가였던 경우(memStockSole: 판정 1·2·3과 판정 4의 둘째 부분에는 걸리지 않음) 그 요청의 raw를 적습니다.</dd>
 <dt>unmetTime_i</dt><dd>같은 방식으로 <b>판정 1 또는 2에 걸리고, 판정 3과 판정 4(둘째 부분 포함)에는 걸리지 않은</b> 경우(paceSole) 그 요청의 a ÷ E[L](step 하나당 사용량)을 적습니다.</dd>
 </dl>
 <p><b>받지 못한 수요를 적는 규칙</b>(<code>selectInstance</code> 1779~1788행, route할 곳이 없다고 결정한 직후, pend 또는 reject 직전):</p>
 <ul>
-<li><b>판정 5는 보지 않습니다.</b> memStockSole과 paceSole은 판정 5보다 먼저 계산되므로, 그 인스턴스에서 이미 λc + μa &gt; 1인 요청도 판정 4나 판정 1·2에 하나만 걸리면 계속 수요로 적힙니다. 쌍대 변수 갱신에서 수요는 "지금 문턱으로 받을 수 있는 요청"이어야 하므로 이것은 일관되지 않습니다.</li>
-<li><b>판정 4의 둘째 부분(capKv)에 걸린 후보는 어디에도 적히지 않습니다.</b> memStockSole은 둘째 부분이 걸리지 않을 것을, paceSole은 판정 4 전체가 걸리지 않을 것을 요구하기 때문입니다.</li>
-<li><b>인스턴스 하나, 상태 구간 하나에 요청 id로 한 번</b> 적습니다. 기록은 그 인스턴스의 새 엔진 상태가 반영될 때 비워지므로, pend가 이어지면 다음 구간에 다시 적힙니다. 즉 들어온 흐름이 아니라 지금 기다리는 양으로 셉니다.</li>
-<li><b>그 요청을 같은 이유로 거부한 모든 인스턴스에 각각</b> 전체 양이 적힙니다. 함대가 N대이면 요청 하나가 최대 N번 적힙니다. 이것은 코드로 확인된 결함입니다(17절의 R35).</li>
+<li><a class="tg" id="t9-1" href="#tag-9-1" title="받지 못한 수요를 적을 때 판정 5를 보지 않아, 그 인스턴스에서 이미 문턱에 걸린 요청도 수요로 적힙니다. λ·μ를 부풀리는 방향입니다.">! 9-1 결함</a><mark class="tgm"><b>판정 5는 보지 않습니다.</b> memStockSole과 paceSole은 판정 5보다 먼저 계산되므로, 그 인스턴스에서 이미 λc + μa &gt; 1인 요청도 판정 4나 판정 1·2에 하나만 걸리면 계속 수요로 적힙니다. 쌍대 변수 갱신에서 수요는 "지금 문턱으로 받을 수 있는 요청"이어야 하므로 이것은 일관되지 않습니다.</mark></li>
+<li><a class="tg" id="t9-2" href="#tag-9-2" title="capKv에 같이 걸린 후보는 KV 쪽에도 시간 쪽에도 수요로 적히지 않습니다. 8-3과 같이 정할 문제입니다.">! 9-2 불일치</a><mark class="tgm"><b>판정 4의 둘째 부분(capKv)에 걸린 후보는 어디에도 적히지 않습니다.</b></mark> memStockSole은 둘째 부분이 걸리지 않을 것을, paceSole은 판정 4 전체가 걸리지 않을 것을 요구하기 때문입니다.</li>
+<li><b>인스턴스 하나, 상태 구간 하나에 요청 id로 한 번</b> 적습니다. 기록은 그 인스턴스의 새 엔진 상태가 반영될 때 비워지므로, pend가 이어지면 다음 구간에 다시 적힙니다. <a class="tg" id="t9-4" href="#tag-9-4" title="pend 중인 요청은 상태 구간마다 다시 적힙니다(흐름이 아니라 수준). 단위는 u의 다른 항과 맞지만, 9-3과 겹치면 오래 기다리는 요청이 m배로 커집니다.">! 9-4 결정</a><mark class="tgm">즉 들어온 흐름이 아니라 지금 기다리는 양으로 셉니다.</mark></li>
+<li><a class="tg" id="t9-3" href="#tag-9-3" title="R35: 요청 하나가 거부한 인스턴스 수만큼 중복으로 적힙니다(4대에서 최대 4번). 고칠 방향: 거부한 인스턴스 수로 나눠 적기.">! 9-3 결함</a><mark class="tgm"><b>그 요청을 같은 이유로 거부한 모든 인스턴스에 각각</b> 전체 양이 적힙니다.</mark> 함대가 N대이면 요청 하나가 최대 N번 적힙니다. 이것은 코드로 확인된 결함입니다(17절의 R35).</li>
 </ul>
 <p>u나 s가 1보다 크면 수요가 공급을 넘는다는 뜻입니다.</p>
 <h4>문턱 변수 갱신</h4>
@@ -602,14 +678,14 @@ deepresearch는 chat보다 KV × 시간을 약 12배 씁니다. KV가 모자랄 
 <dl class="vars">
 <dt>남은 c</dt><dd>decode 중인(엔진 대기열에 있지 않은) 처리 중 요청 r이 앞으로 쓸 KV × 시간 = kv_r × R_r + R_r² ÷ 2입니다(<code>residentEntryCost</code>, 312행). 시간 쪽 처음값은 남은 GPU 시간 corr × (c_n × R_r + c_kv × (kv_r × R_r + R_r²/2))의 최댓값입니다(<code>residentPaceEntry</code>, 187행).</dd>
 <dt>처음값의 뜻</dt><dd>1/λ가 "받아 주는 c의 상한"이므로, 처음에는 "지금 처리 중인 어떤 요청이 앞으로 쓸 양보다도 큰 요청만 막는다"에서 시작합니다. 0으로 돌아가는 기준(1 ÷ 남은 c의 최댓값)은 처음 생겼을 때의 값이 아니라, 갱신할 때마다 그때 처리 중인 요청들로 다시 계산한 값입니다.</dd>
-<dt>정의가 다른 점</dt><dd>도착하는 요청의 c는 E[L²]/2(2차 적률)를 쓰지만, 처리 중 요청의 남은 c는 R_r²/2(기댓값의 제곱)를 씁니다. E[L²] ≥ (E[L])²이므로, 막 시작한 처리 중 요청과 prompt와 클래스가 같은 요청이 prefix hit 없이 도착하면 c가 더 크게 계산됩니다. 그래서 λ가 처음값으로 생긴 순간, 가장 큰 처리 중 요청과 같은 요청도 이미 λc &gt; 1로 막힙니다. 시간 쪽 처음값도 같은 모양입니다. 처음 생기는 수준과 0으로 돌아가는 수준에만 영향을 줍니다.</dd>
+<dt>정의가 다른 점</dt><dd><a class="tg" id="t9-6" href="#tag-9-6" title="도착 요청의 c는 E[L²]/2, 처리 중 요청의 처음값은 R²/2로 정의가 달라, 문턱이 생기는 순간 가장 큰 처리 중 요청과 같은 요청도 막힙니다.">! 9-6 불일치</a><mark class="tgm">도착하는 요청의 c는 E[L²]/2(2차 적률)를 쓰지만, 처리 중 요청의 남은 c는 R_r²/2(기댓값의 제곱)를 씁니다. E[L²] ≥ (E[L])²이므로, 막 시작한 처리 중 요청과 prompt와 클래스가 같은 요청이 prefix hit 없이 도착하면 c가 더 크게 계산됩니다. 그래서 λ가 처음값으로 생긴 순간, 가장 큰 처리 중 요청과 같은 요청도 이미 λc &gt; 1로 막힙니다.</mark> 시간 쪽 처음값도 같은 모양입니다. 처음 생기는 수준과 0으로 돌아가는 수준에만 영향을 줍니다.</dd>
 <dt>v0.62의 변경</dt><dd>decode 중인 요청이 없으면(남은 c의 최댓값 = 0) λ = μ = 0입니다. 엔진 대기열에만 요청이 있는 인스턴스도 같습니다. v0.61은 이 경우 값을 유지했고, 그 때문에 빈 인스턴스가 잠겼습니다(0절). 빈 인스턴스는 s = 0이므로 갱신이 실제로 돌았다면 μ는 줄었을 것이고, 막힌 곳은 값을 유지하고 돌아가던 그 한 줄이었습니다.</dd>
-<dt>Δt</dt><dd>직전 갱신 이후 지난 시간입니다. H보다 길면 H로 자릅니다. 그러나 u와 s에는 위 한계가 없어서, 갱신 한 번에 커지는 배율 exp((u − 1)Δt/H)에는 제한이 없고 줄어드는 배율은 최소 exp(−Δt/H)입니다(R35의 일부).</dd>
-<dt>H</dt><dd>h × 마지막으로 잰 평균 step 시간(없으면 meanStep)입니다. 약 100 step이고 8B에서 약 4 초입니다. 잰 step 시간을 쓰므로 부하가 클수록 벽시계 기준의 H가 길어집니다. 2.7절의 곱셈 갱신이라서 u = 1.1이 H 동안 이어지면 λ가 약 10 % 커지고, 문턱(1/λ)은 약 10 % 내려갑니다.</dd>
+<dt>Δt</dt><dd>직전 갱신 이후 지난 시간입니다. H보다 길면 H로 자릅니다. <a class="tg" id="t9-7" href="#tag-9-7" title="R35 일부: u·s에 위 한계가 없어 한 번에 오르는 배율은 제한이 없고 내리는 배율은 최소 exp(−Δt/H)입니다. 고칠 방향: 갱신 전 [0, 2]로 자르기.">! 9-7 결함</a><mark class="tgm">그러나 u와 s에는 위 한계가 없어서, 갱신 한 번에 커지는 배율 exp((u − 1)Δt/H)에는 제한이 없고 줄어드는 배율은 최소 exp(−Δt/H)입니다</mark>(R35의 일부).</dd>
+<dt>H</dt><dd>h × 마지막으로 잰 평균 step 시간(없으면 meanStep)입니다. 약 100 step이고 8B에서 약 4 초입니다. <a class="tg" id="t9-8" href="#tag-9-8" title="문턱 변수의 시간 상수 H가 h에서 왔고 자원 회전 시간에서 오지 않았습니다. 요청 하나가 머무는 동안 λ가 여러 번 바뀝니다. H를 어떻게 정할지.">! 9-8 결정</a><mark class="tgm">잰 step 시간을 쓰므로 부하가 클수록 벽시계 기준의 H가 길어집니다.</mark> 2.7절의 곱셈 갱신이라서 u = 1.1이 H 동안 이어지면 λ가 약 10 % 커지고, 문턱(1/λ)은 약 10 % 내려갑니다.</dd>
 <dt>단위</dt><dd>λ는 1 / (토큰 × step), μ는 1 / ms입니다. 그래서 λ × c와 μ × a는 단위가 없는 수가 되어 서로 더할 수 있습니다.</dd>
 </dl>
 <p><b>왜 이 모양인가</b>: 2.8절의 쌍대 변수 갱신입니다. 수요가 공급을 넘는 동안 문턱을 조이고, 넘지 않으면 풀어서 0으로 돌아가게 합니다. 곱셈과 exp로 갱신하므로 조정할 이득 상수가 없습니다.</p>
-<p><b>잰 것과 재지 않은 것</b>: μ의 값은 직접 잰 적이 없습니다. scheduler가 내보내는 값은 s(<code>pace_shortage</code>), u(<code>kv_shortage</code>), 1/λ(<code>kv_price_threshold</code>)뿐이고 μ를 보여 주는 값이 없으며, 판정 5의 거절 카운터도 λ와 μ를 나누지 않습니다. 판정 5만으로 불가가 된 평가 수는 8B 표준 v0.61 1회째에서 deepresearch 4,465,535 · swe 264,879 · chat 218,216, 70B 섞인 trace v0.61 1회째에서 296,269 · 48,628 · 28,615였습니다(EXP-178, 단위는 결정 × 인스턴스 평가).</p>
+<p><b>잰 것과 재지 않은 것</b>: <a class="tg" id="t9-9" href="#tag-9-9" title="μ를 보여 주는 gauge가 없고 거절 카운터도 λ·μ를 나누지 않습니다. μ gauge와 λ/μ별 카운터를 넣을지(결정은 바뀌지 않음).">! 9-9 미확인</a><mark class="tgm">μ의 값은 직접 잰 적이 없습니다.</mark> scheduler가 내보내는 값은 s(<code>pace_shortage</code>), u(<code>kv_shortage</code>), 1/λ(<code>kv_price_threshold</code>)뿐이고 μ를 보여 주는 값이 없으며, 판정 5의 거절 카운터도 λ와 μ를 나누지 않습니다. 판정 5만으로 불가가 된 평가 수는 8B 표준 v0.61 1회째에서 deepresearch 4,465,535 · swe 264,879 · chat 218,216, 70B 섞인 trace v0.61 1회째에서 296,269 · 48,628 · 28,615였습니다(EXP-178, 단위는 결정 × 인스턴스 평가).</p>
 
 <h3 id="p-ex">9.4 시간 순서 예시 (8B 인스턴스 하나, 설명용 숫자)</h3>
 <div class="tbl"><table>
@@ -626,7 +702,7 @@ deepresearch는 chat보다 KV × 시간을 약 12배 씁니다. KV가 모자랄 
 <p>시간 쪽도 같은 구조입니다(설명용 숫자, 고정 비용이 큰 70B에 가까운 값). B_min = 50 ms(chat이 있음), corr × c0 = 15 ms이면 공급은 step당 35 ms입니다. meanStep이 46 ms이면 지금 쓰는 양이 31 ms이므로 s = 0.89입니다. 판정 1만으로 거부되어 pend된 요청들의 a ÷ E[L] 합이 5 ms이면 s = 36 ÷ 35 ≈ 1.03이 되어 μ가 생기고, a가 큰 요청(긴 prefill, 긴 decode)부터 막힙니다.</p>
 
 <h3 id="p-ev">9.5 효과의 근거</h3>
-<p>"v0.62에서 판정 5만 끈" 비교는 없습니다. 코드에도 "stock 메모리 판정 + λ = μ = 0" 모드가 없습니다. 그래서 효과의 근거는 다른 것을 같이 바꾼 비교들을 맞춰 읽은 것입니다. 다른 세션과 비교할 때는 세션 간 문턱(모든 도착·거절률 4.6점, admitted 1점, goodput 5 %)을 씁니다.</p>
+<p><a class="tg" id="t9-11" href="#tag-9-11" title="판정 5만 끈 깨끗한 ablation이 없습니다. &#x27;stock 판정 + λ = μ = 0&#x27; 모드가 코드에 없어 새로 만들어야 합니다(시뮬레이터 먼저 가능).">! 9-11 미확인</a><mark class="tgm">"v0.62에서 판정 5만 끈" 비교는 없습니다.</mark> 코드에도 "stock 메모리 판정 + λ = μ = 0" 모드가 없습니다. 그래서 효과의 근거는 다른 것을 같이 바꾼 비교들을 맞춰 읽은 것입니다. 다른 세션과 비교할 때는 세션 간 문턱(모든 도착·거절률 4.6점, admitted 1점, goodput 5 %)을 씁니다.</p>
 <div class="tbl"><table>
 <tr><th>조건</th><th>비교 (무엇이 다른가)</th><th>모든 도착</th><th>run 수</th><th>함께 다른 것, 읽는 법</th></tr>
 <tr><td>8B × 8 표준 budget</td><td>D0(지금 논리 KV 메모리 판정, 문턱이 혼자 막은 경우 16,726회로 사실상 꺼짐) 대 A(stock 판정 + 받지 못한 수요로 오르는 λ)</td><td class="n">70.85 대 88.41 / 88.64</td><td class="n">1 대 2</td><td>메모리 판정의 정의도 다릅니다</td></tr>
@@ -652,10 +728,10 @@ deepresearch는 chat보다 KV × 시간을 약 12배 씁니다. KV가 모자랄 
 <dl class="vars">
 <dt>같은 클래스 수</dt><dd>scheduler 장부(엔진 대기열의 요청 포함)에서 q와 같은 클래스의 요청을 셉니다. 그 클래스가 가능한 후보 어디에도 없으면 전부 동점이 되어 2번 이후가 정합니다.</dd>
 <dt>priceCharge</dt><dd>"지금 문턱 수준에서 이 요청이 그 인스턴스에서 자기 가치 1 가운데 얼마를 쓰는가"입니다. 1/λ가 아직 받아 주는 가장 큰 c이므로 λ × c = c ÷ (1/λ)는 KV 쪽 문턱 가운데 이 요청이 차지하는 비율이고, μ × a도 같습니다. 1을 넘으면 불가가 되므로 가능한 후보에서는 항상 0~1이고, 가능한 후보끼리만 비교합니다. 부족하지 않은 인스턴스(λ = μ = 0)에서는 0이라 먼저 뽑힙니다. 부족한 인스턴스끼리는 prefix hit가 커서 c·a가 작은 곳, budget이 맞아 조이는 비용이 붙지 않는 곳, corr가 작은 곳이 먼저입니다. 이 값이 "0이냐 아니냐"는 순간의 수요·공급이 아니라 λ·μ가 쌓여 온 이력입니다.</dd>
-<dt>room</dt><dd>( min(capKv, capMem) − (proj + P_q + min(h, E[L])) ) ÷ capMem입니다. capMem = 0.95 × pool ÷ (kvPhysical ÷ kvLogical)입니다. 메모리 판정에서는 v0.61부터 h, z = 1.65, 0.95가 빠졌지만 room에는 셋이 그대로 남아 있습니다. room은 q의 prompt 전체를 쓰므로 prefix 위치와 무관합니다.</dd>
+<dt>room</dt><dd>( min(capKv, capMem) − (proj + P_q + min(h, E[L])) ) ÷ capMem입니다. capMem = 0.95 × pool ÷ (kvPhysical ÷ kvLogical)입니다. 메모리 판정에서는 v0.61부터 h, z = 1.65, 0.95가 빠졌지만 <a class="tg" id="t10-2" href="#tag-10-2" title="정렬의 room이 아직 proj(h, z)와 0.95, min(h, E[L])을 씁니다. 메모리 판정과 원칙이 다릅니다(영향은 작음).">! 10-2 불일치</a><mark class="tgm">room에는 셋이 그대로 남아 있습니다.</mark> room은 q의 prompt 전체를 쓰므로 prefix 위치와 무관합니다.</dd>
 <dt>harm</dt><dd>처리 중이고 아직 여유가 있는 요청 r마다 (q를 넣어 늘어나는 step 시간) ÷ (A_r − q를 넣기 전 step 시간)을 10에서 잘라 더한 값입니다(<code>harmToIncumbents</code>, 2759행). 클래스 항(<code>FS_CLASS_HARM</code>)은 꺼져 있습니다.</dd>
 </dl>
-<p><b>2~4번 기준이 실제로 정하는 빈도</b>: 기록된 run에서는 거의 없습니다. route는 사실상 전부 "같은 클래스 수" 하나로 정해지고, 판정 5가 결정에 관여하는 곳은 정렬이 아니라 가능/불가 판정(≤ 1)입니다.</p>
+<p><b>2~4번 기준이 실제로 정하는 빈도</b>: <a class="tg" id="t10-1" href="#tag-10-1" title="정렬 2~4번 기준이 route를 정한 비율은 0.04~0.10 %입니다. 논문에서 정렬을 어떻게 설명할지(사실상 같은 클래스 수 하나).">! 10-1 결정</a><mark class="tgm">기록된 run에서는 거의 없습니다.</mark> route는 사실상 전부 "같은 클래스 수" 하나로 정해지고, 판정 5가 결정에 관여하는 곳은 정렬이 아니라 가능/불가 판정(≤ 1)입니다.</p>
 <div class="tbl"><table>
 <tr><th>run</th><th>호출 수</th><th>가능 후보가 없는 호출</th><th>route 수</th><th>route 가운데 2~4번 기준이 정한 것</th></tr>
 <tr><td>EXP-178 1회째 / 2회째 (8B × 8, v0.61)</td><td class="n">1,440,682 / 1,409,254</td><td class="n">61.5 % / 60.5 %</td><td class="n">555,118 / 556,775</td><td class="n">0.053 % / 0.040 %</td></tr>
@@ -671,12 +747,12 @@ deepresearch는 chat보다 KV × 시간을 약 12배 씁니다. KV가 모자랄 
 배치 지연 여유 = 그 인스턴스에서 잰 (실제 − 예측) 배치 지연의 평균 + 1.65 × 표준편차
                (음수 표본은 0으로 자름, 표본이 50개 미만이면 300 ms)
 recheckMs      = 이 요청을 마지막으로 평가한 뒤 실제로 지난 시간 (처음 평가할 때는 0)</div>
-<p>읽는 법은 이렇습니다. "다음에 다시 물어서 그때 보내도 첫 토큰 마감을 지킬 수 있다면 기다린다." recheckMs는 500 ms로 고정된 값이 아니라 실제로 지난 시간입니다. prefillMs와 배치 지연 여유는 정렬 1위 <b>불가</b> 인스턴스(harm이 가장 작은 곳)의 값입니다. prefill 대기가 가장 짧은 인스턴스의 값이 아니므로, 다른 인스턴스였다면 기다릴 수 있었던 요청이 거절될 수 있습니다. 그 1위가 판정 3에 걸려 있으면 이 부등식은 항상 거짓이라 바로 거절됩니다(7절).</p>
+<p>읽는 법은 이렇습니다. "다음에 다시 물어서 그때 보내도 첫 토큰 마감을 지킬 수 있다면 기다린다." recheckMs는 500 ms로 고정된 값이 아니라 실제로 지난 시간입니다. prefillMs와 배치 지연 여유는 정렬 1위 <b>불가</b> 인스턴스(harm이 가장 작은 곳)의 값입니다. <a class="tg" id="t10-3" href="#tag-10-3" title="pend 여부를 harm이 가장 작은 불가 인스턴스의 prefill로 판단합니다. 다른 인스턴스라면 기다릴 수 있었던 요청이 거절될 수 있습니다(EXP-117이 2026-09에 지적).">! 10-3 결함</a><mark class="tgm">prefill 대기가 가장 짧은 인스턴스의 값이 아니므로, 다른 인스턴스였다면 기다릴 수 있었던 요청이 거절될 수 있습니다.</mark> 그 1위가 판정 3에 걸려 있으면 이 부등식은 항상 거짓이라 바로 거절됩니다(7절).</p>
 <h4>reject</h4>
 <p>기다릴 수 없으면 거절합니다. 1위가 자기 마감을 지킬 수 없다고 판단되면 이유를 <code>cannot_meet</code>로, 아니면 <code>no_feasible</code>로 기록합니다. v0.6부터 <code>FS_FORCE=false</code>이므로, 마감을 넘길 것을 알면서 억지로 보내는 일(forced placement)은 하지 않습니다. 기록된 호출 수(다시 물은 호출 포함)는 8B v0.61 1회째에서 route 555,118 / pend 825,448 / 거절 60,116, 70B 섞인 trace v0.61 1회째에서 84,554 / 147,902 / 14,688이었습니다(EXP-178·178b).</p>
 <h4>클래스별 인스턴스 상한 (class instance cap, 지금 꺼짐)</h4>
 <p><b>무엇을 제한했나</b>: v0.6까지는 클래스마다 "그 클래스가 판정선(가장 빡빡한 명목 budget)을 정하는 인스턴스"의 수를 도착률에서 나온 한도 이하로 제한했습니다(<code>fluidserve_instancecap.go</code>). 한도는 ceil(그 클래스의 도착률 ÷ 그 클래스 속도에서 인스턴스 하나의 처리율)입니다. 이 제한은 두 조건이 모두 성립할 때만 후보를 지웠습니다. (가) 그 클래스가 이미 한도 이상의 인스턴스에서 판정선을 정하고 있고, (나) 도착이 있는 다른 클래스가 자기 한도보다 적은 인스턴스를 갖고 있을 때입니다. 지울 때도 그 클래스 요청이 가장 많은 한도 개수의 인스턴스와, 판정선이 이미 같거나 더 빡빡한 인스턴스는 남겼습니다. 그래서 느슨한 클래스(deepresearch)는 chat 인스턴스에 들어갈 수 있었고, 실제로 제한된 것은 가장 빡빡한 클래스인 chat의 판정선이 여러 인스턴스로 퍼지는 것이었습니다. 만든 이유는 chat 요청 하나가 느슨한 인스턴스의 판정선을 바로 50 ms로 낮추고, 되돌리려면 chat이 그 인스턴스를 한 체류 시간 동안 완전히 떠나야 하기 때문입니다(코드 주석의 EXP-107 측정: 25 req/s에서 함대 전체가 scrape의 72~85 %에서 chat의 50 ms에 머물렀습니다).</p>
-<p><b>왜 껐나</b>: 후보 3(EXP-172)부터 끈 상태로 왔고, D3가 v0.61로 채택되면서(2026-11-24) 그대로 이어졌습니다. "cap을 끈다"는 별도의 결정 기록은 없고 후보 3 → A → D3 구성의 일부로 들어왔습니다. 근거가 된 기록은 다음과 같습니다(시간순). 코드는 남아 있고 <code>FS_INSTANCE_CAP=false</code>로 꺼져 있습니다.</p>
+<p><b>왜 껐나</b>: 후보 3(EXP-172)부터 끈 상태로 왔고, D3가 v0.61로 채택되면서(2026-11-24) 그대로 이어졌습니다. <a class="tg" id="t10-5" href="#tag-10-5" title="class cap을 끈 것은 후보 구성의 일부로 들어왔고 따로 정한 기록이 없습니다. 확정할지.">! 10-5 결정</a><mark class="tgm">"cap을 끈다"는 별도의 결정 기록은 없고</mark> 후보 3 → A → D3 구성의 일부로 들어왔습니다. 근거가 된 기록은 다음과 같습니다(시간순). 코드는 남아 있고 <code>FS_INSTANCE_CAP=false</code>로 꺼져 있습니다.</p>
 <div class="tbl"><table>
 <tr><th>기록</th><th>구성</th><th>결과</th></tr>
 <tr><td>EXP-134·135</td><td>v0.4 계열, 70B, 각 2회</td><td>정적 35 req/s에서 모든 도착 cap 켬 73.3 / 75.3, cap만 끔 85.8 / 85.6; 거절률 22.0 / 23.4 %, 11.9 / 12.1 %. 한 시간 trace에서는 78.5 / 77.8, 78.5 / 78.4로 차이 없음(deepresearch만 68.0 / 69.1, 66.0 / 65.7)</td></tr>
@@ -684,7 +760,7 @@ recheckMs      = 이 요청을 마지막으로 평가한 뒤 실제로 지난 �
 <tr><td>EXP-172 A1</td><td>8B × 8, v0.6 + cap만 끔, 유효 2회</td><td>모든 도착은 v0.6과 차이 없음, chat 모든 도착과 swe admitted는 cap을 끈 쪽이 높음. "cap이 주원인"은 반증. 옛 gateway에서 잰 값이라 evidence.md 규칙에 따라 수치는 옮기지 않습니다</td></tr>
 <tr><td>EXP-175</td><td>70B × 4, cap만 끈 것 2회 대 v0.6 2회(다른 세션)</td><td>어느 지표도 다르지 않음. 실행 전에 걱정한 deepresearch·swe 악화는 나타나지 않음</td></tr>
 </table></div>
-<p>정리하면, 리비전에서 잰 두 함대(8B × 8, 70B × 4)에서 cap이 이득을 낸 지표가 없었고, 정적 부하에서는 cap을 켠 쪽의 모든 도착이 더 낮았으며(위 표의 EXP-134·135), 상수(창 배수 3.0, 5초 bucket, 15~120초 시간 상수, 0.05 hysteresis, 처리율 추정의 0.9)가 많았습니다. 다만 근거는 4~8대 함대에서 나왔습니다. cap이 막으려던 일(chat의 판정선이 함대 전체로 퍼지는 것)이 큰 함대에서 다시 생기는지는 아직 측정되지 않았고, cap을 끈 뒤에는 "chat이 판정선을 정하는 인스턴스 수"를 내보내는 지표도 없습니다.</p>
+<p>정리하면, 리비전에서 잰 두 함대(8B × 8, 70B × 4)에서 cap이 이득을 낸 지표가 없었고, 정적 부하에서는 cap을 켠 쪽의 모든 도착이 더 낮았으며(위 표의 EXP-134·135), 상수(창 배수 3.0, 5초 bucket, 15~120초 시간 상수, 0.05 hysteresis, 처리율 추정의 0.9)가 많았습니다. 다만 근거는 4~8대 함대에서 나왔습니다. <a class="tg" id="t10-4" href="#tag-10-4" title="class cap을 끈 근거는 4~8대 함대에서 나왔습니다. 큰 함대에서 chat 판정선이 퍼지는지는 측정되지 않았고 그 지표도 없습니다.">! 10-4 미확인</a><mark class="tgm">cap이 막으려던 일(chat의 판정선이 함대 전체로 퍼지는 것)이 큰 함대에서 다시 생기는지는 아직 측정되지 않았고, cap을 끈 뒤에는 "chat이 판정선을 정하는 인스턴스 수"를 내보내는 지표도 없습니다.</mark></p>
 <p><b>cap 없이 클래스 분리가 유지되나</b>: 지금 클래스 분리를 만드는 것은 정렬 1번의 같은 클래스 수, 판정 1의 min(B_q, B_min), μ &gt; 0인 인스턴스에서 붙는 조이는 비용입니다. route를 1분 단위로 묶어 그 클래스 배치가 몇 대에 퍼졌는지를 "유효 인스턴스 수" N_eff = 1 ÷ Σp²(p는 인스턴스별 몫, 그 클래스 배치가 20건 이상인 분만)로 재면 다음과 같습니다.</p>
 <div class="tbl"><table>
 <tr><th>구성 (70B × 4, 섞인 한 시간 trace, 각 2회)</th><th>chat N_eff 중앙값</th><th>chat 1위 인스턴스 몫</th><th>deepresearch N_eff</th><th>swe N_eff</th></tr>
@@ -692,8 +768,8 @@ recheckMs      = 이 요청을 마지막으로 평가한 뒤 실제로 지난 �
 <tr><td>v0.6 + cap만 끔 (EXP-175)</td><td class="n">1.78 / 1.77</td><td class="n">0.68 / 0.68</td><td class="n">2.67 / 2.78</td><td class="n">2.44 / 2.70</td></tr>
 <tr><td>v0.61 (EXP-178b)</td><td class="n">1.73 / 1.70</td><td class="n">0.73 / 0.72</td><td class="n">2.45 / 2.30</td><td class="n">2.43 / 2.48</td></tr>
 </table></div>
-<p class="cap"><code>scheduler_dispatch.log</code>에서 코드 검토 중 집계한 값입니다(evidence.md에는 아직 없음). cap이 없어도 chat 배치는 1분마다 4대 가운데 약 1.7대에 모여 있고, cap이 있을 때보다 0.1~0.2대 넓게 퍼집니다. 한계: 배치 수이지 처리 중인 요청 수가 아닙니다. v0.6은 다른 세션이고 옛 gateway입니다. 4대 함대에서 잰 값입니다.</p>
-<p class="note"><b>R37과의 연결</b>: cap이 없어진 뒤로는 같은 클래스 수가 routing 단계에서 클래스를 분리하는 유일한 정렬 기준이고, 이 기준이 prefix 위치보다 앞에 있습니다. prefix hit는 가능/불가 판정(첫 토큰 추정, stock 판정, step 시간, c·a)에는 들어가지만, 정렬에는 priceCharge를 통해서만, 즉 같은 클래스 수가 동점이고(route의 0.1 % 이하) λ나 μ가 0이 아닐 때만 들어갑니다. 4대에서는 클래스 1위 인스턴스와 세션 이력이 있는 인스턴스가 대개 같아서 문제가 드러나지 않지만, 함대가 커지면 같은 클래스를 가진 인스턴스가 여럿이 되고 1위가 바뀌어 세션의 후속 호출이 이력이 없는 곳으로 가서 prompt를 다시 계산합니다(17절의 R37, 근거 수치는 SIM-06 기록).</p>
+<p class="cap"><a class="tg" id="t10-6" href="#tag-10-6" title="8·10절의 카운터 집계(단독 거절, 정렬 동점, N_eff)가 아직 evidence.md에 없습니다. 옮길지.">! 10-6 미확인</a><mark class="tgm"><code>scheduler_dispatch.log</code>에서 코드 검토 중 집계한 값입니다(evidence.md에는 아직 없음).</mark> cap이 없어도 chat 배치는 1분마다 4대 가운데 약 1.7대에 모여 있고, cap이 있을 때보다 0.1~0.2대 넓게 퍼집니다. 한계: 배치 수이지 처리 중인 요청 수가 아닙니다. v0.6은 다른 세션이고 옛 gateway입니다. 4대 함대에서 잰 값입니다.</p>
+<p class="note"><b>R37과의 연결</b>: cap이 없어진 뒤로는 같은 클래스 수가 routing 단계에서 클래스를 분리하는 유일한 정렬 기준이고, 이 기준이 prefix 위치보다 앞에 있습니다. prefix hit는 가능/불가 판정(첫 토큰 추정, stock 판정, step 시간, c·a)에는 들어가지만, 정렬에는 priceCharge를 통해서만, 즉 같은 클래스 수가 동점이고(route의 0.1 % 이하) λ나 μ가 0이 아닐 때만 들어갑니다. 4대에서는 클래스 1위 인스턴스와 세션 이력이 있는 인스턴스가 대개 같아서 문제가 드러나지 않지만, <a class="tg" id="t10-7" href="#tag-10-7" title="R37: 정렬이 같은 클래스 수를 prefix 위치보다 먼저 봅니다. 직전 호출의 인스턴스를 먼저 고르게 바꿀지.">! 10-7 결정</a><mark class="tgm">함대가 커지면 같은 클래스를 가진 인스턴스가 여럿이 되고</mark> 1위가 바뀌어 세션의 후속 호출이 이력이 없는 곳으로 가서 prompt를 다시 계산합니다(17절의 R37, 근거 수치는 SIM-06 기록).</p>
 </section>
 
 <section id="code">
