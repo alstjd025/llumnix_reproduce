@@ -3524,9 +3524,10 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 	switch cfg.kvPrice {
 	case "":
 		cfg.kvPrice = kvPriceOff
-	case kvPriceOff, kvPriceShadow, kvPriceOn, kvPriceLimit, kvPriceStock, kvPriceDual, kvPriceTime:
+	case kvPriceOff, kvPriceShadow, kvPriceOn, kvPriceLimit, kvPriceStock, kvPriceDual, kvPriceTime,
+		kvPriceStockOnly:
 	default:
-		panic("--fluidserve-kv-price must be off, shadow, on, limit, stock, dual or time, got " + cfg.kvPrice)
+		panic("--fluidserve-kv-price must be off, shadow, on, limit, stock, dual, time or stockonly, got " + cfg.kvPrice)
 	}
 	if cfg.prefixAware && cfg.prefixBlockToks <= 0 {
 		panic("--fluidserve-prefix-block-tokens must be positive")

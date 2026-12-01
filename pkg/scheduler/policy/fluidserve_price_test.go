@@ -6,6 +6,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"llumnix/pkg/consts"
+	"llumnix/pkg/types"
 )
 
 // --fluidserve-kv-price (fluidserve_price.go). The first test is the update
@@ -152,5 +155,86 @@ func TestPaceUseTightening(t *testing.T) {
 func TestKvPriceTimeMode(t *testing.T) {
 	if !kvPriceStockLike(kvPriceTime) || !kvPriceDecides(kvPriceTime) || !kvPricePaced(kvPriceTime) || kvPricePaced(kvPriceStock) {
 		t.Fatal("time: stock-like, deciding, paced; stock is not paced")
+	}
+}
+
+// SIM-09: stockonly is dual without the usage-threshold test (decision 5).
+// The state: `busy` holds ten deep research requests with 500k of its 600k
+// pool in use, so the physical-stock memory test admits a 5,000-token prompt
+// there, and 200k tokens of demand it refused for memory alone in the last
+// status interval push its shortage to u = (500k + 200k) / 600k = 1.17, so the
+// threshold enters at 1 / (largest resident cost) and refuses the expensive
+// arrival under dual. `calm` is empty (threshold off).
+func stockOnlyState(t *testing.T, mode string) (*fluidserveDispatchPolicy, *types.SchedulingRequest,
+	map[string]*instanceViewScheduling) {
+	t.Helper()
+	p := fsPolicy(t, "25:decode,50:decode,100:decode", func(c *fluidserveConfig) {
+		c.kvPrice = mode
+		c.gateUtil = 1.0
+	})
+	fill(p, "busy", 100, 1000, 10, 4990, nowMillis())
+	p.noteUnmetKv("busy", "refused-earlier", 200_000)
+	views := map[string]*instanceViewScheduling{
+		"busy": fsView(fsViewOpts{id: "busy", decodeReqs: 10, decodeTokens: 300_000,
+			usedGpu: 500_000, stepID: 5000}),
+		"calm": fsView(fsViewOpts{id: "calm", stepID: 5000}),
+	}
+	return p, fsRequest("arrival", 100, 10000, 5000), views
+}
+
+// (1) In the same state, a candidate is feasible under stockonly exactly when
+// it is feasible under dual once the threshold test is taken out, i.e. when
+// dual found it feasible or refused it by the threshold alone (pricedOut).
+func TestKvPriceStockOnlyIsDualWithoutTheThreshold(t *testing.T) {
+	if !kvPriceStockLike(kvPriceStockOnly) || kvPriceDecides(kvPriceStockOnly) || kvPricePaced(kvPriceStockOnly) {
+		t.Fatal("stockonly: stock-like memory test, no deciding price, no GPU-time price")
+	}
+	evalAll := func(mode string) (*fluidserveDispatchPolicy, map[string]candidate) {
+		p, req, views := stockOnlyState(t, mode)
+		p.calculateMetrics(consts.InferTypeNeutral, req, views)
+		out := map[string]candidate{}
+		for _, v := range viewsInOrder(views) {
+			out[v.schedulingCtx.fluidserveFlux.id] = p.evaluate(v.schedulingCtx.fluidserveFlux, v,
+				v.schedulingCtx.fluidserveRequest)
+		}
+		return p, out
+	}
+	pd, dual := evalAll(kvPriceDual)
+	ps, only := evalAll(kvPriceStockOnly)
+	require.Len(t, dual, 2)
+	require.Len(t, only, 2)
+	// The state exercises the difference: the threshold is up on busy in both
+	// modes (stockonly still follows the unmet demand) and refuses there under dual.
+	require.Greater(t, pd.kvPrices["busy"].lambda, 0.0)
+	assert.Equal(t, pd.kvPrices["busy"].lambda, ps.kvPrices["busy"].lambda)
+	require.True(t, dual["busy"].pricedOut, "dual must refuse busy by the threshold alone")
+	for id := range dual {
+		assert.Equal(t, dual[id].feasible || dual[id].pricedOut, only[id].feasible, "instance %s", id)
+		assert.Equal(t, dual[id].memStockSole, only[id].memStockSole, "instance %s", id)
+		assert.Equal(t, 0.0, only[id].priceCharge, "stockonly must not order by the charge (%s)", id)
+	}
+}
+
+// (2) A positive threshold does not refuse anything under stockonly: the
+// expensive request goes where its class already is, as without a threshold,
+// while dual moves it to the empty instance.
+func TestKvPriceStockOnlyNeverRefusesByThreshold(t *testing.T) {
+	for _, tc := range []struct{ mode, want string }{{kvPriceDual, "calm"}, {kvPriceStockOnly, "busy"}} {
+		p, req, views := stockOnlyState(t, tc.mode)
+		got := decide(p, req, views)
+		require.NotNil(t, got, "mode %s did not place the request", tc.mode)
+		assert.Equal(t, tc.want, got.GetInstanceId(), "mode %s", tc.mode)
+		require.Greater(t, p.kvPrices["busy"].lambda, 0.0, "mode %s: threshold should be up on busy", tc.mode)
+	}
+	// With busy alone, dual holds the request (nothing passes the threshold);
+	// stockonly places it.
+	for _, tc := range []struct {
+		mode   string
+		placed bool
+	}{{kvPriceDual, false}, {kvPriceStockOnly, true}} {
+		p, req, views := stockOnlyState(t, tc.mode)
+		delete(views, "calm")
+		got := decide(p, req, views)
+		assert.Equal(t, tc.placed, got != nil, "mode %s with busy alone", tc.mode)
 	}
 }

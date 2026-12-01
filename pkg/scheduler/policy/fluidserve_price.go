@@ -102,15 +102,22 @@ const (
 	// lengthened the step), i.e. engine time is the binding resource and KV
 	// occupancy follows from it (EXP-177 offline analysis).
 	kvPriceTime = "time"
+	// kvPriceStockOnly (SIM-09, simulation only) is dual without the usage
+	// threshold test (decision 5 of v0.62): the physical-stock memory test is
+	// kept (stock-like), the unmet demand is still recorded and lambda still
+	// follows it, but no price is part of feasibility (not deciding), the
+	// GPU-time price is not computed (not paced), and priceCharge is zeroed so
+	// it does not order the candidates either. Everything else is v0.62.
+	kvPriceStockOnly = "stockonly"
 )
 
 // kvPricePaced reports whether the GPU-time price is on (dual and time).
 func kvPricePaced(mode string) bool { return mode == kvPriceDual || mode == kvPriceTime }
 
 // kvPriceStockLike reports whether the mode uses the physical-stock memory
-// test and the unmet-demand KV shortage (stock and dual).
+// test and the unmet-demand KV shortage (stock, dual, time and stockonly).
 func kvPriceStockLike(mode string) bool {
-	return mode == kvPriceStock || mode == kvPriceDual || mode == kvPriceTime
+	return mode == kvPriceStock || mode == kvPriceDual || mode == kvPriceTime || mode == kvPriceStockOnly
 }
 
 // kvPriceDecides reports whether the price is part of feasibility (on or
