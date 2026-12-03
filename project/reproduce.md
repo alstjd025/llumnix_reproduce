@@ -176,3 +176,12 @@ EXP-108 정적 35 req/s의 FluidServe·PolyServe 각 2회와 EXP-109 한 시간 
   (`ms_dev/scripts/set_api_server_count.py`)으로 넣었다. EXP-108·109(08-31~09-02)는 기본값 1로 돌았고 지금 YAML도
   1이다. EXP-131~139가 어느 값으로 돌았는지는 확정되지 않았다(옛 STATUS 기록).
 - preemption 횟수는 세션이 바뀌면 같은 조건에서 2.1~2.6배 달라졌다. 재현 판정에 쓰지 않는다.
+
+## 데이터 위치 변경 (2026-12-03~04, 사용자 지시)
+
+- 로컬 `/NHNHOME`(xfs, 3.2 TB)이 99 %가 되어 정리했다. **실측 run 80개(1,167 GB)를 Lustre 공용 공간 `/NHNHOME/share/mskim/nxclab_results_overflow/`로 옮겼다**
+  (`/NHNHOME/storage/mskim`은 root 소유라 쓸 수 없어 사용자가 `share` 아래를 지정). 대상은 결론이 난 후보 탐색 실험이다: 8B EXP-172·173·174, 70B EXP-147~151·153~155·157~159,
+  rpro1010·dash1012·demo1016. 시뮬레이터 검증에 쓰는 run(EXP-160~168, 175, 178, 180 등)은 옮기지 않았다.
+- 방법: run마다 `rsync -a`(하드링크 없음) → 파일 수·바이트 수·`rsync --dry-run` 비교 → 원본 삭제 → `results/<run>` 링크를 Lustre로. 목록과 run별 파일 수·바이트 수는
+  `/NHNHOME/share/mskim/MOVED.tsv`, 스크립트는 `/home/nxclab/scratch/move_to_lustre{,_v2}.sh`. 옮긴 뒤 `results/`의 깨진 링크 0, Lustre를 가리키는 링크 80.
+- 같은 때 시뮬레이션 데이터 약 195 GB를 지웠다(중복·무효·보정 전 기록; `SIM-08` 기록 참조). `/NHNHOME` 남은 공간 36 GB → 1.4 TB.
