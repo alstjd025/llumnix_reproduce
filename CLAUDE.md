@@ -27,6 +27,7 @@ Llumnix(Go 컨트롤플레인: scheduler + gateway) 포크 위에 **FluidServe**
 | `project/README.md` | 처음 보는 사람용 개요: 문제, 시스템, 두 저장소의 지도 |
 | `project/system.md` | 제출한 구성 그대로의 FluidServe: 결정 경로(파일:행), 논문 arm의 플래그 전체, 컴파일 기본값과의 차이, 알려진 결함 |
 | `project/evidence.md` | **수치를 적는 유일한 곳.** 논문 그림·표·본문 주장 → 실험 → run·반복 수 → 값, 같이 적어야 할 한계 |
+| `project/issues/` | **연구 티켓**(질문 Q·결정 D·결함 B·실험 X·우려 C). 무엇을 묻고 정했고 다음에 무엇을 하나. **원본은 이 디렉토리**이고 Notion의 FluidServe 페이지 "for claude" 섹션 아래 "FluidServe 연구 티켓" 데이터베이스는 보고 토론하는 곳. 규칙과 문서별 역할은 `project/issues/README.md` (2026-12-03 사용자 결정) |
 | `project/reproduce.md` | 환경 재구축 절차와 마지막 재현 확인 |
 | `project/versions/` | **FluidServe 버전 목록과 버전별 명세**(v0.4 = 제출 논문, v0.5 = 통지로 처리 중 목록 유지, **v0.6 = v0.5 + 판정선 1.0 + 첫 토큰 마감 판정, 지금 기준선**(2026-11-17), 후보들 …). 구성은 버전으로 부른다(2026-11-10 사용자 결정) |
 | `dashboard/DESIGN.md` | 실험 대시보드(읽기 전용, `dashboard/run.sh start` → `ssh -L 8080:localhost:8080`): 클러스터 상태, 진행 중인 실험, run 점수(ladder95)·시계열, arm 비교, 논문 수치 대조. 검사·페이지를 추가하는 법 |
@@ -47,6 +48,7 @@ Llumnix(Go 컨트롤플레인: scheduler + gateway) 포크 위에 **FluidServe**
   Sionna를 끄고 엔진을 되돌린 뒤 엔진 4대 응답, 스케줄러 바이너리 md5, GPU 전력 제한(1000 W), GPU 온도(35 °C 이하)까지
   확인하고 끝난다(약 10분 이상). 대시보드 상태 페이지의 "GPU가 Llumnix 엔진에 있다" 검사가 이 상태를 보여 준다.
   같은 GPU를 다른 프로젝트(`/home/nxclab/powertest`)도 빌려 쓰고, 그 실행기도 엔진을 0으로 줄였다가 되돌린다.
+- **새 문제·질문·결정은 티켓으로 적는다(2026-12-03 사용자 결정).** `project/issues/`에 티켓 파일을 만들거나 고치면 같은 작업 안에서 Notion 데이터베이스의 같은 번호 행도 맞춘다(제목·종류·상태·근거·관련 페이지·동기화 커밋). 티켓과 Notion에는 수치를 복사하지 않고 `evidence.md`를 가리킨다. 사용자가 "Notion 확인"이라고 하면 Notion 댓글과 상태 변경을 읽어 티켓 파일에 반영한다. 두 곳이 다르면 저장소 기준(단 사용자가 Notion에서 내린 결정은 먼저 가져온다). `revision.md`의 문제 목록에는 새 행을 더하지 않고 티켓 번호만 가리킨다.
 - 큰 작업은 별도 브랜치에서 한다. 두 저장소에 각각 커밋한다.
 - **실험이 도는 동안 측정 경로를 건드리지 않는다**: `bin/`의 바이너리, 도는 드라이버 스크립트,
   `set_scheduler_profiling.py`, `workloads/`, `workload_configs/`, `run_experiment.py`. 소스는 고쳐도 되고

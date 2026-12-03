@@ -2,6 +2,8 @@
 
 ## 지금 상태
 
+- **2026-12-03 — 연구 티켓 시작.** 새 문제·질문·결정은 `project/issues/`(원본)와 Notion "FluidServe 연구 티켓"(보기·토론)으로 관리한다. 지금 열린 큰 질문: Q1 분할의 유연성, Q2 KV 한계에서 capacity 활용, Q3 horizon의 역할. 방향 결정 작업중: D1 도착 순서 admission, D2 capacity 손실 최소 routing.
+
 - **2026-10-11~12** — NSDI '27 제출(2026-09-23) 후 리비전 준비. 저장소를 정리했다: 기록 전부를 `archive/`로 옮기고
   `project/` 문서 다섯을 새로 썼다. 지운 것은 없다. 브랜치 `revision/reorg`(두 저장소 모두)에 커밋했고
   — 바깥 `4c3798f`·`5aaf1bc`·`df6d26d`, 안쪽 `c3d1c26` — **push는 사용자가 한다.**

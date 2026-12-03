@@ -12,6 +12,7 @@ description: Write up experiments, implementation decisions and corrections in l
 | `project/revision.md` | **state and decisions.** Its `## 지금 상태` section is injected at session start by the hook, so it must stay short and current. Below it: the revision issue list and every decision with its reason |
 | `project/system.md` | the implementation as it stands: decision path with file:line, the flag set of the configuration the paper reports, known defects. Change it in the same commit as a code change |
 | `project/evidence.md` | **the one place a number is written down**: paper claim -> experiment -> runs and repeat count -> value, with what must be said beside it. Other documents point here instead of copying |
+| `project/issues/` | **research tickets** (question Q, decision D, defect B, experiment X, concern C): what is asked, what was decided, what is next. Source of truth for tickets; mirrored to the Notion database "FluidServe 연구 티켓" under the FluidServe page's "for claude" section. Rules in `project/issues/README.md`. From 2026-12-03 new issues and decisions go here, not into revision.md's issue table |
 | `project/reproduce.md` | how to rebuild the environment and the last reproduction check |
 | `Agent_applications/agent_motivation_experiment/experiments/EXP-NN_*.md` | one file per **new** experiment (EXP-141 onward): why, hypothesis, judgement rule, exact settings, result |
 | `CLAUDE.md` | **rules only** — work rules for this phase, prose convention, judgement rules |
