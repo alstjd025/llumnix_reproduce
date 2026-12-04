@@ -1,12 +1,12 @@
 번호: B5
-제목: pend 판단이 인스턴스 하나만 봄 (태그 10-3)
+제목: pend 판단이 인스턴스 하나만 봄
 종류: 결함
 상태: 열림
 상위: Q1
 관련: -
 근거: 해설 태그 10-3; fluidserve.go canWait
 관련 페이지: https://claude.ai/artifact/A415g5mWZT2kdjCD8GZaXM
-갱신: 2026-12-03
+갱신: 2026-12-04
 
 ## 배경
 가능한 인스턴스가 없을 때 pend할지를 harm이 가장 작은 불가 인스턴스 하나의 prefill 예측과 배치 지연 여유로만 판단한다.

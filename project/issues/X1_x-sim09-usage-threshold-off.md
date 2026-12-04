@@ -6,7 +6,7 @@
 관련: D1, C2
 근거: evidence.md §18; experiments/SIM-09_v062-without-usage-threshold.md
 관련 페이지: https://claude.ai/artifact/A415g5mWZT2kdjCD8GZaXM
-갱신: 2026-12-03
+갱신: 2026-12-04
 
 ## 배경
 판정 5가 무엇을 바꾸는지 다른 것을 고정하고 잰 첫 비교(시뮬레이션, 결정론 1회씩, 7개 조건).

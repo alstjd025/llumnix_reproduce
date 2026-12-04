@@ -6,7 +6,7 @@
 관련: D1, D2, C1, C2, X1
 근거: evidence.md §10·§13·§18; SIM-09; research/2026-12-02_routing-capacity
 관련 페이지: https://claude.ai/artifact/A415g5mWZT2kdjCD8GZaXM
-갱신: 2026-12-03
+갱신: 2026-12-04
 
 ## 배경
 8B 표준 budget처럼 KV가 먼저 한계인 조건에서, 판정 5(사용량 문턱)는 '누구를 받을지'를 요청 수 목표에 맞춰 골라 PolyServe를 이겼다. 사용자 판단(2026-12-02): 이것은 목표에 맞춘 것이고 2번 문제를 본질적으로 푼 것은 아니다.

@@ -6,7 +6,7 @@
 관련: -
 근거: 해설 태그 8-1·8-2; EXP-180; evidence.md §15(EXP-180)
 관련 페이지: https://claude.ai/artifact/A415g5mWZT2kdjCD8GZaXM
-갱신: 2026-12-03
+갱신: 2026-12-04
 
 ## 배경
 사용자 판단(2026-12-01): 지금 값만 쓰기로 한 설계(v0.61부터)의 결과이고 preemption 0이 목표는 아니므로 결함이 아니라 미확인으로 둔다. 문제는 preemption이 첫 토큰을 늦춰 SLO 위반을 만들 때다.

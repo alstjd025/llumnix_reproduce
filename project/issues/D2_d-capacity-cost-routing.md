@@ -6,7 +6,7 @@
 관련: Q1, Q2, B3, D1
 근거: research/2026-12-02_routing-capacity (q2~q5)
 관련 페이지: -
-갱신: 2026-12-03
+갱신: 2026-12-04
 
 ## 배경
 사용자 구상(2026-12-02): dispatch했을 때 클러스터가 잃는 capacity를 최소로, affinity는 최대로. capacity의 정의는 feasibility 판정에서 나와야 하고, 휴리스틱 가중치는 피한다.

@@ -1,12 +1,12 @@
 번호: B6
-제목: prompt 전체가 prefix hit이면 첫 토큰 예측이 0 (태그 7-5)
+제목: prompt 전체가 prefix hit이면 첫 토큰 예측이 0
 종류: 결함
 상태: 열림
 상위: -
 관련: -
 근거: 해설 태그 7-5; fluidserve.go:3075-3096
 관련 페이지: https://claude.ai/artifact/A415g5mWZT2kdjCD8GZaXM
-갱신: 2026-12-03
+갱신: 2026-12-04
 
 ## 배경
 대기열을 무시하고 prefillMs = 0을 돌려준다. 코드로 확인(2026-12-01). 이미 있는 플래그 --fluidserve-prefill-resident-queue가 이 경로만 고친다.
