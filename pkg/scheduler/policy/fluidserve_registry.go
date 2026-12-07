@@ -169,6 +169,16 @@ type dispatchRecord struct {
 	stalledSteps int64
 	lastStepSeen int64
 	waitingNow   bool
+
+	// trajFirstEstMs is what the v0.7-alpha trajectory (fluidserve_trajectory.go)
+	// predicted for the time from this placement to the request's first token,
+	// or 0 when the trajectory was not computed for the placement. Kept so the
+	// realised first-token time can be compared against that estimate in a
+	// statistic of its own, separate from the v0.62 one above: the first-token
+	// judgment of the trajectory path adds that residual as its batch-delay
+	// correction, and the residual of a different estimator would not be the
+	// error of this one.
+	trajFirstEstMs float64
 }
 
 // liveRequest is the per-request view the decision path consumes.
@@ -207,6 +217,16 @@ type liveRequest struct {
 	// +Inf when not measurable. Read only by the shadow ledger.
 	slackDecodeMs float64
 	slackLadderMs float64
+
+	// Three facts the v0.7-alpha trajectory needs and the v0.62 path never read
+	// (fluidserve_trajectory.go). promptTokens is the request's whole prompt in
+	// logical tokens; decoding is true once the registry has seen the request
+	// produce tokens (decodeStartMs set), which is what separates a resident
+	// that is already in the decode batch from one that is still in the prefill
+	// queue; dispatchedMs orders the prefill queue first-come first-served.
+	promptTokens int
+	decoding     bool
+	dispatchedMs int64
 }
 
 const (
@@ -334,6 +354,12 @@ type requestRegistry struct {
 	// the iteration-time correction that was split per instance on 2026-08-25.
 	delayByInst      map[string]*delayStat
 	perInstanceDelay bool
+	// trajDelay and trajDelayByInst are the same statistic for the residual of
+	// the v0.7-alpha trajectory's first-token estimate (dispatchRecord.
+	// trajFirstEstMs). Written only for placements that carried such an
+	// estimate, so with the trajectory off and its shadow off they stay empty.
+	trajDelay       delayStat
+	trajDelayByInst map[string]*delayStat
 	// The offered rate: prompt tokens per millisecond ARRIVING at the gateway,
 	// counted once per request rather than once per retry, and smoothed.
 	//
@@ -673,6 +699,11 @@ func (r *requestRegistry) reconcile(
 			// path had already priced. See notePlacementDelayLocked.
 			realised := float64(nowMs - rec.dispatchedMs)
 			r.notePlacementDelayLocked(instanceID, realised-rec.prefillEstMs)
+			if rec.trajFirstEstMs > 0 {
+				// The same residual for the trajectory's own first-token
+				// estimate, when one was recorded for this placement.
+				r.noteTrajDelayLocked(instanceID, realised-rec.trajFirstEstMs)
+			}
 			// Published so that "is the first-token estimate right" can be
 			// answered from a run instead of by joining the client's records
 			// afterwards. The decision path compares waited+prefillEstMs
@@ -949,6 +980,10 @@ func (r *requestRegistry) liveViewLocked(rec *dispatchRecord, j int, nowMs int64
 
 		slackDecodeMs: slackDecode,
 		slackLadderMs: slackLadder,
+
+		promptTokens: rec.promptTokens,
+		decoding:     rec.decodeStartMs != 0,
+		dispatchedMs: rec.dispatchedMs,
 	}
 }
 

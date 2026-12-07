@@ -1,0 +1,1538 @@
+package policy
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"sync"
+
+	"k8s.io/klog/v2"
+
+	"llumnix/pkg/metrics"
+)
+
+// FluidServe v0.7-alpha: trajectory judgments and capacity-loss routing
+// (research ticket D3, project/issues/D3_d-trajectory-judgment.md).
+//
+// The property the admission decision maintains: the requests already accepted
+// on an instance, assuming nothing more is accepted, each keep their SLO until
+// they finish. A new request q is admitted to instance i only if that property
+// still holds with q added. Future arrivals are not predicted, because each of
+// them is checked by its own admission decision when it arrives. The guarantee
+// is an expectation over the class output-length distributions, not a bound,
+// and nothing is moved or dropped after it has been accepted.
+//
+// The check reads the instance's expected TRAJECTORY rather than one instant
+// (llm-d) or one horizon end point (v0.62's h steps):
+//
+//	prefill segment  the whole prefill queue first-come first-served, then q's
+//	                 uncached prompt, cut into steps of max_num_batched_tokens.
+//	                 Every request in the decode batch produces one token per
+//	                 step, including the prefill-carrying steps; a queued request
+//	                 joins the decode batch in the step after the one that
+//	                 completes its prompt.
+//	decode segment   each request x is alive at its t-th decode step with the
+//	                 conditional survival S_x(t) = S(j_x + t) / S(j_x) of its
+//	                 class length distribution (fluidserve_profile.go), or a step
+//	                 function at its oracle length when one is known. Expected
+//	                 batch size n(t) = sum S_x(t), expected KV(t) = sum S_x(t) x
+//	                 (prompt_x + j_x + t); the expected step time is the decode
+//	                 law at those values, which is exact rather than an
+//	                 approximation because the law is linear in n and KV.
+//
+// Step times use the same model as the rest of FluidServe
+// (fluidserve_capacity.go): a decode-only step costs corr x (c0 + c_kv KV +
+// c_n n); a step that also carries a prefill chunk of c tokens costs
+// corr x (t_pre(c) + c0 + c_kv KV + c_n n - c0), t_pre from the measured
+// prefill table. corr is the per-instance correction the v0.62 path already
+// keeps.
+//
+// On that trajectory four judgments are made (D3 section 2), plus the v0.62
+// physical-stock memory test:
+//
+//	step 0  late-request exclusion: a request whose accumulated slack s_x is
+//	        already smaller than the prefill interference the queue WITHOUT q
+//	        will cause it is excluded from the judgments. It is missing its
+//	        deadlines whatever is decided, and letting it veto q would close the
+//	        instance without helping it.
+//	A       prefill interference: for every remaining decoding request, s_x >=
+//	        D_x, where D_x is the sum over the prefill steps it decodes through
+//	        of (prefill-carrying step time - decode-only step time). Prefill
+//	        comes first in the trajectory, so time lost there cannot be won back
+//	        later and future slack is not counted.
+//	B       decode pace: for q and every remaining request, the mean decode
+//	        step time over its own expected life is at most its nominal
+//	        per-token budget, sum_t S_x(t) f(t) <= TBT_x sum_t S_x(t). A chat
+//	        request's 50 ms condition ends when that request is expected to end,
+//	        which replaces v0.62's "tightest budget for everyone for h steps".
+//	        Accumulated slack is not spent here: a pace slower than nominal
+//	        would drain every request's slack and then judgment A would refuse
+//	        every prefill (the failure of v0.6 candidate 2).
+//	C       q's first token: the time to the end of the step that completes q's
+//	        prompt, plus the measured batch-delay correction, within q's
+//	        first-token budget. Requests behind q are behind it first-come
+//	        first-served and are not counted.
+//	D       memory: the peak expected KV over the trajectory within the pool
+//	        (KV that admitted requests grow into, concern C1), beside the v0.62
+//	        test on the KV held now (--fluidserve-kv-price=stock).
+//
+// The usage-threshold judgment (v0.62 judgment 5, the lambda / mu prices of
+// fluidserve_price.go) and its sort key take no part when this path decides.
+//
+// Routing (D3 section 3) picks, among the instances that pass, the one where
+// q costs the least capacity, max(KV use, GPU-time use), both in
+// instance-milliseconds, with no weights and no measurement window.
+
+// Modes. The flag values are the constants' values.
+const (
+	// trajSlackPrefill: judgments A and B as above (D3's recommendation).
+	trajSlackPrefill = "prefill"
+	// trajSlackAll: one cumulative check per request over the whole trajectory,
+	// prefill steps included: s_x + sum_{t<=k} S_x(t) (TBT_x - f(t)) >= 0 for
+	// every k. Replaces A and B.
+	trajSlackAll = "all"
+	// trajSlackNone: the per-request mean rule. Judgment B over every step of
+	// the request's life, prefill steps included, against min(nominal budget,
+	// remaining allowance TBT_x + s_x / R_x); no judgment A.
+	trajSlackNone = "none"
+
+	// trajDeadlineFirst: rule 2b, deadline of the i-th token after the first is
+	// first-token time + i x TBT; s_x = first-token time + j_x TBT - now
+	// (the registry's slackDecodeMs).
+	trajDeadlineFirst = "first"
+	// trajDeadlineArrival: rule 2a, deadline arrival + TTFT + i x TBT;
+	// s_x = arrival + TTFT + j_x TBT - now (the registry's slackLadderMs).
+	trajDeadlineArrival = "arrival"
+
+	trajRoutingLoss = "loss"
+	trajRoutingV062 = "v062"
+)
+
+// normaliseTrajConfig fills the defaults of the three enumerated flags and
+// refuses anything else.
+func normaliseTrajConfig(cfg *fluidserveConfig) error {
+	if cfg.trajSlack == "" {
+		cfg.trajSlack = trajSlackPrefill
+	}
+	if cfg.trajDeadline == "" {
+		cfg.trajDeadline = trajDeadlineFirst
+	}
+	if cfg.trajRouting == "" {
+		cfg.trajRouting = trajRoutingLoss
+	}
+	switch cfg.trajSlack {
+	case trajSlackPrefill, trajSlackAll, trajSlackNone:
+	default:
+		return fmt.Errorf("--fluidserve-traj-slack must be prefill, all or none, got %q", cfg.trajSlack)
+	}
+	switch cfg.trajDeadline {
+	case trajDeadlineFirst, trajDeadlineArrival:
+	default:
+		return fmt.Errorf("--fluidserve-traj-deadline must be first or arrival, got %q", cfg.trajDeadline)
+	}
+	switch cfg.trajRouting {
+	case trajRoutingLoss, trajRoutingV062:
+	default:
+		return fmt.Errorf("--fluidserve-traj-routing must be loss or v062, got %q", cfg.trajRouting)
+	}
+	if cfg.trajectory && cfg.trajShadow {
+		return fmt.Errorf("--fluidserve-trajectory and --fluidserve-traj-shadow cannot both be set: " +
+			"the shadow mode records what the trajectory path would do while v0.62 decides")
+	}
+	return nil
+}
+
+func (p *fluidserveDispatchPolicy) trajSlackMode() string {
+	if p.cfg.trajSlack == "" {
+		return trajSlackPrefill
+	}
+	return p.cfg.trajSlack
+}
+
+func (p *fluidserveDispatchPolicy) trajDeadlineMode() string {
+	if p.cfg.trajDeadline == "" {
+		return trajDeadlineFirst
+	}
+	return p.cfg.trajDeadline
+}
+
+func (p *fluidserveDispatchPolicy) trajRoutingMode() string {
+	if p.cfg.trajRouting == "" {
+		return trajRoutingLoss
+	}
+	return p.cfg.trajRouting
+}
+
+// The computation grid. These are numerical-precision settings, not policy
+// parameters: TestTrajectoryGridHalvingKeepsDecisions shows that halving the
+// coarse spacing changes no decision on the test cases.
+//
+// The grid is a fixed function of the global step index counted from the
+// decision instant: the first trajFineSteps steps are one cell each, and after
+// that every cell covers trajGridSteps steps. A fixed layout matters for two
+// reasons. The prefill segment, which judgments A and C read step by step, is
+// almost always inside the fine region (256 steps carry 2.1 M prompt tokens at
+// the deployed 8,192-token budget). And the trajectory with q added
+// incrementally to a cached trajectory without q has exactly the cell layout of
+// a trajectory rebuilt from scratch with q, which is what lets
+// TestTrajectoryIncrementalEqualsRebuild compare the two at the production grid
+// rather than only at one step per cell.
+//
+// Within a coarse cell each request's alive probability is taken at the
+// midpoint of the steps it is alive for, which is the midpoint rule on the
+// survival function. 16 steps is the spacing of the measured length profiles
+// over their first 2,000 tokens (deploy/profiling/*/fluidserve.json), so a
+// finer grid adds resolution the input does not have.
+const (
+	trajFineSteps = 256
+	trajGridSteps = 16
+	// trajMaxSteps bounds one trajectory. The measured profiles end at 8,192
+	// tokens, so this is reached only with an oracle length above 65,536 or a
+	// prefill queue of more than half a billion tokens.
+	trajMaxSteps = 1 << 16
+	// trajGateFloorMs bounds the denominator (gate - corr x c0) of the decode
+	// share in the routing loss, for a gate the instance cannot meet at all.
+	trajGateFloorMs = 1e-3
+	// trajEps absorbs floating-point noise in the inequality tests, in ms.
+	trajEps = 1e-9
+)
+
+type trajGrid struct{ fine, coarse int }
+
+var trajDefaultGrid = trajGrid{fine: trajFineSteps, coarse: trajGridSteps}
+
+func (g trajGrid) cellOf(k int) int {
+	if k < g.fine {
+		return k
+	}
+	return g.fine + (k-g.fine)/g.coarse
+}
+
+func (g trajGrid) bounds(idx int) (k0, w int) {
+	if idx < g.fine {
+		return idx, 1
+	}
+	return g.fine + (idx-g.fine)*g.coarse, g.coarse
+}
+
+// trajMember is one request in a trajectory: a resident read from the
+// registry, the anonymous remainder of the engine's decode batch, or the
+// arriving request q.
+type trajMember struct {
+	id        string
+	tier      int
+	nominalMs float64 // per-token budget; <= 0 or +Inf means not judged
+	promptKv  float64 // logical prompt tokens, as the decode law counts KV
+	j         int     // tokens produced before its (next) first decode step
+	count     float64 // decode-batch weight: 1 for a request, n for the anonymous remainder
+	constKv   float64 // anonymous KV with no request count attached
+	prof      *classProfile
+	oracle    int // known output length, 0 when none
+
+	// queued: in the prefill queue at the build instant (not yet decoding, or
+	// preempted and waiting to recompute). started: it had produced tokens
+	// before (a preempted request). weight: its share of the queued prefill
+	// tokens before scaling to the engine's figure. tokens: q's explicit
+	// prefill tokens. anon: the anonymous remainder, never judged.
+	queued, started, anon, arrival bool
+	weight, tokens                 float64
+	dispatchedMs                   int64
+
+	// Slack at the build instant per deadline rule; +Inf when not measurable.
+	slackFirstNow, slackArrivalNow float64
+
+	idx int // position in trajInput.members
+
+	// Cached by prepare() before the member is shared: lifeSteps and S(j).
+	// Members are read-only once a trajectory holds them, so concurrent
+	// decisions reading the same cached trajectory do not race on these.
+	prepared bool
+	lifeC    int
+	sjC      float64
+}
+
+// prepare caches the member's life and S(j). Called by the builders.
+func (m *trajMember) prepare() {
+	if m.prepared {
+		return
+	}
+	m.lifeC = m.computeLife()
+	m.sjC = 1
+	if m.oracle <= 0 && m.prof != nil && len(m.prof.Grid) > 0 {
+		m.sjC = m.prof.survivalAt(m.j)
+	}
+	m.prepared = true
+}
+
+// lifeSteps is the number of decode steps, counted from the member's first
+// decode step, during which its survival is above zero. Past the last point of
+// the measured distribution a request is taken to finish in one more step,
+// the same convention expectedRemaining and completionProb use.
+func (m *trajMember) lifeSteps() int {
+	if m.prepared {
+		return m.lifeC
+	}
+	return m.computeLife()
+}
+
+func (m *trajMember) computeLife() int {
+	if m.oracle > 0 {
+		r := m.oracle - m.j
+		if r < 1 {
+			r = 1
+		}
+		return r
+	}
+	if m.prof == nil || len(m.prof.Grid) == 0 {
+		return 1
+	}
+	last := m.prof.Grid[len(m.prof.Grid)-1]
+	if m.j >= last || m.prof.survivalAt(m.j) <= 1e-9 {
+		return 1
+	}
+	return last - m.j
+}
+
+// cond is S_x(t): the probability the member is still generating at its t-th
+// decode step (t counted from its first decode step, which has t = 0).
+func (m *trajMember) cond(t float64) float64 {
+	if t < 0 {
+		return 0
+	}
+	life := m.lifeSteps()
+	if t >= float64(life) {
+		return 0
+	}
+	if m.oracle > 0 || m.prof == nil || len(m.prof.Grid) == 0 {
+		return 1
+	}
+	last := m.prof.Grid[len(m.prof.Grid)-1]
+	sj := m.sjC
+	if !m.prepared {
+		sj = m.prof.survivalAt(m.j)
+	}
+	if m.j >= last || sj <= 1e-9 {
+		return 1
+	}
+	v := survivalAtF(m.prof, float64(m.j)+t) / sj
+	if v > 1 {
+		return 1
+	}
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+// survivalAtF is survivalAt for a fractional length: the same linear
+// interpolation between grid points, which a cell midpoint needs.
+func survivalAtF(c *classProfile, x float64) float64 {
+	if len(c.Grid) == 0 {
+		return 0
+	}
+	if x <= float64(c.Grid[0]) {
+		return c.Survival[0]
+	}
+	last := len(c.Grid) - 1
+	if x >= float64(c.Grid[last]) {
+		return c.Survival[last]
+	}
+	i := sort.Search(len(c.Grid), func(i int) bool { return float64(c.Grid[i]) >= x })
+	lo, hi := float64(c.Grid[i-1]), float64(c.Grid[i])
+	if hi == lo {
+		return c.Survival[i]
+	}
+	w := (x - lo) / (hi - lo)
+	return c.Survival[i-1]*(1-w) + c.Survival[i]*w
+}
+
+// trajInput is everything a trajectory is built from, read once per instance
+// per engine status (trajInputFor) or constructed directly by the tests.
+type trajInput struct {
+	c0, cKv, cN, corr float64
+	// preMs is the uncorrected cost of an iteration carrying `tokens` prompt
+	// tokens on an otherwise idle engine (capacityModel.prefillStepMs). +Inf
+	// when the table cannot answer.
+	preMs func(tokens float64) float64
+	chunk float64
+	// pending is the queued prefill in tokens: the engine's uncomputed tokens of
+	// waiting and running prefills plus the CMS local account's prompts of
+	// requests dispatched since the last status (instanceFlux.pendingPrefill).
+	pending float64
+	members []*trajMember
+	buildMs int64
+
+	kvCapacity, kvPhysical, sharing float64
+}
+
+type trajStep struct{ tokens, extra float64 }
+
+// trajCell aggregates the steps [k0, k0+w). n and kv are the MEAN decode batch
+// over those steps; np of them carry prefill, and extra is the sum over those
+// of corr x (t_pre(chunk) - c0).
+type trajCell struct {
+	k0, w, np int
+	extra     float64
+	n, kv     float64
+}
+
+// trajSample is one member's share of one cell: sw is the expected fraction of
+// the cell's steps on which it decodes (overlap fraction x survival at the
+// overlap's midpoint) and tmid the decode steps since its first decode step at
+// that midpoint.
+type trajSample struct{ sw, tmid float64 }
+
+type trajRow struct {
+	from int
+	s    []trajSample
+}
+
+// trajectory is one instance's expected future, with or without q.
+type trajectory struct {
+	in      *trajInput
+	g       trajGrid
+	members []*trajMember // shared, read-only
+
+	baseTokens, totalTokens float64
+	steps                   []trajStep
+	cells                   []trajCell
+	cellMs, cumMs           []float64
+
+	entry   []int // per member: global index of its first decode step
+	entryMs []float64
+	rows    []trajRow // per member, shared with the trajectory it was derived from
+
+	q        *trajMember
+	qEntry   int
+	qEntryMs float64
+	qRow     trajRow
+
+	// classes are the distinct nominal budgets of the judged residents in
+	// ascending order, and notAlive[cell*len(classes)+c] the probability that
+	// no resident of class c is on the instance in that cell (q excluded).
+	// Read by the gate terms of the routing loss.
+	classes  []float64
+	notAlive []float64
+
+	unpredictable bool
+	suffix        []float64 // lazily built suffix sums of steps[].extra
+}
+
+func (t *trajectory) stepsFor(tokens float64) int {
+	if tokens <= 0 {
+		return 0
+	}
+	return int(math.Ceil(tokens/t.in.chunk - 1e-9))
+}
+
+// extraFor is corr x (t_pre(tokens) - c0), the time a prefill-carrying step
+// costs beyond a decode-only step with the same decode batch. Floored at zero:
+// a step that also carries prompt tokens cannot be cheaper than the same step
+// without them, and the measured table can read below c0 for very small chunks
+// (it was measured on an idle engine whose fixed overhead differs from the
+// decode law's intercept).
+func (t *trajectory) extraFor(tokens float64) float64 {
+	pre := t.in.preMs(tokens)
+	if math.IsInf(pre, 0) || math.IsNaN(pre) {
+		t.unpredictable = true
+		return 0
+	}
+	return t.in.corr * math.Max(0, pre-t.in.c0)
+}
+
+func (t *trajectory) ensureCells(endStep int) {
+	if endStep <= 0 {
+		return
+	}
+	need := t.g.cellOf(endStep-1) + 1
+	for len(t.cells) < need {
+		k0, w := t.g.bounds(len(t.cells))
+		t.cells = append(t.cells, trajCell{k0: k0, w: w})
+	}
+}
+
+// contribute adds a member's expected decode load to the cells it is alive in
+// and returns its row of samples.
+func (t *trajectory) contribute(m *trajMember, entry, life int) trajRow {
+	if life <= 0 {
+		return trajRow{}
+	}
+	end := entry + life
+	if end > trajMaxSteps {
+		end = trajMaxSteps
+	}
+	if end <= entry {
+		return trajRow{}
+	}
+	from, to := t.g.cellOf(entry), t.g.cellOf(end-1)
+	row := trajRow{from: from, s: make([]trajSample, to-from+1)}
+	for idx := from; idx <= to; idx++ {
+		k0, w := t.g.bounds(idx)
+		a, b := k0, k0+w
+		if a < entry {
+			a = entry
+		}
+		if b > end {
+			b = end
+		}
+		if b <= a {
+			continue
+		}
+		frac := float64(b-a) / float64(w)
+		tm := float64(a+b-1)/2 - float64(entry)
+		sw := frac * m.cond(tm)
+		row.s[idx-from] = trajSample{sw: sw, tmid: tm}
+		c := &t.cells[idx]
+		c.n += m.count * sw
+		c.kv += sw * (m.count*(m.promptKv+float64(m.j)+tm) + m.constKv)
+	}
+	return row
+}
+
+func (t *trajectory) fdec(c *trajCell) float64 {
+	in := t.in
+	return in.corr * (in.c0 + in.cKv*c.kv + in.cN*c.n)
+}
+
+// computeTimes fills the per-cell times and every member's time to its first
+// token (the end of the step that completes its prompt).
+func (t *trajectory) computeTimes() {
+	t.cellMs = make([]float64, len(t.cells))
+	t.cumMs = make([]float64, len(t.cells))
+	acc := 0.0
+	for i := range t.cells {
+		c := &t.cells[i]
+		t.cellMs[i] = float64(c.w)*t.fdec(c) + c.extra
+		acc += t.cellMs[i]
+		t.cumMs[i] = acc
+	}
+	t.entryMs = make([]float64, len(t.members))
+	for i := range t.members {
+		t.entryMs[i] = t.timeTo(t.entry[i])
+	}
+	if t.q != nil {
+		t.qEntryMs = t.timeTo(t.qEntry)
+	}
+}
+
+// timeTo is the expected time from the decision instant to the end of step
+// k-1, i.e. to the start of step k.
+func (t *trajectory) timeTo(k int) float64 {
+	if k <= 0 || len(t.cells) == 0 {
+		return 0
+	}
+	idx := t.g.cellOf(k - 1)
+	if idx >= len(t.cells) {
+		return t.cumMs[len(t.cumMs)-1]
+	}
+	k0, w := t.g.bounds(idx)
+	before := 0.0
+	if idx > 0 {
+		before = t.cumMs[idx-1]
+	}
+	return before + t.cellMs[idx]*float64(k-k0)/float64(w)
+}
+
+// D is the prefill interference from global step k onwards: the sum of the
+// prefill extras of the steps at or after k.
+func (t *trajectory) D(k int) float64 {
+	if t.suffix == nil {
+		t.suffix = make([]float64, len(t.steps)+1)
+		for i := len(t.steps) - 1; i >= 0; i-- {
+			t.suffix[i] = t.suffix[i+1] + t.steps[i].extra
+		}
+	}
+	if k < 0 {
+		k = 0
+	}
+	if k >= len(t.steps) {
+		return 0
+	}
+	return t.suffix[k]
+}
+
+func (t *trajectory) prefillTotal() float64 { return t.D(0) }
+
+// buildTrajectory builds the trajectory of in.members, with q appended to the
+// prefill queue when q is not nil. The production path builds it without q
+// once per instance per engine status and adds q with withArrival; the tests
+// build it with q directly to check that the two agree.
+func buildTrajectory(in *trajInput, q *trajMember, g trajGrid) *trajectory {
+	if in.chunk <= 0 {
+		in.chunk = 8192
+	}
+	t := &trajectory{in: in, g: g, members: in.members}
+	t.entry = make([]int, len(in.members))
+	for _, m := range in.members {
+		m.prepare()
+	}
+	if q != nil {
+		q.prepare()
+	}
+
+	// The queue. Members are placed in the order given (trajInputFor sorts
+	// them), each occupying its weight scaled so that the queue sums to the
+	// engine's figure. The engine's figure is the authority on HOW MUCH is
+	// queued; the registry only says WHO is queued and in which order.
+	sumW := 0.0
+	for _, m := range in.members {
+		if m.queued {
+			sumW += m.weight
+		}
+	}
+	scale := 0.0
+	if sumW > 0 && in.pending > 0 {
+		scale = in.pending / sumW
+	}
+	pos := 0.0
+	for _, m := range in.members {
+		if m.queued {
+			pos += m.weight * scale
+			t.entry[m.idx] = t.stepsFor(pos)
+		}
+	}
+	t.baseTokens = math.Max(0, in.pending)
+	t.totalTokens = t.baseTokens
+	if q != nil {
+		t.q = q
+		t.totalTokens += q.tokens
+		t.qEntry = t.stepsFor(t.totalTokens)
+	}
+
+	nSteps := t.stepsFor(t.totalTokens)
+	for k := 0; k < nSteps; k++ {
+		tok := math.Min(in.chunk, t.totalTokens-float64(k)*in.chunk)
+		t.steps = append(t.steps, trajStep{tokens: tok, extra: t.extraFor(tok)})
+	}
+
+	end := nSteps
+	for i, m := range in.members {
+		if e := t.entry[i] + m.lifeSteps(); e > end {
+			end = e
+		}
+	}
+	if q != nil {
+		if e := t.qEntry + q.lifeSteps(); e > end {
+			end = e
+		}
+	}
+	if end > trajMaxSteps {
+		end = trajMaxSteps
+	}
+	t.ensureCells(end)
+	for k := range t.steps {
+		c := &t.cells[t.g.cellOf(k)]
+		c.np++
+		c.extra += t.steps[k].extra
+	}
+	t.rows = make([]trajRow, len(in.members))
+	for i, m := range in.members {
+		t.rows[i] = t.contribute(m, t.entry[i], m.lifeSteps())
+	}
+	if q != nil {
+		t.qRow = t.contribute(q, t.qEntry, q.lifeSteps())
+	}
+	t.buildClasses()
+	t.computeTimes()
+	return t
+}
+
+// buildClasses fills classes and notAlive from the residents (q excluded). A
+// queued resident is on the instance, and therefore alive for the gate, from
+// the decision instant, not only once it decodes.
+func (t *trajectory) buildClasses() {
+	seen := map[float64]bool{}
+	for _, m := range t.members {
+		if m.anon || !(m.nominalMs > 0) || math.IsInf(m.nominalMs, 0) {
+			continue
+		}
+		if !seen[m.nominalMs] {
+			seen[m.nominalMs] = true
+			t.classes = append(t.classes, m.nominalMs)
+		}
+	}
+	sort.Float64s(t.classes)
+	nc := len(t.classes)
+	if nc == 0 {
+		return
+	}
+	ci := map[float64]int{}
+	for i, b := range t.classes {
+		ci[b] = i
+	}
+	t.notAlive = make([]float64, len(t.cells)*nc)
+	for i := range t.notAlive {
+		t.notAlive[i] = 1
+	}
+	for i, m := range t.members {
+		c, ok := ci[m.nominalMs]
+		if m.anon || !ok {
+			continue
+		}
+		entry, life := t.entry[i], m.lifeSteps()
+		last := entry + life - 1
+		if last >= trajMaxSteps {
+			last = trajMaxSteps - 1
+		}
+		row := t.rows[i]
+		for idx := 0; idx < len(t.cells) && idx <= t.g.cellOf(last); idx++ {
+			k0, w := t.g.bounds(idx)
+			alive := 1.0
+			if k0 >= entry {
+				if r := idx - row.from; k0+w <= entry+life && r >= 0 && r < len(row.s) {
+					// The whole cell is inside the member's life, so its row
+					// sample is the survival at this same midpoint; reuse it
+					// rather than interpolating the profile a second time.
+					alive = row.s[r].sw
+				} else {
+					alive = m.cond(float64(k0) + float64(w-1)/2 - float64(entry))
+				}
+			}
+			t.notAlive[idx*nc+c] *= 1 - alive
+		}
+	}
+}
+
+// withArrival is the trajectory with q appended to the prefill queue, derived
+// from a trajectory built without q.
+//
+// It is exact, not an approximation, and the reason is the step index. Every
+// resident is ahead of q in the first-come first-served queue, so q changes
+// neither when any resident starts decoding nor how many tokens it has
+// produced by global step k; S_x as a function of k is the same with and
+// without q. What q changes is (1) the prefill extra of the step its first
+// tokens share with the queue's last partial chunk and of the steps after it,
+// (2) its own decode load from its first decode step on, and (3) the step
+// TIMES, and with them every member's time to its first token. All three are
+// recomputed here; the residents' rows are reused.
+func (b *trajectory) withArrival(q *trajMember) *trajectory {
+	t := &trajectory{
+		in: b.in, g: b.g, members: b.members, entry: b.entry, rows: b.rows,
+		classes: b.classes, notAlive: b.notAlive, unpredictable: b.unpredictable,
+		baseTokens: b.baseTokens, q: q,
+	}
+	q.prepare()
+	t.cells = append([]trajCell(nil), b.cells...)
+	t.steps = append([]trajStep(nil), b.steps...)
+	t.totalTokens = b.totalTokens + q.tokens
+	chunk := b.in.chunk
+	nOld, nNew := len(b.steps), t.stepsFor(t.totalTokens)
+	first := int(math.Floor(b.totalTokens/chunk + 1e-9))
+	if first > nOld {
+		first = nOld
+	}
+	for k := first; k < nNew; k++ {
+		tok := math.Min(chunk, t.totalTokens-float64(k)*chunk)
+		ex := t.extraFor(tok)
+		if k < nOld {
+			t.cells[t.g.cellOf(k)].extra += ex - t.steps[k].extra
+			t.steps[k] = trajStep{tokens: tok, extra: ex}
+			continue
+		}
+		t.steps = append(t.steps, trajStep{tokens: tok, extra: ex})
+		t.ensureCells(k + 1)
+		c := &t.cells[t.g.cellOf(k)]
+		c.np++
+		c.extra += ex
+	}
+	t.qEntry = nNew
+	life := q.lifeSteps()
+	end := t.qEntry + life
+	if end > trajMaxSteps {
+		end = trajMaxSteps
+	}
+	t.ensureCells(end)
+	t.qRow = t.contribute(q, t.qEntry, life)
+	t.computeTimes()
+	return t
+}
+
+// notAliveAt reads the gate table, which the trajectory with q shares with
+// the one without it; a cell past its end has no resident alive.
+func (t *trajectory) notAliveAt(idx, c int) float64 {
+	nc := len(t.classes)
+	if idx*nc+c >= len(t.notAlive) {
+		return 1
+	}
+	return t.notAlive[idx*nc+c]
+}
+
+// gateTerms returns, for cell idx and an arriving request with budget bq that
+// is alive in that cell:
+//
+//	invGate   E[1 / (gate - corr c0)]: the gate is the tightest budget among
+//	          the alive residents and q, so it is bq unless a tighter class is
+//	          alive. Classes are independent across requests: a class is alive
+//	          with probability 1 - prod over its residents of (1 - S_y).
+//	gateCost  the fraction of the instance's per-step capacity for request
+//	          work lost because q holds the gate: the probability that no
+//	          resident with a budget at or below bq is alive, times, over the
+//	          looser class c that would otherwise set the gate, the relative
+//	          drop from its capacity (1 - corr c0 / B_c) to q's
+//	          (1 - corr c0 / bq). Zero when no other resident is alive.
+func (t *trajectory) gateTerms(idx int, bq float64) (invGate, gateCost float64) {
+	in := t.in
+	floor := in.corr * in.c0
+	inv := func(b float64) float64 { return 1 / math.Max(b-floor, trajGateFloorMs) }
+	capOf := func(b float64) float64 { return 1 - floor/b }
+	rem := 1.0
+	for c, bc := range t.classes {
+		if bc >= bq {
+			break
+		}
+		a := 1 - t.notAliveAt(idx, c)
+		invGate += rem * a * inv(bc)
+		rem *= 1 - a
+	}
+	invGate += rem * inv(bq)
+
+	pNone := 1.0
+	for c, bc := range t.classes {
+		if bc > bq {
+			break
+		}
+		pNone *= t.notAliveAt(idx, c)
+	}
+	if pNone <= 0 {
+		return invGate, 0
+	}
+	capQ := capOf(bq)
+	rem2 := 1.0
+	g := 0.0
+	for c, bc := range t.classes {
+		if bc <= bq {
+			continue
+		}
+		a := 1 - t.notAliveAt(idx, c)
+		capC := capOf(bc)
+		ratio := 0.0
+		if capC > 0 {
+			ratio = math.Min(1, math.Max(0, (capC-capQ)/capC))
+		}
+		g += rem2 * a * ratio
+		rem2 *= 1 - a
+	}
+	return invGate, pNone * g
+}
+
+// trajParams are the per-decision inputs of the judgments.
+type trajParams struct {
+	slack, deadline string
+	waitedMs        float64
+	ttftMs          float64 // q's first-token budget, 0 when none
+	isE2E           bool
+	delayBoundMs    float64
+	// prefillRaw is q's prompt minus this instance's prefix hit, before the
+	// prefill-fraction calibration: the KV q newly holds and the stock memory
+	// test's addend (the same quantity v0.62's stock test reads).
+	prefillRaw float64
+}
+
+// trajVerdict is the outcome on one candidate.
+type trajVerdict struct {
+	feasible bool
+	// Which judgments refused. failB is the cumulative check in "all" mode.
+	failA, failB, failC, failD, failStock, unpredictable bool
+	// bBaseFail: judgment B already failed for some resident WITHOUT q, so the
+	// instance is closed to every arrival until that resident finishes.
+	bBaseFail    bool
+	lateExcluded int
+	firstTokenMs float64
+	peakKv       float64
+	poolKv       float64
+	// Routing loss in instance-milliseconds and its parts.
+	loss, kvUse, gpuUse, prefillUse, decodeUse, gateUse float64
+	bindA, bindB                                        string
+}
+
+func (v *trajVerdict) failed() []string {
+	var out []string
+	if v.unpredictable {
+		out = append(out, "unpredictable")
+	}
+	if v.failA {
+		out = append(out, "A")
+	}
+	if v.failB {
+		out = append(out, "B")
+	}
+	if v.failC {
+		out = append(out, "C")
+	}
+	if v.failD {
+		out = append(out, "D")
+	}
+	if v.failStock {
+		out = append(out, "stock")
+	}
+	return out
+}
+
+// slackAtEntry is a member's accumulated slack at its first decode step in
+// trajectory t (at the decision instant for a request already decoding).
+//
+// For a request already decoding it is the registry's figure. For a queued
+// request that has not started, rule 2b gives zero by definition (its first
+// token is its reference), and rule 2a gives what is left of arrival + TTFT
+// when its first token arrives. A preempted request keeps losing slack while
+// it waits to recompute.
+func slackAtEntry(t *trajectory, m *trajMember, entryMs float64, deadline string) float64 {
+	first := deadline != trajDeadlineArrival
+	switch {
+	case m.arrival:
+		if first {
+			return 0
+		}
+		return m.slackArrivalNow - entryMs
+	case !m.queued:
+		if first {
+			return m.slackFirstNow
+		}
+		return m.slackArrivalNow
+	case !m.started:
+		if first {
+			return 0
+		}
+		return m.slackArrivalNow - entryMs
+	default:
+		if first {
+			return m.slackFirstNow - entryMs
+		}
+		return m.slackArrivalNow - entryMs
+	}
+}
+
+// meanOK is judgment B for one member on trajectory t: the expected mean step
+// time over the member's life is within cap. decodeOnly leaves out the
+// prefill-carrying steps (mode prefill, where judgment A covers them);
+// otherwise they are included (mode none). Returns the expected remaining
+// tokens as well, which mode none needs for the allowance.
+func meanOK(t *trajectory, row trajRow, capMs float64, decodeOnly bool) (bool, float64) {
+	num, den, tokens := 0.0, 0.0, 0.0
+	for i, s := range row.s {
+		if s.sw <= 0 {
+			continue
+		}
+		c := &t.cells[row.from+i]
+		tokens += s.sw * float64(c.w)
+		if decodeOnly {
+			wt := s.sw * float64(c.w-c.np)
+			num += wt * t.fdec(c)
+			den += wt
+		} else {
+			num += s.sw * (float64(c.w)*t.fdec(c) + c.extra)
+			den += s.sw * float64(c.w)
+		}
+	}
+	if den <= 0 {
+		return true, tokens
+	}
+	return num <= capMs*den+trajEps, tokens
+}
+
+func expectedTokens(row trajRow, t *trajectory) float64 {
+	tok := 0.0
+	for i, s := range row.s {
+		tok += s.sw * float64(t.cells[row.from+i].w)
+	}
+	return tok
+}
+
+// cumulativeOK is mode all: s + sum_{t<=k} S(t) (TBT - f(t)) >= 0 at every
+// cell boundary, prefill-carrying steps included.
+func cumulativeOK(t *trajectory, row trajRow, s, tbt float64) bool {
+	if math.IsInf(s, 1) {
+		return true
+	}
+	run := s
+	if run < -trajEps {
+		return false
+	}
+	for i, smp := range row.s {
+		if smp.sw <= 0 {
+			continue
+		}
+		c := &t.cells[row.from+i]
+		run += smp.sw * (float64(c.w)*tbt - (float64(c.w)*t.fdec(c) + c.extra))
+		if run < -trajEps {
+			return false
+		}
+	}
+	return true
+}
+
+func judged(m *trajMember) bool {
+	return !m.anon && m.nominalMs > 0 && !math.IsInf(m.nominalMs, 0)
+}
+
+// judgeTrajectory makes judgments A-D and the stock memory test for q on one
+// instance, and computes the routing loss. base is the trajectory without q,
+// tq the one with it.
+func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
+	v := trajVerdict{firstTokenMs: tq.qEntryMs}
+	q := tq.q
+	if tq.unpredictable {
+		v.unpredictable = true
+	}
+
+	// The residents.
+	for i, m := range tq.members {
+		if !judged(m) {
+			continue
+		}
+		entry := base.entry[i]
+		// Step 0: excluded if already late on the trajectory without q.
+		sBase := slackAtEntry(base, m, base.entryMs[i], prm.deadline)
+		if !math.IsInf(sBase, 1) && sBase < base.D(entry)-trajEps {
+			v.lateExcluded++
+			continue
+		}
+		sQ := slackAtEntry(tq, m, tq.entryMs[i], prm.deadline)
+		row := tq.rows[i]
+		switch prm.slack {
+		case trajSlackAll:
+			if !cumulativeOK(tq, row, sQ, m.nominalMs) {
+				if !v.failB {
+					v.bindB = m.id
+				}
+				v.failB = true
+				if !cumulativeOK(base, row, sBase, m.nominalMs) {
+					v.bBaseFail = true
+				}
+			}
+		case trajSlackNone:
+			capMs := m.nominalMs
+			if r := expectedTokens(row, tq); r > 0 && !math.IsInf(sQ, 1) {
+				capMs = math.Min(m.nominalMs, m.nominalMs+sQ/r)
+			}
+			if ok, _ := meanOK(tq, row, capMs, false); !ok {
+				if !v.failB {
+					v.bindB = m.id
+				}
+				v.failB = true
+				capB := m.nominalMs
+				if r := expectedTokens(row, base); r > 0 && !math.IsInf(sBase, 1) {
+					capB = math.Min(m.nominalMs, m.nominalMs+sBase/r)
+				}
+				if ok, _ := meanOK(base, row, capB, false); !ok {
+					v.bBaseFail = true
+				}
+			}
+		default: // trajSlackPrefill
+			if !math.IsInf(sQ, 1) && sQ < tq.D(entry)-trajEps {
+				if !v.failA {
+					v.bindA = m.id
+				}
+				v.failA = true
+			}
+			if ok, _ := meanOK(tq, row, m.nominalMs, true); !ok {
+				if !v.failB {
+					v.bindB = m.id
+				}
+				v.failB = true
+				if ok, _ := meanOK(base, row, m.nominalMs, true); !ok {
+					v.bBaseFail = true
+				}
+			}
+		}
+	}
+
+	// q itself: judgment B (or its replacement), never A and never late.
+	if judged(q) {
+		sQ := slackAtEntry(tq, q, tq.qEntryMs, prm.deadline)
+		ok := true
+		switch prm.slack {
+		case trajSlackAll:
+			ok = cumulativeOK(tq, tq.qRow, sQ, q.nominalMs)
+		case trajSlackNone:
+			capMs := q.nominalMs
+			if r := expectedTokens(tq.qRow, tq); r > 0 && !math.IsInf(sQ, 1) {
+				capMs = math.Min(q.nominalMs, q.nominalMs+sQ/r)
+			}
+			ok, _ = meanOK(tq, tq.qRow, capMs, false)
+		default:
+			ok, _ = meanOK(tq, tq.qRow, q.nominalMs, true)
+		}
+		if !ok {
+			if !v.failB {
+				v.bindB = q.id
+			}
+			v.failB = true
+		}
+	}
+
+	// C: q's first token.
+	if !prm.isE2E && prm.ttftMs > 0 {
+		if prm.waitedMs+tq.qEntryMs+prm.delayBoundMs > prm.ttftMs+trajEps {
+			v.failC = true
+		}
+	}
+
+	// D: peak expected KV against the pool in logical tokens, plus the v0.62
+	// test on the KV held now.
+	in := tq.in
+	for i := range tq.cells {
+		if tq.cells[i].kv > v.peakKv {
+			v.peakKv = tq.cells[i].kv
+		}
+	}
+	v.poolKv = math.Inf(1)
+	if in.kvCapacity > 0 {
+		sharing := in.sharing
+		if !(sharing > 0) {
+			sharing = 1
+		}
+		v.poolKv = in.kvCapacity / sharing
+		if v.peakKv > v.poolKv+trajEps {
+			v.failD = true
+		}
+		if in.kvPhysical+math.Max(0, in.pending)+prm.prefillRaw > in.kvCapacity {
+			v.failStock = true
+		}
+	}
+
+	v.feasible = !v.unpredictable && !v.failA && !v.failB && !v.failC && !v.failD && !v.failStock
+	trajLoss(base, tq, prm, &v)
+	return v
+}
+
+// trajLoss is the routing loss of D3 section 3, in instance-milliseconds:
+//
+//	KV use        sum_t S_q(t) (prompt_q - hit + t) f(t) / KV pool
+//	GPU-time use  (a) the prefill time q adds (its prefill extras, which with
+//	                  a shared last chunk is the difference of the two
+//	                  trajectories' prefill extras)
+//	            + (b) sum_t S_q(t) corr (c_n + c_kv (prompt_q - hit + t))
+//	                  x E[1 / (gate(t) - corr c0)] x f(t): q's share of the
+//	                  per-step time available for request work under the gate
+//	            + (c) the gate cost: sum_t S_q(t) x gateCost(t) x f(t)
+//
+// loss = max(KV use, GPU-time use). f(t) is the step time of the trajectory
+// with q. The two uses are commensurable without a weight because both are the
+// time for which q occupies the whole of one of the instance's two resources.
+func trajLoss(base, tq *trajectory, prm trajParams, v *trajVerdict) {
+	q := tq.q
+	in := tq.in
+	v.prefillUse = math.Max(0, tq.prefillTotal()-base.prefillTotal())
+	bq := q.nominalMs
+	gateOK := bq > 0 && !math.IsInf(bq, 0)
+	newKv := math.Max(0, prm.prefillRaw)
+	for i, s := range tq.qRow.s {
+		if s.sw <= 0 {
+			continue
+		}
+		idx := tq.qRow.from + i
+		c := &tq.cells[idx]
+		fcell := tq.cellMs[idx] / float64(c.w)
+		wsw := s.sw * float64(c.w)
+		if in.kvCapacity > 0 {
+			v.kvUse += wsw * (newKv + s.tmid) * fcell / in.kvCapacity
+		}
+		if gateOK {
+			invGate, gateCost := tq.gateTerms(idx, bq)
+			own := in.corr * (in.cN + in.cKv*(newKv+s.tmid))
+			v.decodeUse += wsw * own * invGate * fcell
+			v.gateUse += wsw * gateCost * fcell
+		}
+	}
+	v.gpuUse = v.prefillUse + v.decodeUse + v.gateUse
+	v.loss = math.Max(v.kvUse, v.gpuUse)
+}
+
+// trajInputFor reads one instance's state into a trajectory input.
+func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *trajInput {
+	c0, cKv, cN, corr := p.paceCoefficients(f.id)
+	in := &trajInput{
+		c0: c0, cKv: cKv, cN: cN, corr: corr,
+		preMs:      p.capacity.prefillStepMs,
+		chunk:      f.chunk,
+		pending:    math.Max(0, f.pendingPrefill),
+		buildMs:    nowMs,
+		kvCapacity: f.kvCapacity, kvPhysical: f.kvPhysical, sharing: f.sharing,
+	}
+	var decoding, queued []*trajMember
+	kvReg, nReg := 0.0, 0.0
+	for i := range f.live {
+		r := &f.live[i]
+		var prof *classProfile
+		if p.lengths != nil {
+			prof = p.lengths.forTier(r.tier)
+		}
+		m := &trajMember{
+			id: r.id, tier: r.tier, nominalMs: r.nominalMs,
+			promptKv: float64(r.promptTokens), j: r.j, count: 1, prof: prof,
+			oracle: r.oracleTokens, dispatchedMs: r.dispatchedMs,
+			slackFirstNow: r.slackDecodeMs, slackArrivalNow: r.slackLadderMs,
+		}
+		switch {
+		case r.decoding && !r.waiting:
+			decoding = append(decoding, m)
+			kvReg += m.promptKv + float64(m.j)
+			nReg++
+		case r.decoding && r.waiting:
+			// Preempted (vLLM V1 recompute preemption frees its KV and puts
+			// it back at the FRONT of the waiting queue, scheduler.py
+			// _preempt_request / waiting.prepend_request): it recomputes
+			// prompt plus everything produced so far.
+			m.queued, m.started = true, true
+			m.weight = m.promptKv + float64(m.j)
+			queued = append(queued, m)
+		default:
+			// Dispatched and not yet seen decoding: in the prefill queue,
+			// including a request dispatched since the last engine status.
+			m.queued = true
+			m.j = 0
+			m.weight = m.promptKv
+			queued = append(queued, m)
+		}
+	}
+	// First-come first-served, with preempted requests first because vLLM puts
+	// them at the head of the waiting queue.
+	sort.SliceStable(queued, func(a, b int) bool {
+		if queued[a].started != queued[b].started {
+			return queued[a].started
+		}
+		if queued[a].dispatchedMs != queued[b].dispatchedMs {
+			return queued[a].dispatchedMs < queued[b].dispatchedMs
+		}
+		return queued[a].id < queued[b].id
+	})
+	in.members = append(decoding, queued...)
+
+	// The engine's decode batch beyond what the registry can attribute to a
+	// request: requests this scheduler did not place, or the registry's token
+	// count running behind the engine's (its progress j is inferred from the
+	// step counter). Carried as one anonymous member that decays with the
+	// longest-tailed class distribution from j = 0, which over- rather than
+	// under-states how long it stays; never judged, never a gate holder.
+	nA := math.Max(0, f.nEngine-nReg)
+	kvA := math.Max(0, f.kvEngine-kvReg)
+	if nA > 0 || kvA > 0 {
+		var prof *classProfile
+		if p.lengths != nil {
+			prof = p.lengths.fallback
+		}
+		a := &trajMember{id: "(anon)", anon: true, count: nA, prof: prof,
+			slackFirstNow: math.Inf(1), slackArrivalNow: math.Inf(1)}
+		if nA > 0 {
+			a.promptKv = kvA / nA
+		} else {
+			a.constKv = kvA
+		}
+		in.members = append(in.members, a)
+	}
+	for i, m := range in.members {
+		m.idx = i
+	}
+	return in
+}
+
+// trajBaseOf returns the instance's trajectory without q, built once per flux
+// (one engine status and one dispatch version).
+func (p *fluidserveDispatchPolicy) trajBaseOf(f *instanceFlux, nowMs int64) *trajectory {
+	trajSlotInit.Lock()
+	if f.traj == nil {
+		// A flux built outside buildFlux (tests).
+		f.traj = &trajSlot{}
+	}
+	slot := f.traj
+	trajSlotInit.Unlock()
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	if slot.base == nil {
+		in := p.trajInputFor(f, nowMs)
+		slot.base = buildTrajectory(in, nil, trajDefaultGrid)
+		lbl := metrics.Labels{{Name: "instance", Value: f.id}}
+		nq, anon := 0, 0.0
+		for _, m := range in.members {
+			if m.queued {
+				nq++
+			}
+			if m.anon {
+				anon = m.count
+			}
+		}
+		metrics.Gauge("scheduler_fluidserve_traj_queued_members", lbl).Set(float64(nq))
+		metrics.Gauge("scheduler_fluidserve_traj_anon_requests", lbl).Set(anon)
+		metrics.Gauge("scheduler_fluidserve_traj_prefill_segment_ms", lbl).
+			Set(slot.base.timeTo(len(slot.base.steps)))
+	}
+	return slot.base
+}
+
+// trajSlot is the per-flux cache of the trajectory without q.
+type trajSlot struct {
+	mu   sync.Mutex
+	base *trajectory
+}
+
+var trajSlotInit sync.Mutex
+
+// trajArrivalFor builds q for one candidate.
+func (p *fluidserveDispatchPolicy) trajArrivalFor(req *fluidserveRequest, c *candidate) *trajMember {
+	var prof *classProfile
+	if p.lengths != nil {
+		prof = p.lengths.forTier(req.tier)
+	}
+	slackArrival := math.Inf(1)
+	if req.ttftSloMs > 0 && !req.isE2E {
+		slackArrival = req.ttftSloMs - float64(req.nowMs-req.arrivedMs)
+	}
+	return &trajMember{
+		id: req.id, tier: req.tier, nominalMs: req.nominalMs,
+		promptKv: float64(req.promptTokens), count: 1, prof: prof,
+		oracle: req.oracleTokens, queued: true, arrival: true,
+		// At least one token: vLLM recomputes the last prompt token even on a
+		// complete prefix hit, so a request always passes through the prefill
+		// queue and its first token always waits for the queue ahead of it
+		// (B6: the v0.62 estimate returned 0 ms for a wholly resident prompt).
+		tokens:          math.Max(1, c.prefillCharge),
+		slackFirstNow:   0,
+		slackArrivalNow: slackArrival,
+	}
+}
+
+// trajDelayBound is judgment C's batch-delay correction: the measured residual
+// between the trajectory's first-token estimate and the realised time, as a
+// one-sided bound, or the fixed first-token margin before enough is measured.
+func (p *fluidserveDispatchPolicy) trajDelayBound(id string) float64 {
+	if b, n := p.registry.TrajDelayBound(id, p.cfg.zSafety); n >= fsMinPlacementDelaySamples {
+		return b
+	}
+	return p.cfg.ttftSafetyMs
+}
+
+// trajJudgeCandidates computes the trajectory verdict on every candidate. With
+// --fluidserve-trajectory it replaces each candidate's feasibility and drops
+// the usage-threshold charge from the sort; with --fluidserve-traj-shadow it
+// returns the instance the trajectory path would have routed to ("" for none)
+// and changes nothing. With both off it returns at once.
+func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *fluidserveRequest) string {
+	if !p.cfg.trajectory && !p.cfg.trajShadow {
+		return ""
+	}
+	prmBase := trajParams{
+		slack:    p.trajSlackMode(),
+		deadline: p.trajDeadlineMode(),
+		waitedMs: float64(req.nowMs - req.arrivedMs),
+		ttftMs:   req.ttftSloMs,
+		isE2E:    req.isE2E,
+	}
+	tier := strconv.Itoa(req.tier)
+	nFeasible := 0
+	for i := range cands {
+		c := &cands[i]
+		f := c.flux
+		base := p.trajBaseOf(f, req.nowMs)
+		q := p.trajArrivalFor(req, c)
+		tq := base.withArrival(q)
+		prm := prmBase
+		prm.delayBoundMs = p.trajDelayBound(f.id)
+		prm.prefillRaw = c.prefillRaw
+		c.traj = judgeTrajectory(base, tq, prm)
+		c.trajOn = true
+		if c.traj.feasible {
+			nFeasible++
+		}
+		lbl := metrics.Labels{{Name: "instance", Value: f.id}}
+		metrics.Gauge("scheduler_fluidserve_traj_late_residents", lbl).Set(float64(c.traj.lateExcluded))
+		if c.traj.lateExcluded > 0 {
+			metrics.Counter("scheduler_fluidserve_traj_late_excluded_total",
+				metrics.Labels{}).Add(c.traj.lateExcluded)
+		}
+		failed := c.traj.failed()
+		for _, r := range failed {
+			metrics.Counter("scheduler_fluidserve_traj_refusals_total",
+				metrics.Labels{{Name: "judgment", Value: r}, {Name: "tier", Value: tier}}).Inc()
+		}
+		if len(failed) == 1 {
+			metrics.Counter("scheduler_fluidserve_traj_sole_refusals_total",
+				metrics.Labels{{Name: "judgment", Value: failed[0]}, {Name: "tier", Value: tier}}).Inc()
+		}
+		if c.traj.failB && c.traj.bBaseFail {
+			metrics.Counter("scheduler_fluidserve_traj_b_base_fail_total",
+				metrics.Labels{{Name: "tier", Value: tier}}).Inc()
+		}
+		if klog.V(5).Enabled() {
+			klog.V(5).Infof("FluidServe traj request %s (tier %d, prompt %d, charge %.0f, waited %.0fms) on %s: "+
+				"feasible=%v failed=%v late=%d first=%.1fms(+%.1f bound, ttft %.0f) D=%.1fms(base %.1f) "+
+				"peakKv=%.0f/%.0f loss=%.2f (kv %.2f, gpu %.2f = pre %.2f + dec %.2f + gate %.2f) "+
+				"bindA=%s bindB=%s members=%d steps=%d cells=%d mode=%s/%s",
+				req.id, req.tier, req.promptTokens, q.tokens, prm.waitedMs, f.id,
+				c.traj.feasible, failed, c.traj.lateExcluded, c.traj.firstTokenMs, prm.delayBoundMs,
+				prm.ttftMs, tq.prefillTotal(), base.prefillTotal(), c.traj.peakKv, c.traj.poolKv,
+				c.traj.loss, c.traj.kvUse, c.traj.gpuUse, c.traj.prefillUse, c.traj.decodeUse,
+				c.traj.gateUse, c.traj.bindA, c.traj.bindB, len(tq.members), len(tq.steps),
+				len(tq.cells), prm.slack, prm.deadline)
+		}
+	}
+	mode := "decide"
+	if p.cfg.trajShadow {
+		mode = "shadow"
+	}
+	outcome := "some_feasible"
+	if nFeasible == 0 {
+		outcome = "none_feasible"
+	}
+	metrics.Counter("scheduler_fluidserve_traj_decisions_total",
+		metrics.Labels{{Name: "mode", Value: mode}, {Name: "outcome", Value: outcome}}).Inc()
+	metrics.Counter("scheduler_fluidserve_traj_feasible_instances_sum_total", metrics.Labels{}).Add(nFeasible)
+	metrics.Gauge("scheduler_fluidserve_traj_feasible_instances", metrics.Labels{}).Set(float64(nFeasible))
+	if m, n := p.registry.TrajDelayMean(); n > 0 {
+		metrics.Gauge("scheduler_fluidserve_traj_first_token_residual_mean_ms", metrics.Labels{}).Set(m)
+		metrics.Gauge("scheduler_fluidserve_traj_first_token_residual_samples", metrics.Labels{}).Set(float64(n))
+	}
+
+	if p.cfg.trajectory {
+		for i := range cands {
+			cands[i].feasible = cands[i].traj.feasible
+			// The usage-threshold charge is a tie-break inside sortCandidates;
+			// it must not order anything on this path.
+			cands[i].priceCharge = 0
+		}
+		return ""
+	}
+
+	// Shadow: the instance the trajectory path would have chosen.
+	cp := make([]candidate, len(cands))
+	copy(cp, cands)
+	for i := range cp {
+		cp[i].feasible = cp[i].traj.feasible
+		cp[i].priceCharge = 0
+	}
+	sortCandidates(cp, p.affinityWeight(), p.cfg.affinityMetric)
+	p.trajRankAlways(cp)
+	if len(cp) == 0 || !cp[0].feasible {
+		return ""
+	}
+	return cp[0].flux.id
+}
+
+// trajRank re-orders the feasible prefix of an already sorted candidate list
+// by capacity loss when the trajectory path decides with loss routing.
+func (p *fluidserveDispatchPolicy) trajRank(cands []candidate) {
+	if !p.cfg.trajectory {
+		return
+	}
+	p.trajRankAlways(cands)
+}
+
+func (p *fluidserveDispatchPolicy) trajRankAlways(cands []candidate) {
+	if p.trajRoutingMode() != trajRoutingLoss {
+		return
+	}
+	n := 0
+	for n < len(cands) && cands[n].feasible {
+		n++
+	}
+	// Ties: the same session's previous instance is not available -- the
+	// scheduling request carries no session id (pkg/types/scheduling_request.go)
+	// and nothing in this policy tracks one -- so the instance id decides. A
+	// shared prefix is already inside the loss through the prefix hit.
+	sort.SliceStable(cands[:n], func(a, b int) bool {
+		if cands[a].traj.loss != cands[b].traj.loss {
+			return cands[a].traj.loss < cands[b].traj.loss
+		}
+		return cands[a].flux.id < cands[b].flux.id
+	})
+}
+
+// trajShadowNote records, in shadow mode, how the trajectory path's choice
+// compares with the decision v0.62 made ("" = held or rejected).
+func (p *fluidserveDispatchPolicy) trajShadowNote(req *fluidserveRequest, traj, v062 string) {
+	if !p.cfg.trajShadow {
+		return
+	}
+	outcome := ""
+	switch {
+	case traj == "" && v062 == "":
+		outcome = "both_none"
+	case traj == "":
+		outcome = "v062_only"
+	case v062 == "":
+		outcome = "traj_only"
+	case traj == v062:
+		outcome = "same_instance"
+	default:
+		outcome = "other_instance"
+	}
+	metrics.Counter("scheduler_fluidserve_traj_shadow_agreement_total",
+		metrics.Labels{{Name: "outcome", Value: outcome}, {Name: "tier", Value: strconv.Itoa(req.tier)}}).Inc()
+	klog.V(5).Infof("FluidServe traj shadow request %s: v0.62 %q, trajectory %q (%s)",
+		req.id, v062, traj, outcome)
+}
+
+// --- registry: the trajectory's own first-token residual -------------------
+
+// noteTrajFirstEstimate records the trajectory's first-token estimate on a
+// placed request's record.
+func (r *requestRegistry) noteTrajFirstEstimate(instanceID, requestID string, ms float64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec := r.byInstance[instanceID][requestID]; rec != nil {
+		rec.trajFirstEstMs = ms
+	}
+}
+
+// noteTrajDelayLocked folds one residual (realised placement-to-first-token
+// time minus the trajectory's estimate) into the fleet and per-instance
+// statistics, by the same rule notePlacementDelayLocked applies to the v0.62
+// estimate.
+func (r *requestRegistry) noteTrajDelayLocked(instance string, ms float64) {
+	if ms < 0 {
+		ms = 0
+	}
+	if ms > fsMaxPlacementDelayMs {
+		return
+	}
+	fold := func(d *delayStat) {
+		if d.seen == 0 {
+			d.mean, d.meanSq = ms, ms*ms
+		} else {
+			d.mean += fsPlacementDelayAlpha * (ms - d.mean)
+			d.meanSq += fsPlacementDelayAlpha * (ms*ms - d.meanSq)
+		}
+		d.seen++
+	}
+	fold(&r.trajDelay)
+	if instance == "" {
+		return
+	}
+	if r.trajDelayByInst == nil {
+		r.trajDelayByInst = map[string]*delayStat{}
+	}
+	d, ok := r.trajDelayByInst[instance]
+	if !ok {
+		d = &delayStat{mean: r.trajDelay.mean, meanSq: r.trajDelay.meanSq}
+		r.trajDelayByInst[instance] = d
+	}
+	fold(d)
+}
+
+// TrajDelayBound is PlacementDelayBound for the trajectory's estimate.
+func (r *requestRegistry) TrajDelayBound(instance string, z float64) (float64, int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d := r.trajDelay
+	if r.perInstanceDelay && instance != "" {
+		if di, ok := r.trajDelayByInst[instance]; ok && di.seen >= fsMinPlacementDelaySamples {
+			d = *di
+		}
+	}
+	if d.seen < fsMinPlacementDelaySamples {
+		return -1, d.seen
+	}
+	variance := d.meanSq - d.mean*d.mean
+	if variance < 0 {
+		variance = 0
+	}
+	return d.mean + z*math.Sqrt(variance), d.seen
+}
+
+// TrajDelayMean is the fleet mean of the same residual, for telemetry.
+func (r *requestRegistry) TrajDelayMean() (float64, int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.trajDelay.mean, r.trajDelay.seen
+}

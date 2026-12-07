@@ -330,6 +330,20 @@ type fluidserveConfig struct {
 	prefixCalibrate bool
 	prefixBlockToks int
 	prefixCapacity  int
+
+	// v0.7-alpha (research ticket D3, fluidserve_trajectory.go). trajectory
+	// replaces the feasibility test and, with trajRouting = loss, the ranking of
+	// the feasible set by the trajectory judgments and the capacity-loss
+	// ranking; false leaves every decision exactly as v0.62 makes it.
+	// trajShadow computes the same judgments and the routing choice, records
+	// them and their agreement with the v0.62 decision, and decides with v0.62.
+	// trajSlack is prefill|all|none, trajDeadline first|arrival, trajRouting
+	// loss|v062; see the constants in fluidserve_trajectory.go.
+	trajectory   bool
+	trajShadow   bool
+	trajSlack    string
+	trajDeadline string
+	trajRouting  string
 }
 
 // fluidserveRequest is the per-request context the selector needs. Filters and
@@ -450,6 +464,21 @@ type instanceFlux struct {
 	// paceMu is the instance's GPU-time price (value per ms of GPU time), set
 	// only with --fluidserve-kv-price=dual (EXP-177 candidate D3); 0 otherwise.
 	paceMu float64
+
+	// kvEngine and nEngine are the decode batch exactly as the engine reported
+	// it, WITHOUT the CMS local account's in-flight additions that kvLogical and
+	// nDecode include. The local account adds a dispatched-but-unreported
+	// neutral request to the decode counters with its whole prompt before the
+	// engine has computed any of it (pkg/cms/instance_status_local_account.go,
+	// addRequestLocalAccount), while the trajectory places such a request in the
+	// prefill queue; reading kvLogical there would count it twice.
+	kvEngine, nEngine float64
+	// traj holds the v0.7-alpha trajectory of this instance without the
+	// arriving request, built on first use and reused for every decision that
+	// reads this flux, which is cached until the engine status or the dispatch
+	// version changes (flux()). A pointer, so that the copies of a flux the
+	// shadow variants make (fluidserve_variants.go) do not copy its lock.
+	traj *trajSlot
 }
 
 type fluidserveDispatchPolicy struct {
@@ -1223,6 +1252,8 @@ func (p *fluidserveDispatchPolicy) buildFlux(
 	// accounting reports and what prefix-cache sharing inflates past the
 	// physical pool. Queries have to use the same quantity as the fit.
 	f.kvLogical, f.nDecode = decodeBatchOf(st, view.cmsView)
+	f.kvEngine, f.nEngine = decodeBatchOf(st, nil)
+	f.traj = &trajSlot{}
 	f.pendingPrefill = math.Max(0, float64(
 		st.NumUncomputedTokensAllWaitingPrefills+
 			st.NumUncomputedTokensSchedulerRunningPrefills+
@@ -1651,6 +1682,10 @@ type candidate struct {
 	// alone refused it (dual mode only).
 	paceUse  float64
 	paceSole bool
+	// traj is the v0.7-alpha verdict on this candidate and trajOn whether it
+	// was computed (--fluidserve-trajectory or --fluidserve-traj-shadow).
+	traj   trajVerdict
+	trajOn bool
 }
 
 func (s *fluidserveSelector) selectInstance(
@@ -1683,6 +1718,12 @@ func (s *fluidserveSelector) selectInstance(
 	if len(cands) == 0 {
 		return nil
 	}
+	// v0.7-alpha (fluidserve_trajectory.go). With --fluidserve-trajectory the
+	// trajectory judgments REPLACE each candidate's feasibility here, before
+	// anything downstream reads it; with --fluidserve-traj-shadow they are only
+	// recorded and trajChoice is the instance they would have routed to ("" for
+	// none). Both off: nothing is computed and this returns "".
+	trajChoice := p.trajJudgeCandidates(cands, req)
 	cands = p.applyClassPin(cands, instances, req)
 	// Whether the instance cap ALONE left this request with nowhere to go.
 	//
@@ -1762,6 +1803,10 @@ func (s *fluidserveSelector) selectInstance(
 	}
 
 	sortCandidates(cands, p.affinityWeight(), p.cfg.affinityMetric)
+	// v0.7-alpha with --fluidserve-traj-routing=loss: the feasible prefix is
+	// re-ordered by capacity loss. The infeasible suffix keeps the v0.62 order,
+	// so the hold-or-reject path below reads the same `best` it reads in v0.62.
+	p.trajRank(cands)
 
 	p.countSortPath(cands)
 
@@ -1770,6 +1815,7 @@ func (s *fluidserveSelector) selectInstance(
 		if p.cfg.shadowVariants {
 			p.variantLog(req, "route")
 		}
+		p.trajShadowNote(req, trajChoice, best.flux.id)
 		p.commit(best, req, "route")
 		return best.view
 	}
@@ -1795,6 +1841,7 @@ func (s *fluidserveSelector) selectInstance(
 		p.variantNoteWait(best, req, realPend)
 	}
 	if realPend {
+		p.trajShadowNote(req, trajChoice, "")
 		metrics.Counter("scheduler_fluidserve_decisions_total",
 			metrics.Labels{{Name: "decision", Value: "pend"}}).Inc()
 		klog.V(5).Infof("FluidServe pends request %s (tier %dms, waited %dms): best "+
@@ -1847,6 +1894,7 @@ func (s *fluidserveSelector) selectInstance(
 		if p.cfg.shadowVariants {
 			p.variantLog(req, "shed")
 		}
+		p.trajShadowNote(req, trajChoice, "")
 		p.registry.forget(req.id)
 		metrics.Counter("scheduler_fluidserve_decisions_total",
 			metrics.Labels{{Name: "decision", Value: "shed"}}).Inc()
@@ -1879,6 +1927,7 @@ func (s *fluidserveSelector) selectInstance(
 		return nil
 	}
 
+	p.trajShadowNote(req, trajChoice, best.flux.id)
 	p.commit(best, req, "force")
 	return best.view
 }
@@ -3361,6 +3410,12 @@ func (p *fluidserveDispatchPolicy) commit(c candidate, req *fluidserveRequest, k
 		c.flux.chunk, c.flux.stepID, req.nowMs, c.prefillMs, c.prefillRaw,
 		req.oracleTokens)
 	p.registry.noteTtftBudget(c.flux.id, req.id, req.ttftSloMs)
+	if c.trajOn && c.traj.firstTokenMs > 0 && !math.IsInf(c.traj.firstTokenMs, 0) {
+		// The trajectory's first-token estimate for the placement actually made,
+		// so its realised error is measured (registry trajDelay) in both the
+		// deciding and the shadow mode.
+		p.registry.noteTrajFirstEstimate(c.flux.id, req.id, c.traj.firstTokenMs)
+	}
 	// Recorded only for a placement that was actually made. A pended or shed
 	// request never reached an engine and therefore put nothing in a cache.
 	if p.cfg.prefixAware {
@@ -3520,6 +3575,17 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		capCostsCapacity: p.FluidserveCapCostsCapacity,
 		enableForce:      p.FluidserveEnableForce,
 		kvPrice:          p.FluidserveKvPrice,
+
+		trajectory:   p.FluidserveTrajectory,
+		trajShadow:   p.FluidserveTrajShadow,
+		trajSlack:    p.FluidserveTrajSlack,
+		trajDeadline: p.FluidserveTrajDeadline,
+		trajRouting:  p.FluidserveTrajRouting,
+	}
+	if err := normaliseTrajConfig(&cfg); err != nil {
+		// Same reasoning as the other enumerated flags: a typo that fell back
+		// to a default would make an arm identical to another arm.
+		panic(err.Error())
 	}
 	switch cfg.kvPrice {
 	case "":
@@ -3614,7 +3680,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"classpin=%v, budgets %q, instancecap=%v, capmult=%.1f, enableforce=%v, "+
 		"capcost=%v, memlevel=%v, memsafety=%.3f, prefillfulliter=%v, prefillresidentq=%v, arrivalhorizons=%d, "+
 		// exactresidency goes last, after everything the deployment script parses.
-		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvprice=%s",
+		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvprice=%s, "+
+		// v0.7-alpha fields, appended after everything the deployment script parses.
+		"trajectory=%v, trajshadow=%v, trajslack=%s, trajdeadline=%s, trajrouting=%s",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3630,7 +3698,8 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.classInstanceCap, cfg.capWindowMult, cfg.enableForce,
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
-		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice)
+		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice,
+		cfg.trajectory, cfg.trajShadow, cfg.trajSlack, cfg.trajDeadline, cfg.trajRouting)
 
 	// Telemetry only, on a real ticker. The simulator host turns it off (see
 	// DisableBackgroundLoops): it feeds no decision, and under simulated time it
