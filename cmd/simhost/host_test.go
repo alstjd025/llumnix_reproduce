@@ -25,7 +25,7 @@ const profilingDir = "../../deploy/profiling/llama31-70b-b200-tp2"
 // arms are the deployed configurations the simulator has to run. Each one must
 // construct, produce decisions on the synthetic scenario, and produce the same
 // decisions twice.
-var arms = []string{"fluidserve_v061", "polyserve", "slo", "load_balance"}
+var arms = []string{"fluidserve_v061", "fluidserve_v07a", "fluidserve_v07a_shadow", "polyserve", "slo", "load_balance"}
 
 func newTestHost(t *testing.T, arm string, seed int64) *host {
 	t.Helper()
@@ -257,4 +257,35 @@ func TestTimeMustNotGoBackwards(t *testing.T) {
 	if r := h.handle([]byte(`{"op":"tick","t_ms":99}`)); r.OK == nil || *r.OK {
 		t.Fatalf("a message stamped before the current time was accepted: %+v", r)
 	}
+}
+
+// The v0.7-alpha shadow arm computes the trajectory judgments on every call and
+// must still decide exactly as the v0.62 arm does, call for call; the
+// trajectory arm must answer every call without an error.
+func TestTrajectoryShadowArmDecidesLikeV062(t *testing.T) {
+	v062 := runScenario(t, newTestHost(t, "fluidserve_v061", 7))
+	shadow := runScenario(t, newTestHost(t, "fluidserve_v07a_shadow", 7))
+	if len(v062) != len(shadow) {
+		t.Fatalf("run lengths differ: %d vs %d", len(v062), len(shadow))
+	}
+	for i := range v062 {
+		if v062[i] != shadow[i] {
+			t.Fatalf("shadow changed a decision at call %d: %q vs %q", i, v062[i], shadow[i])
+		}
+	}
+	m, err := fluidserveMetrics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	agree := 0.0
+	for k, v := range m {
+		if strings.HasPrefix(k, "scheduler_fluidserve_traj_shadow_agreement_total") {
+			agree += v
+		}
+	}
+	if agree == 0 {
+		t.Fatalf("the shadow recorded no agreement sample")
+	}
+	traj := countDecisions(runScenario(t, newTestHost(t, "fluidserve_v07a", 7)))
+	t.Logf("v0.62 %v, trajectory %v, shadow agreement samples %.0f", countDecisions(v062), traj, agree)
 }
