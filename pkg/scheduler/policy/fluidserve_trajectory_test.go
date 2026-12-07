@@ -466,7 +466,8 @@ func TestTrajectoryOffAndShadowKeepTheV062Decision(t *testing.T) {
 		cands = append(cands, p.evaluate(v.schedulingCtx.fluidserveFlux, v,
 			v.schedulingCtx.fluidserveRequest))
 	}
-	assert.Equal(t, "", p.trajJudgeCandidates(cands, views["busy"].schedulingCtx.fluidserveRequest))
+	p.trajJudgeCandidates(cands, views["busy"].schedulingCtx.fluidserveRequest)
+	assert.Equal(t, "", p.trajShadowChoice(cands))
 	for _, c := range cands {
 		assert.False(t, c.trajOn)
 		assert.Nil(t, c.flux.traj.base, "no trajectory was built")

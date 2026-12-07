@@ -465,14 +465,45 @@ type instanceFlux struct {
 	// only with --fluidserve-kv-price=dual (EXP-177 candidate D3); 0 otherwise.
 	paceMu float64
 
-	// kvEngine and nEngine are the decode batch exactly as the engine reported
-	// it, WITHOUT the CMS local account's in-flight additions that kvLogical and
-	// nDecode include. The local account adds a dispatched-but-unreported
-	// neutral request to the decode counters with its whole prompt before the
-	// engine has computed any of it (pkg/cms/instance_status_local_account.go,
-	// addRequestLocalAccount), while the trajectory places such a request in the
-	// prefill queue; reading kvLogical there would count it twice.
+	// kvEngine and nEngine are the engine's RUNNING decode batch for the
+	// v0.7-alpha trajectory: scheduler_running_to_decode_{tokens,requests}_num
+	// plus requests loading in, and nothing else. They are deliberately not
+	// decodeBatchOf(st, nil), for two reasons found in review (2026-12-07).
+	// First, the waiting-to-decode fields of the Llumnix status collector
+	// (status_collector.py, reproduced field for field by BLIS
+	// sim/llumnixstatus/status.go updateWaiting) count EVERY waiting request
+	// whose max_tokens > 1 with its full num_tokens, preempted ones included,
+	// although a waiting request holds no decode KV and produces no token;
+	// the trajectory already places those requests in its prefill queue, so
+	// adding them to the decode batch counted each of them twice. Second, the
+	// running fields count every running request, including one still in
+	// chunked prefill (again with its full num_tokens); trajInputFor
+	// subtracts the registry requests it places in the queue but knows to be
+	// at the engine and not waiting. The CMS local account's in-flight
+	// additions (which kvLogical and nDecode include) are left out for the same
+	// reason: a dispatched-but-unreported request is a queued member.
 	kvEngine, nEngine float64
+	// enginePending is the engine's own queued prefill, the uncomputed tokens
+	// of waiting and running prefills, WITHOUT the CMS local account's term
+	// for requests dispatched since the last status. That term counts each
+	// such request's whole prompt with no prefix discount
+	// (instance_status_local_account.go, addRequestLocalAccount, with
+	// enableCacheAwareScheduling off by default), which for an agentic turn
+	// with a long cached prefix is several chunks of prefill the engine will
+	// never perform; the trajectory replaces it with the prompt minus the
+	// predicted hit that the placement recorded (trajInputFor). localPending
+	// is the local account's term itself, kept so that in-flight requests the
+	// registry does not know are not lost. statusTsMs is the engine's status
+	// timestamp, read by the forecast-residual telemetry.
+	enginePending, localPending float64
+	// engineRunningPending is the running-prefill part of enginePending.
+	engineRunningPending float64
+	statusTsMs           int64
+	// inflight is the set of request ids the CMS local account still holds as
+	// dispatched but not yet seen by the engine (RequestLocalAccount with
+	// FoundInCMS false). Filled only when the trajectory is computed; nil
+	// otherwise.
+	inflight map[string]bool
 	// traj holds the v0.7-alpha trajectory of this instance without the
 	// arriving request, built on first use and reused for every decision that
 	// reads this flux, which is cached until the engine status or the dispatch
@@ -544,6 +575,12 @@ type fluidserveDispatchPolicy struct {
 	// priceMu guards the per-instance KV prices (fluidserve_price.go).
 	priceMu  sync.Mutex
 	kvPrices map[string]*kvPriceState
+	// trajFcMu guards the v0.7-alpha forecast records (trajForecastNote in
+	// fluidserve_trajectory.go): per instance, the trajectory built from the
+	// first flux of the last engine status, kept to compare its prediction
+	// with what the next status reports. Telemetry only.
+	trajFcMu sync.Mutex
+	trajFc   map[string]trajForecastRec
 }
 
 // cachedFlux is one instance's state as of a particular engine status and a
@@ -1252,8 +1289,10 @@ func (p *fluidserveDispatchPolicy) buildFlux(
 	// accounting reports and what prefix-cache sharing inflates past the
 	// physical pool. Queries have to use the same quantity as the fit.
 	f.kvLogical, f.nDecode = decodeBatchOf(st, view.cmsView)
-	f.kvEngine, f.nEngine = decodeBatchOf(st, nil)
 	f.traj = &trajSlot{}
+	if p.cfg.trajectory || p.cfg.trajShadow {
+		p.trajEngineView(f, st, view.cmsView)
+	}
 	f.pendingPrefill = math.Max(0, float64(
 		st.NumUncomputedTokensAllWaitingPrefills+
 			st.NumUncomputedTokensSchedulerRunningPrefills+
@@ -1721,9 +1760,10 @@ func (s *fluidserveSelector) selectInstance(
 	// v0.7-alpha (fluidserve_trajectory.go). With --fluidserve-trajectory the
 	// trajectory judgments REPLACE each candidate's feasibility here, before
 	// anything downstream reads it; with --fluidserve-traj-shadow they are only
-	// recorded and trajChoice is the instance they would have routed to ("" for
-	// none). Both off: nothing is computed and this returns "".
-	trajChoice := p.trajJudgeCandidates(cands, req)
+	// recorded, and trajChoice (below, after the class pin and the instance
+	// cap) is the instance they would have routed to ("" for none). Both off:
+	// nothing is computed.
+	p.trajJudgeCandidates(cands, req)
 	cands = p.applyClassPin(cands, instances, req)
 	// Whether the instance cap ALONE left this request with nowhere to go.
 	//
@@ -1744,6 +1784,7 @@ func (s *fluidserveSelector) selectInstance(
 		}
 	}
 	cands = p.applyInstanceCap(cands, req)
+	trajChoice := p.trajShadowChoice(cands)
 	p.countPriceDecision(cands, req)
 	if feasibleBeforeCap {
 		feasibleAfterCap := false
@@ -3585,6 +3626,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 	if err := normaliseTrajConfig(&cfg); err != nil {
 		// Same reasoning as the other enumerated flags: a typo that fell back
 		// to a default would make an arm identical to another arm.
+		panic(err.Error())
+	}
+	if err := trajNeedsExactProgress(&cfg, p.ExactProgress); err != nil {
 		panic(err.Error())
 	}
 	switch cfg.kvPrice {

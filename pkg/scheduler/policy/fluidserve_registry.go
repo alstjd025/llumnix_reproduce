@@ -179,6 +179,12 @@ type dispatchRecord struct {
 	// correction, and the residual of a different estimator would not be the
 	// error of this one.
 	trajFirstEstMs float64
+	// chargedPrefill is the prompt minus the predicted prefix hit this
+	// placement was charged (candidate.prefillRaw), kept per record so that the
+	// trajectory can place a request dispatched since the last engine status
+	// in its prefill queue at the tokens the engine will actually compute,
+	// rather than at the whole prompt the CMS local account reports for it.
+	chargedPrefill float64
 }
 
 // liveRequest is the per-request view the decision path consumes.
@@ -227,6 +233,8 @@ type liveRequest struct {
 	promptTokens int
 	decoding     bool
 	dispatchedMs int64
+	// chargedPrefill: dispatchRecord.chargedPrefill.
+	chargedPrefill float64
 }
 
 const (
@@ -624,6 +632,7 @@ func (r *requestRegistry) onDispatch(
 		dispatchedMs:   nowMs,
 		prefillEstMs:   prefillEstMs,
 		oracleTokens:   oracleTokens,
+		chargedPrefill: chargedPrefill,
 	}
 }
 
@@ -984,6 +993,8 @@ func (r *requestRegistry) liveViewLocked(rec *dispatchRecord, j int, nowMs int64
 		promptTokens: rec.promptTokens,
 		decoding:     rec.decodeStartMs != 0,
 		dispatchedMs: rec.dispatchedMs,
+
+		chargedPrefill: rec.chargedPrefill,
 	}
 }
 
