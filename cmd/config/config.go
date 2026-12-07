@@ -351,6 +351,14 @@ type FullModeSchedulingConfig struct {
 	FluidserveCapCostsCapacity           bool
 	FluidserveEnableForce                bool
 
+	// v0.7-alpha (research ticket D3): trajectory judgments and capacity-loss
+	// routing. See pkg/scheduler/policy/fluidserve_trajectory.go.
+	FluidserveTrajectory   bool
+	FluidserveTrajShadow   bool
+	FluidserveTrajSlack    string
+	FluidserveTrajDeadline string
+	FluidserveTrajRouting  string
+
 	// The vLLM router cache_aware baseline. Defaults are that package's, not the
 	// SGLang original's -- see the note on VllmCacheThreshold below.
 	VllmCacheThreshold    float64
@@ -1035,6 +1043,35 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"multiplicatively by the measured shortage (KV in use + queued prefill over the physical pool, "+
 			"minus 1) per planning horizon and is zero when there is none. shadow = computed and counted "+
 			"(scheduler_fluidserve_kv_price_*), decisions unchanged. limit = on, with the shortage measured against memory safety x pool (the memory test's limit) instead of the pool (EXP-177). stock = the memory test and the price read one physical stock: admit only if KV in use + uncomputed prefill + this prompt after prefix hits <= pool, and the price rises on prompts refused for memory alone (unmet demand) (EXP-177 candidate A). dual = stock plus a GPU-time price that rises on requests refused by the pace conditions alone; admit only if KV price x c + GPU-time price x lifetime GPU time <= 1 (EXP-177 candidate D3). time = dual without the KV price: stock memory test, GPU-time price only (EXP-177 candidate T).")
+	flags.BoolVar(&c.FluidserveTrajectory, "fluidserve-trajectory", false,
+		"FluidServe v0.7-alpha (research ticket D3): decide admission from the expected trajectory "+
+			"of the requests already accepted on each instance (prefill queue first-come first-served, "+
+			"then decode weighted by each request's survival under its class output-length "+
+			"distribution, no future arrivals) with judgments A (prefill interference within each "+
+			"decoding request's accumulated slack), B (each request's mean decode step over its "+
+			"expected life within its per-token budget), C (the arriving request's first token within "+
+			"its first-token budget) and D (peak expected KV within the pool, beside the v0.62 "+
+			"physical-stock memory test), and route to the feasible instance with the least capacity "+
+			"loss. The usage-threshold judgment and its sort key do not take part. When no instance "+
+			"passes, the hold-or-reject path is the v0.62 one. false = every decision is v0.62's.")
+	flags.BoolVar(&c.FluidserveTrajShadow, "fluidserve-traj-shadow", false,
+		"FluidServe v0.7-alpha: compute the trajectory judgments and the routing choice for every "+
+			"decision and record them (scheduler_fluidserve_traj_*), including agreement with the "+
+			"v0.62 decision, but decide with v0.62. Cannot be combined with --fluidserve-trajectory.")
+	flags.StringVar(&c.FluidserveTrajSlack, "fluidserve-traj-slack", "prefill",
+		"FluidServe v0.7-alpha: how accumulated slack is used. prefill = judgment A spends slack on "+
+			"prefill interference only and judgment B holds every request to its nominal per-token "+
+			"budget over its life (D3 recommendation); all = one cumulative check per request over the "+
+			"whole trajectory, prefill steps included, replacing A and B; none = mean rule, judgment B "+
+			"with prefill time included against min(nominal budget, remaining allowance), no A.")
+	flags.StringVar(&c.FluidserveTrajDeadline, "fluidserve-traj-deadline", "first",
+		"FluidServe v0.7-alpha: the deadline ladder slack is measured on. first = first-token time + "+
+			"i x per-token budget (rule 2b); arrival = arrival + first-token budget + i x per-token "+
+			"budget (rule 2a, the ladder95 scorer's ladder).")
+	flags.StringVar(&c.FluidserveTrajRouting, "fluidserve-traj-routing", "loss",
+		"FluidServe v0.7-alpha: ranking of the feasible set. loss = least capacity loss, "+
+			"max(KV use, GPU-time use) in instance-milliseconds, ties by instance id; v062 = the "+
+			"v0.62 sort (same-class count, then free space).")
 	flags.Float64Var(&c.FluidserveClassInstanceCapWindowMult,
 		"fluidserve-class-instance-cap-window-mult", 3.0,
 		"Smoothing horizon of the cap's demand estimate, in residence times of "+
