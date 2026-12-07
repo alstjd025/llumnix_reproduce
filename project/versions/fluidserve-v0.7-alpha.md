@@ -1,0 +1,23 @@
+# FluidServe v0.7-alpha — 궤적 판정과 capacity 손실 최소 routing (개발 중)
+
+**이름**: v0.7-alpha (사용자 결정, 2026-12-07). 설계 명세는 연구 티켓 D3(`project/issues/D3_d-trajectory-judgment.md`)이고, 이 문서는 구현과 바이너리를 적는다.
+**앞 버전**: v0.62
+**상태**: 구현 중. 실측에 쓴 적 없음. GPU를 쓰지 않으며 검증은 시뮬레이터(BLIS + simhost)로만 한다(사용자 지시 2026-12-07).
+
+## 무엇이 바뀌나 (요약, 자세한 것은 D3)
+
+- 새 판정 경로를 `--fluidserve-trajectory`로 켠다. 끄면 v0.62와 같은 결정이어야 한다(시뮬레이터 정책 출력 md5로 확인).
+- 켜면: 받아들인 요청들의 기대 궤적(출력 길이 생존 확률 가중, 미래 도착 없음)으로 판정 A(prefill 간섭 ≤ 쌓인 여유), B(요청마다 자기 수명 동안 평균 decode step ≤ 명목 TBT), C(첫 토큰), D(궤적 KV 최댓값)를 보고, routing은 capacity 손실(인스턴스·ms) 최소. h, 판정 5, 정렬의 사용량 기준은 쓰지 않는다.
+- 비교용 플래그: 여유 사용 모드(prefill / all / none), 마감 기준(first / arrival), routing(손실 / v0.62 정렬), 그림자 모드(새 판정을 계산·기록만 하고 결정은 v0.62).
+
+## 코드와 바이너리
+
+| 항목 | 값 |
+|---|---|
+| 브랜치 / worktree | `v07-alpha` (기반 `simhost-v062` `a32c2b5` = v0.62 정책 + `cmd/simhost`) / `/home/nxclab/tools/wt-v07a` |
+| 시뮬레이터용 정책 host | `/home/nxclab/tools/staging/simhost-v07a*` (구현 뒤 md5를 적는다) |
+| 실측 스케줄러 바이너리 | 아직 없음 |
+
+## 측정
+
+아직 없음. 시뮬레이터 실험은 SIM-10부터 사전 기록 후 진행한다.
