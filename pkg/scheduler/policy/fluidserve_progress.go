@@ -40,11 +40,13 @@ import (
 // Where the report is newer than the engine status the member's place is
 // decided by trajReportedPlacement (fluidserve_trajectory.go).
 //
-// A request with no first-token report keeps the estimate's three values, and
-// that fallback is counted (scheduler_fluidserve_traj_progress_fallback_total,
-// labelled by what the estimate said). Whether "no report" should instead be
-// read as "no first token yet" is an open decision (2026-12-08 review of this
-// path, kept as implemented until the user decides).
+// While reports are flowing, a request with no first-token report is read as
+// not started (no decode, j = 0, slack = what is left of its first-token
+// budget), since the first report is sent the moment the first token passes
+// (user decision 2026-12-08); scheduler_fluidserve_traj_progress_unstarted_total
+// counts these, labelled by what the estimate said. Only when no report has
+// ever arrived does report mode fall back to the estimate, counted in
+// scheduler_fluidserve_traj_progress_fallback_total, with a one-time warning.
 //
 // The liveRequest values are not modified: the v0.62 path reads them, and it
 // must decide exactly as before whatever this flag says.
@@ -85,13 +87,32 @@ func (p *fluidserveDispatchPolicy) trajProgressOf(instance string, r *liveReques
 		est := "queued"
 		if r.decoding {
 			est = "decoding"
-			if !haveReports {
+		}
+		if !haveReports {
+			// No report has ever reached this scheduler (gateway without
+			// --notify-progress, or BLIS without BLIS_POLICY_PROGRESS=1): absence
+			// means nothing here, so keep the estimate and say so.
+			if r.decoding {
 				warnReportModeWithoutReports()
 			}
+			metrics.Counter("scheduler_fluidserve_traj_progress_fallback_total",
+				metrics.Labels{{Name: "instance", Value: instance}, {Name: "estimate", Value: est}}).Inc()
+			out.fallbackEstim = true
+			return out
 		}
-		metrics.Counter("scheduler_fluidserve_traj_progress_fallback_total",
+		// Reports are flowing and this request has none: its first token has not
+		// passed, because the first report is sent the moment it does. So it is
+		// read as not started -- no decode, j = 0, and under rule 2a the slack is
+		// what is left of its first-token budget -- whatever the step-counter
+		// estimate says (user decision 2026-12-08: report mode must not lean on
+		// the estimate). How often the estimate disagreed is counted.
+		metrics.Counter("scheduler_fluidserve_traj_progress_unstarted_total",
 			metrics.Labels{{Name: "instance", Value: instance}, {Name: "estimate", Value: est}}).Inc()
-		out.fallbackEstim = true
+		out.decoding, out.j = false, 0
+		out.slackFirst, out.slackArrival = 0, math.Inf(1)
+		if !r.budgetE2E && r.ttftMs > 0 {
+			out.slackArrival = float64(r.arrivalMs) + r.ttftMs - float64(nowMs)
+		}
 		return out
 	}
 	j := int(rec.tokens)

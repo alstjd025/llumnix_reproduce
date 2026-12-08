@@ -110,9 +110,10 @@ func memberByID(in *trajInput, id string) *trajMember {
 //   - q1: the estimate still has it queued (no status has shown progress),
 //     the report has its first token: it is in the decode batch (review state
 //     mismatch S5).
-//   - n1: estimate decoding, no report: falls back to the estimate and is
-//     counted as a fallback.
-//   - n2: estimate queued, no report: queued, also a fallback (no difference).
+//   - n1: estimate decoding, no report while reports are flowing: read as not
+//     started (queued, j = 0, slack = what is left of the first-token budget),
+//     whatever the estimate says (user decision 2026-12-08).
+//   - n2: estimate queued, no report: queued, the same reading.
 func TestTrajectoryUsesReportedProgress(t *testing.T) {
 	resetProgressForTest(t)
 	const now = int64(100_000)
@@ -145,21 +146,22 @@ func TestTrajectoryUsesReportedProgress(t *testing.T) {
 
 	n1 := memberByID(in, "n1")
 	require.NotNil(t, n1)
-	assert.False(t, n1.queued)
-	assert.Equal(t, 40, n1.j, "no report: the estimate's j")
-	assert.Equal(t, 700.0, n1.slackFirstNow)
-	assert.Equal(t, 2700.0, n1.slackArrivalNow)
+	assert.True(t, n1.queued, "no report while reports flow: not started, whatever the estimate says")
+	assert.Equal(t, 0, n1.j)
+	assert.Equal(t, 0.0, n1.slackFirstNow)
+	assert.InDelta(t, 0+5000-float64(now), n1.slackArrivalNow, 1e-9, "what is left of the first-token budget")
 
 	n2 := memberByID(in, "n2")
 	require.NotNil(t, n2)
 	assert.True(t, n2.queued)
 	assert.Equal(t, 0, n2.j)
 
-	// The fallback flag, per member.
+	// The fallback flag, per member: with reports flowing nothing falls back to
+	// the estimate.
 	for _, tc := range []struct {
 		i                    int
 		fromReport, fallback bool
-	}{{0, true, false}, {1, true, false}, {2, false, true}, {3, false, true}} {
+	}{{0, true, false}, {1, true, false}, {2, false, false}, {3, false, false}} {
 		pg := p.trajProgressOf("i", &f.live[tc.i], now, true)
 		assert.Equal(t, tc.fromReport, pg.fromReport, f.live[tc.i].id)
 		assert.Equal(t, tc.fallback, pg.fallbackEstim, f.live[tc.i].id)
