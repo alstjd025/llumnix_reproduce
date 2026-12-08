@@ -15,6 +15,8 @@
 - 그림자 모드는 v0.62로 결정하면서 새 판정·routing 선택을 계산해 기록한다. 플래그 꺼진 결정과 같음을 확인했다.
 - BLIS가 아는 요청별 실제 상태(만든 토큰 수, 첫 토큰 시각, 대기열 위치, preemption 여부)를 정책 쪽 추정과 나란히 기록하려면 BLIS 변경이 필요하다. 다른 세션이 쓰는 `/home/nxclab/blis`가 아닌 별도 worktree에서 한다.
 
+- 2026-12-08: BLIS 실제 상태 기록 옵션(`BLIS_POLICY_TRUTH_LOG`) 구현. SIM-10 사전 기록 작성(`experiments/SIM-10_v07a-shadow-and-decide.md`, 실행 전).
+
 ## 다음에 할 일
 - SIM-10 사전 기록(판정 규칙 포함)을 쓰고 사용자 확인 후 실행한다. 관측: A를 정한 요청 종류, 예측 대 실제 step 시간·KV, 열림·닫힘 전환, 클래스 구성, prompt 크기 구간별 admission, 늦은 요청 수, preemption, 결정 시간.
 

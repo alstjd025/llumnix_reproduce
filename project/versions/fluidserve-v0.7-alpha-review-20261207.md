@@ -173,3 +173,93 @@
 | 지적 16 | C15 |
 | 지적 19 | C16 |
 | 구현 보고 질문 5 | C17 |
+
+## 9. 진행 정보 보고 구현 검토 (2026-12-08)
+
+연구 티켓 C4(스케줄러가 요청별 진행 정도, 즉 첫 토큰 시각과 지금까지 나온 토큰 수를 엔진의 step 번호에서 추정하고 있어서 틀린다는 우려)와 X2(그림자 run에서 BLIS의 실제 요청 상태를 같이 기록하는 실험)를 위해 구현한 진행 정보 보고 경로를 검토하고, 확인된 결함을 고쳤다. 이 절의 판정과 수정은 시뮬레이터 실험의 근거가 아니며, 수치는 기능 확인용 toy 입력과 합성 입력의 것이다.
+
+### 9.1 추가된 것
+
+- **BLIS 옵션** (clone `/home/nxclab/tools/blis-v07a`, 브랜치 `v07a-progress`, 구현 `d2ef8731`): `BLIS_POLICY_PROGRESS=1`을 주면 BLIS가 정책 host에 `progress` 메시지를 보낸다. 요청마다 클라이언트가 첫 토큰을 받은 시각에 그 요청 하나를 담아 즉시 보내고, 그 뒤에는 `BLIS_POLICY_PROGRESS_MS`(기본 100 ms)마다 토큰 수가 바뀐 요청을 모아 보낸다. `BLIS_POLICY_TRUTH_LOG=<경로>`를 주면 host의 CMS 상태 읽기 시점마다 각 요청의 실제 상태(대기·preemption·running prefill·decoding, 토큰 수, 대기열 위치, KV block 수)를 정책에 보내지 않는 별도 파일에 쓴다. 두 옵션 모두 기본은 꺼짐이고, 끄면 BLIS 출력은 바뀌지 않는다.
+- **simhost `progress` op** (worktree `/home/nxclab/tools/wt-v07a`, 브랜치 `v07-alpha`, 구현 `ef859da`): 스케줄러의 `/progress` 처리와 같은 함수(`policy.ApplyProgress`)를 부른다. 시뮬레이션 시각에는 host의 epoch를 더해 정책 시계에 맞춘다. `complete` op는 거주 요청 목록에서 빼는 것에 더해 진행 기록도 지운다.
+- **스케줄러 `/progress`**: gateway가 보낸 요청별 첫 토큰 시각과 누적 토큰 수를 프로세스 전역 기록(`progressTracker`)에 넣는다. 토큰 수는 늘어나기만 하고, 첫 토큰 시각은 처음 받은 값을 유지하며, 완료 통지 뒤에 온 보고는 버린다.
+- **정책 플래그 `--fluidserve-progress-source estimate|report`**: v0.7-alpha 궤적 판정이 요청별 진행 정보를 step 번호 추정(`estimate`, 기본값)에서 가져올지, gateway 보고(`report`)에서 가져올지 정한다. v0.62 경로는 이 플래그와 관계없이 기존 추정만 읽으므로 결정이 같다.
+- **gateway 옵션 `--notify-progress`, `--progress-report-interval`**(기본 100 ms): gateway가 응답 스트림을 중계하면서 토큰을 세어 스케줄러에 보고한다. 빌드만 확인했고 배포하지 않았다.
+
+### 9.2 지적별 판정과 조치
+
+판정은 코드를 읽고 반박을 시도한 결과다. CONFIRMED는 지적이 맞다는 뜻, DEFERRED는 지적은 맞지만 고치는 방법이 결정을 바꾸므로 사용자 결정이 필요하다는 뜻이다. 커밋은 Llumnix worktree `0429281`, BLIS clone `1fdd420c`이다.
+
+| # | 관점 | 심각도 | 지적 | 판정 | 조치 |
+|---|---|---|---|---|---|
+| 1 | fidelity | major | 마지막 상태 이후 dispatch되어 아직 CMS가 엔진에서 찾지 못한(in flight) 요청에 첫 토큰 보고가 오면, decode batch에 들어가면서 그 prompt가 CMS local account의 대기 prefill에도 남아 두 번 계산된다 | CONFIRMED | 고침(`0429281`). report 모드에서 그런 요청은 decode batch에 넣고 prompt를 local account 몫에서 뺀다. 엔진의 running decode 계수에는 들어 있지 않으므로 그 계수에서 빼는 대상(익명 구성원 계산)에도 넣지 않는다 |
+| 2 | fidelity | major | 상태에서는 대기 중이었고 그 뒤에 첫 토큰이 보고된 요청이 preemption된 요청으로 분류된다 | CONFIRMED | 고침(`0429281`). 첫 토큰 시각이 상태 timestamp보다 이를 때만 preemption으로 본다. 첫 토큰이 상태보다 늦으면 상태가 그 요청의 진행보다 앞선 것이므로 decode batch에 넣고, 엔진 대기 prefill 수치에 남은 그 요청의 몫을 뺀다. 고치는 중에 같은 원인의 세 번째 경우를 찾아 같이 고쳤다: 상태에서는 running list에 prefill 중으로 있었고 그 뒤에 첫 토큰이 보고된 요청은, 엔진의 running prefill 수치에 남은 몫을 뺀다. 몫은 궤적이 대기 prefill을 요청들에 나누는 방식(prompt 크기 비례)과 같게 계산한다 |
+| 3 | fidelity | major | 보고가 흐름(flux) 재계산 때만 결정에 반영되고, slack은 궤적을 만든 시점의 값이 그대로 재사용된다. 따라서 "오차는 보고 주기뿐이고 보수적인 쪽으로만 틀린다"는 설명은 맞지 않다 | CONFIRMED | report 모드는 고침(`0429281`): 보고가 진행 기록을 바꿀 때마다 궤적을 다시 만든다. 흐름은 다시 만들지 않으므로 v0.62 수치는 그대로다. 설명 주석도 고쳤다: 남는 오차는 보고 지연(토큰 수가 적게 잡혀 보수적)과 궤적 재사용 시간(그 사이 slack이 실제보다 커져 허용적)의 합이다. 궤적의 나이를 `scheduler_fluidserve_traj_base_{uses,age_ms}_total`로 기록한다. estimate 모드의 slack 보정은 DEFERRED(9.3 항목 2) |
+| 4 | fidelity | minor | report 모드인데 보고가 하나도 오지 않으면 판정 C의 첫 토큰 잔차(배치 지연 보정)가 갱신되지 않고, 이를 알리는 경고도 없다 | CONFIRMED | 고침(`0429281`). 보고를 한 번도 받지 않은 스케줄러는 estimate 모드처럼 step 번호에서 잔차를 뽑는다. 정책은 경고를 한 번 남기고, simhost는 run이 끝날 때 progress op를 하나도 받지 않았으면 stderr에 경고를 쓴다. 처음에는 요청별로(그 요청의 보고가 아직 없으면) 대신 뽑게 했으나, 합성 입력에서 step 번호가 실제 첫 토큰보다 먼저 진행을 보이는 경우가 41건 중 32건이어서 정확한 보고 표본을 밀어내므로 "보고를 한 번도 받지 않았을 때"로 좁혔다. 이렇게 고친 뒤에는 보고 없는 report 모드의 결정이 toy와 합성 입력 모두에서 estimate 모드와 바이트 단위로 같다 |
+| 5 | fidelity | minor | 첫 토큰 보고가 없는 요청에 추정값을 그대로 쓰면, 보고가 없애려던 과다 계산(S3: 추정이 아직 첫 토큰이 없는 요청을 decoding으로 보는 것)이 남는다 | CONFIRMED | DEFERRED(9.3 항목 1). 합성 입력의 report run에서 추정은 decoding, 보고는 없음인 조합이 궤적 구성 때마다 요청별로 센 값으로 80번 나왔다 |
+| 6 | fidelity | note | 추정 j는 정의상 보고 토큰 수보다 1 작아서 추정 대 보고 비교 지표가 1토큰씩 부족으로 기울어진다 | CONFIRMED | 고침(`0429281`). 추정 j는 마지막 prefill step이 첫 토큰을 샘플한 뒤의 decode step 수이므로, 비교할 때 추정에 첫 토큰 1을 더한다(`trajEstimateJDiff`) |
+| 7 | fidelity | note | BLIS의 주기 보고가 클라이언트가 아직 받지 않은 chunk를 센다 | CONFIRMED | 고침(`1fdd420c`). chunk는 클라이언트 수신 시각(첫 토큰 시각 + 그 chunk까지의 ClientITL 합)이 보고 시점 이전일 때만 센다. 출력 토큰 처리 시간이 0인 SIM-07/09 구성에서는 바뀌는 것이 없다 |
+| 8 | fidelity | note | simhost README가 첫 토큰 보고 시점을 "step 끝"으로 적었지만 BLIS는 step 끝 + 출력 토큰 처리 시간에 보낸다 | CONFIRMED | 고침(`0429281`). "클라이언트가 첫 토큰을 받는 시각"으로 고치고, 9.2의 1·2·3번 동작을 README에 적었다 |
+| 9 | fidelity | note | 배포에서는 gateway 파드의 시계(첫 토큰 시각)와 스케줄러 파드의 시계(slack 계산의 지금)를 직접 비교한다 | CONFIRMED | DEFERRED(9.3 항목 3). 코드 주석에 가정으로 적었다. 시뮬레이터에서는 같은 시계라 결과에 나타나지 않는다 |
+| 10 | isolation | minor | 실측 입력의 identity 사전 확인은 새 BLIS와 옛 simhost(`simhost-v062`)로만 했고, 새 simhost는 실측 입력에서 확인하지 않았다 | CONFIRMED | DEFERRED(9.3 항목 4). 실측 입력 run이라 사용자 승인이 필요하다. 이번에는 toy smoke와 합성 입력으로만 새 simhost(`simhost-v07a-r5`)의 v0.62 결정이 같은 것을 확인했다(9.5) |
+| 11 | isolation | note | policy 시험에서 한 번 나온 `--- FAIL`이 어느 시험인지 기록되지 않았다 | CONFIRMED | 코드 변경 없음. 수정 전후 각각 `go test ./pkg/scheduler/policy/ -count=20 -json`을 돌려(로그 `/home/nxclab/scratch/v07a-progress/policytest_review_count20.json`, `policytest_review_final_count20.json`) 두 번 모두 실패 0건이었다. 원인은 찾지 못했다 |
+| 12 | isolation | note | 주기 보고와 truth log가 step의 토큰을 클라이언트가 받기 전(step 끝)에 센다 | CONFIRMED | 7번과 같은 결함이다. 같이 고쳤고(`1fdd420c`), truth log의 `first_token_us`도 그 시각이 지난 뒤에만 쓴다. truth log의 `state`는 엔진 관점(첫 토큰을 샘플했는지)을 유지한다 |
+| 13 | isolation | note | run 끝에 남은 progress 메시지는 버려지고, 시뮬레이션 0 ms의 첫 토큰은 "첫 토큰 없음"으로 읽힌다 | CONFIRMED | 결정에 영향이 없으므로 고치지 않았다. BLIS 이벤트 루프 종료 지점에 의도적으로 버린다는 주석을 달았다(`1fdd420c`) |
+| 14 | isolation | note | 빌드 확인에 쓴 파일이 남아 있다 | CONFIRMED | DEFERRED(9.3 항목 5). 지우지 않았다 |
+
+### 9.3 사용자 결정이 필요한 것 (DEFERRED)
+
+1. **첫 토큰 보고가 없는 요청을 어떻게 읽을지.** gateway와 BLIS는 첫 토큰이 나가는 즉시 보고하므로, 시뮬레이터에서 보고가 없다는 것은 "아직 첫 토큰이 없다"는 정확한 정보이고 배포에서도 전달 지연 수 ms를 빼면 같다. 지금은 그런 요청에 step 번호 추정의 decoding 여부·j·slack을 그대로 쓴다. 이를 "대기열, j = 0"으로 바꾸면(전달 지연을 고려해 dispatch 뒤 짧은 유예 시간을 둘 수 있다) report arm의 결정이 바뀌므로 SIM-10 전에 정해야 한다. `scheduler_fluidserve_traj_progress_fallback_total{estimate=decoding}`이 그런 경우의 빈도를 보여 준다.
+2. **estimate 모드에서 재사용되는 slack을 보정할지.** estimate 모드의 궤적은 흐름이 다시 만들어질 때(상태 읽기 또는 그 인스턴스로의 dispatch)만 다시 만들어지고, 그 사이의 결정은 만든 시점의 slack을 그대로 쓴다. 결정 시점에 (지금 − 만든 시점)만큼 slack을 줄이면 v0.7-alpha estimate arm의 결정이 바뀌므로 고치지 않았다. report 모드는 9.2의 3번으로 보고마다 다시 만든다.
+3. **배포에서 두 파드의 시계 차이.** gateway가 첫 토큰 시각 대신 "첫 토큰 이후 경과 시간"을 보내거나 보낸 시각을 같이 보내 차이를 추정하는 방법이 있다. 둘 다 `/progress` 형식을 바꾸므로 정하지 않았다. 같은 차이는 report 모드의 preemption 판정(첫 토큰 시각과 엔진 상태 timestamp 비교)에도 들어간다.
+4. **새 simhost의 실측 입력 identity 확인.** `SIMHOST_BIN=/home/nxclab/tools/staging/simhost-v07a-r5`, BLIS 옵션 끔, v0.62 arm, 새 태그(예: `sim10pre2`)로 사전 확인을 한 번 더 돌려 정책 출력 md5 `805d23c4d692eb16bae26884ecd2e7ba`를 요구하는 것을 제안한다. 원하면 `BLIS_POLICY_PROGRESS=1`을 켠 run도 같은 md5가 나오는지 볼 수 있다. 실측 입력 run이므로 승인 뒤에 돌린다.
+5. **남은 파일 정리.** `/tmp/blisv07a_cpy`(clone을 가리키는 symlink), `/home/nxclab/tools/staging/.simhost-v07a-r4.rebuild`, 이번에 생긴 `/home/nxclab/tools/staging/.simhost-v07a-r5.prewarn`(경고 추가 전 빌드), `/home/nxclab/tools/staging/.simhost-v07a-r5.superseded-perrequest`(9.2의 4번을 요청별로 했던 빌드). 어느 것도 측정에 쓰이지 않는다. 정리한다면 지우지 않고 옮긴다.
+
+### 9.4 시험
+
+| 항목 | 결과 |
+|---|---|
+| Llumnix `go vet ./pkg/scheduler/policy/ ./cmd/simhost/ ./cmd/config/ ./pkg/scheduler/service/ ./pkg/types/` | 출력 없음 |
+| Llumnix `go test ./pkg/scheduler/policy/ ./cmd/simhost/ ./pkg/types/ -count=1` | 모두 `ok` |
+| Llumnix `go test ./pkg/scheduler/policy/ -count=20 -json` (최종 코드) | 실패 0건, 시험 369개 × 20회 통과 |
+| Llumnix `go test -race -run 'Progress\|Trajectory' ./pkg/scheduler/policy/` | `ok` |
+| BLIS `go vet ./cmd/ ./engines/vllm/core/vllm/ ./engines/vllm/core/sched/ ./sim/` | 통과 |
+| BLIS `go test ./cmd/ -run 'TestProgressReporter\|TestTruthLog'` | PASS 4 |
+
+새 시험(Llumnix `pkg/scheduler/policy/fluidserve_progress_review_test.go`): `TestTrajectoryReportAfterStatusOverridesTheStatus`(9.2의 1·2번: 상태 이후 첫 토큰이 보고된 대기·running prefill·in flight 요청이 decode batch로 가고, 대기 prefill 수치에서 그 몫이 빠지고, 익명 구성원이 줄지 않음), `TestTrajectoryReportBeforeStatusKeepsPreemption`, `TestTrajectoryRebuildsOnReportsInReportModeOnly`(9.2의 3번), `TestTrajectoryResidualWithoutReportFallsBack`(9.2의 4번, 보고가 한 번도 없을 때와 다른 요청의 보고가 있을 때), `TestTrajectoryProgressComparisonCountsTheFirstToken`(9.2의 6번). BLIS `cmd/policy_progress_test.go`: `TestProgressReporterWaitsForClientReceipt`(9.2의 7·12번). 기존 BLIS 시험의 도우미는 chunk마다 ClientITL 0을 같이 넣도록 고쳤다.
+
+### 9.5 Identity 확인
+
+실측 입력 run은 이번에 하지 않았다. 구현 담당의 실측 입력 사전 확인(태그 `sim10pre`, 새 BLIS `blis-v07a-progress-r1` + `simhost-v062`, 정책 출력 md5 `805d23c4d692eb16bae26884ecd2e7ba`로 기록과 같음)은 이번 수정 전의 BLIS로 한 것이다. 이번 BLIS 수정은 진행 보고 옵션이 켜졌을 때의 토큰 셈만 바꾸므로 옵션을 끈 run에는 영향이 없고, 그 점은 아래 합성 입력에서 확인했다.
+
+**toy smoke** (검토용 드라이버 `/tmp/claude-3092/-home-nxclab-llumnix-reproduce/b0b225f9-4bb9-5e09-b1e7-0448acfb4194/scratchpad/smoke/driver.py`, 진행 메시지 없음, `simhost-v07a-r5`, 출력 `fix9_*.r5c.log`):
+
+| arm | wait | route | reject | 결정 기록 md5 | 기록과 비교 |
+|---|---|---|---|---|---|
+| `fluidserve_v061` (v0.62) | 389 | 60 | 356 | `04b00687267998375c989cbef1bd0ccd` | 같음 |
+| `fluidserve_v07a_shadow` | 389 | 60 | 356 | `04b00687267998375c989cbef1bd0ccd` | 같음 |
+| `fluidserve_v07a_shadow_report` | 389 | 60 | 356 | `04b00687267998375c989cbef1bd0ccd` | 같음 |
+| `fluidserve_v07a` (estimate) | 302 | 75 | 341 | `afee2e3fb5dec465b22b1c55d294553f` | 이전 estimate run(`fluidserve_v07a.r3m.log`)과 같음 |
+| `fluidserve_v07a_report` (보고 없음) | 302 | 75 | 341 | `afee2e3fb5dec465b22b1c55d294553f` | estimate와 같음(9.2의 4번), stderr에 경고 |
+
+**합성 입력** (BLIS 합성 도착 60건, 인스턴스 2대, 70B 표, 스크립트 `/home/nxclab/scratch/v07a-progress/synth/run_synth_r2.sh`, BLIS `blis-v07a-progress-r2` + `simhost-v07a-r5`, 태그 `r2c_*`):
+
+| arm | 진행 보고 | truth log | 정책 출력 md5 | 비교 |
+|---|---|---|---|---|
+| v0.62 | 끔 | 끔 | `528400ffcad4bb11764267ab4a1e8129` | 구현 담당 기록과 같음 |
+| v0.62 | 켬 | 켬 | `528400ffcad4bb11764267ab4a1e8129` | 같음 |
+| 그림자 + report | 켬 | 켬 | `528400ffcad4bb11764267ab4a1e8129` | 같음. status 로그 md5 `68f8fd7c…`, truth log도 수정 전 것과 바이트 단위로 같음 |
+| v0.7-alpha estimate | 끔 | 끔 | `5431c9c9ac5a2377652bdd6f7dc733b8` | 구현 담당 기록과 같음 |
+| v0.7-alpha report | 끔 | 끔 | `5431c9c9ac5a2377652bdd6f7dc733b8` | estimate와 같음 |
+| v0.7-alpha report | 켬 | 켬 | `64ab9df4032a5cc26ca89dbe0f7d5947` | 수정 전(`70b84e4c…`)과 다름. 9.2의 1~3번이 report 모드 결정을 바꾸므로 예상한 차이다 |
+
+마지막 run의 truth log 935개 기록에서 토큰 수가 0보다 큰데 첫 토큰 시각이 없거나 기록 시점보다 늦은 경우는 0건이었다. 같은 run에서 상태 이후 첫 토큰이 보고되어 decode batch로 옮겨진 경우는 궤적 구성마다 요청별로 세어 running prefill에서 81번, in flight에서 5번이었고, 첫 토큰 잔차 표본 39건은 모두 보고에서 뽑혔다. toy 입력이므로 이 값들은 동작 확인에만 쓴다.
+
+### 9.6 바이너리 (모두 `/home/nxclab/tools/staging/`)
+
+| 바이너리 | md5 | 빌드한 커밋 |
+|---|---|---|
+| `blis-v07a-progress-r2` | `6fe372b9279bca44661ed1534cd53320` | BLIS `1fdd420c`, go1.27.2 |
+| `simhost-v07a-r5` | `ca1acc4e6040de3d9d82f22612f6f82f` | Llumnix `0429281`, `CGO_ENABLED=0` |
+
+두 저장소 모두 커밋만 했고 push하지 않았다. GPU는 쓰지 않았다(모든 셸에서 `CUDA_VISIBLE_DEVICES=""`, 작업 전후 `nvidia-smi --query-compute-apps` 출력은 둘 다 비어 있음). kubectl과 클러스터는 쓰지 않았다. 연구 티켓 C4·X2 파일과 Notion 행은 이 검토로 갱신하지 않았다.
