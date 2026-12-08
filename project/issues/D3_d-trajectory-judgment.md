@@ -3,10 +3,10 @@
 종류: 결정
 상태: 작업중
 상위: -
-관련: D1, D2, Q3, Q2, C1, B4
+관련: D1, D2, Q3, Q2, C1, B4, C3~C17, X2
 근거: 사용자와의 설계 대화 2026-12-04~07; archive/llumnix_reproduce/ms_dev/notes/slo-definitions.md; v0.6-후보1·2(project/versions/); research/2026-12-02_routing-capacity/q2_capacity-unit.md; fluidserve_capacity.go:333-357; fluidserve_profile.go:36-120; fluidserve_registry.go:630-672, 886-935
 관련 페이지: -
-갱신: 2026-12-07
+갱신: 2026-12-08
 
 ## 배경
 
@@ -124,6 +124,8 @@ gateway는 응답 스트림을 중계하므로 첫 토큰 시각과 누적 토�
 
 - 버전 이름 v0.7-alpha(사용자 결정). 브랜치 `v07-alpha`, 시뮬레이터 정책 host `simhost-v07a-r2`. 플래그를 끄면 v0.62와 결정이 같다(시험과 smoke 결정 기록 md5로 확인).
 - 네 관점 검토 기록: `project/versions/fluidserve-v0.7-alpha-review-20261207.md`. 가장 큰 미결: ②b에서 아직 decode를 시작하지 않은 대기열 요청의 여유가 0이라 판정 A가 인스턴스마다 admission을 사실상 상태 보고당 하나로 묶는 문제(D-1)와, 첫 토큰 시각·진행 토큰 수 추정이 여유를 크게 잡는 문제(D-2). 두 오차는 방향이 반대라 같이 정해야 한다.
+
+- 2026-12-08: 기본 규칙 ②a(사용자), 늦은 요청은 판정 B에 남김(사용자), 구현 `e886603`. 검토 우려는 C3~C17, 그림자 실험은 X2로 옮김.
 
 ## 다음에 할 일
 

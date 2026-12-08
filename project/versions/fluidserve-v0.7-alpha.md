@@ -16,7 +16,8 @@
 |---|---|
 | 브랜치 / worktree | `v07-alpha` (기반 `simhost-v062` `a32c2b5` = v0.62 정책 + `cmd/simhost`) / `/home/nxclab/tools/wt-v07a` |
 | 시뮬레이터용 정책 host | `/home/nxclab/tools/staging/simhost-v07a-r2` md5 `2a95ee20180b53b8e3ca486b6f7e7b3f` (커밋 `4dcfbcc`, 검토 수정 반영). 1차 구현 `simhost-v07a-r1` md5 `fb57025c1ce7d52eea1c0f5f1e6c2ff6` (`0cad66a`) |
-| 커밋 | `f1bfed9` 플래그, `094ecaf` 구현, `a394cf2` 단위 시험, `0cad66a` simhost arm, `4dcfbcc` 검토 수정 |
+| 지금 바이너리 | `simhost-v07a-r3` md5 `cafd1c6459c202ed0472a5bac882780d` (`e886603`: 기본 규칙 ②a, 늦은 요청을 판정 B에 남김) |
+| 커밋 | `f1bfed9` 플래그, `094ecaf` 구현, `a394cf2` 단위 시험, `0cad66a` simhost arm, `4dcfbcc` 검토 수정, `e886603` 사용자 결정 반영 |
 | 검토 기록 | [fluidserve-v0.7-alpha-review-20261207.md](fluidserve-v0.7-alpha-review-20261207.md): 지적 30건(4개 관점), 확인 27·결정 필요 3·반박 0, 상태 불일치 17곳, 사용자 결정 D-1~D-13 |
 | 실측 스케줄러 바이너리 | 아직 없음 |
 

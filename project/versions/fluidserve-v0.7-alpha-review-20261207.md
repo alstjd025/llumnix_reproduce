@@ -148,3 +148,28 @@
 |---|---|
 | `a_bind_total{kind, tier}` | 판정 A가 거절한 후보마다, 거절을 정한 요청의 종류(decoding / queued_unstarted / preempted) |
 | `forecast_samples_total`, `forecast_steps_total`, `forecast_predicted_ms_total`, `forecast_observed_ms_total`, `forecast_predicted_kv_total`, `forecast_observed_kv_total` {instance, clean} | 연속한 두 상태 보고 사이 Δ step에 대해, 앞 상태에서 만든 궤적의 예측 경과 시간과 두 상태 timestamp 차이, step Δ의 예측 기대 KV와 뒤 상태의 running KV. 합계이므로 평균은 합 ÷ samples. clean=true는 그 사이 그 인스턴스에 배치가 없던 구간이며, 그 경우 차이가 궤적 자체의 예측 오차다 |
+
+## 8. 이후 처리 (2026-12-08)
+
+사용자 결정: 기본 규칙을 도착 기준(②a)으로(D-1), 늦은 요청은 판정 A에서만 빼고 판정 B에는 남김(D-3). 구현 `e886603`, 바이너리 `simhost-v07a-r3` md5 `cafd1c6459c202ed0472a5bac882780d`.
+진행 정보 추정(D-2)은 추정을 보정하지 않고 gateway의 정확한 보고로 바꾸는 방향으로 검토한다(사용자: 보정은 번거롭고 정확하지 않다).
+나머지 항목은 연구 티켓(우려)으로 옮겨 시뮬레이터 실험으로 하나씩 해결한다(사용자 지시). 이 문서의 "D-n"은 검토 항목 번호이고 연구 티켓의 결정 티켓 D1·D2와 다르다.
+
+| 검토 항목 | 연구 티켓 |
+|---|---|
+| D-1 | C3 |
+| D-2 | C4 |
+| D-3 | C5 |
+| D-4 | C6 |
+| D-5 | C7 |
+| D-6 | C8 |
+| D-7 | C9 |
+| D-8 | C10 |
+| D-9 | C11 |
+| D-10 | C12 |
+| D-11 | C13 |
+| D-12 | C14 |
+| D-13 | X2 |
+| 지적 16 | C15 |
+| 지적 19 | C16 |
+| 구현 보고 질문 5 | C17 |
