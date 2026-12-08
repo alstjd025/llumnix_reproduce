@@ -344,6 +344,12 @@ type fluidserveConfig struct {
 	trajSlack    string
 	trajDeadline string
 	trajRouting  string
+	// progressSource is estimate|report (--fluidserve-progress-source,
+	// research ticket C4): whether the trajectory reads each resident's
+	// first-token time and token count from the registry's step-counter
+	// estimate or from the gateway's /progress reports (progress.go). The
+	// v0.62 path does not read it.
+	progressSource string
 }
 
 // fluidserveRequest is the per-request context the selector needs. Filters and
@@ -3622,6 +3628,8 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		trajSlack:    p.FluidserveTrajSlack,
 		trajDeadline: p.FluidserveTrajDeadline,
 		trajRouting:  p.FluidserveTrajRouting,
+
+		progressSource: p.FluidserveProgressSource,
 	}
 	if err := normaliseTrajConfig(&cfg); err != nil {
 		// Same reasoning as the other enumerated flags: a typo that fell back
@@ -3677,6 +3685,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 	activeRegistry.Store(policy.registry)
 	policy.registry.exactResidency = p.ExactResidency
 	policy.registry.exactProgress = p.ExactProgress
+	policy.registry.progressReport = cfg.progressSource == progressSourceReport
 	policy.preRegisterCapMetrics()
 	policy.registry.SetPerInstanceDelay(cfg.perInstanceDelay)
 	if cfg.prefixAware {
@@ -3726,7 +3735,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		// exactresidency goes last, after everything the deployment script parses.
 		"chargehorizon=%d, exactresidency=%v, exactprogress=%v, shadowhorizon=%d, pacehorizon=%d, shadowledger=%v, chargepromptonly=%v, latencycorr=%v, peakforecast=%v, arrivalhalflife=%.0f, forecastz=%.2f, slackprotect=%v, laddergate=%v, shadowvariants=%v, gateutil=%.2f, kvprice=%s, "+
 		// v0.7-alpha fields, appended after everything the deployment script parses.
-		"trajectory=%v, trajshadow=%v, trajslack=%s, trajdeadline=%s, trajrouting=%s",
+		"trajectory=%v, trajshadow=%v, trajslack=%s, trajdeadline=%s, trajrouting=%s, "+
+		// research ticket C4, appended after the v0.7-alpha fields.
+		"progresssource=%s",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3743,7 +3754,8 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.capCostsCapacity, cfg.memLevelTest, effectiveMemorySafety(cfg),
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
 		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice,
-		cfg.trajectory, cfg.trajShadow, cfg.trajSlack, cfg.trajDeadline, cfg.trajRouting)
+		cfg.trajectory, cfg.trajShadow, cfg.trajSlack, cfg.trajDeadline, cfg.trajRouting,
+		cfg.progressSource)
 
 	// Telemetry only, on a real ticker. The simulator host turns it off (see
 	// DisableBackgroundLoops): it feeds no decision, and under simulated time it

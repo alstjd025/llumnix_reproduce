@@ -186,6 +186,30 @@ func (bp *CompositeBalancer) Release(req *types.RequestContext, instance *types.
 	}
 }
 
+// NotifyProgressStart and NotifyProgressEnd forward --notify-progress to the
+// scheduler client in the remote balance modes (research ticket C4).
+func (bp *CompositeBalancer) NotifyProgressStart(req *types.RequestContext) {
+	if bp.balanceMode != RemoteBalancer && bp.balanceMode != PDRemoteBalancer {
+		return
+	}
+	if n, ok := bp.remoteBalancer.(interface {
+		NotifyProgressStart(*types.RequestContext)
+	}); ok {
+		n.NotifyProgressStart(req)
+	}
+}
+
+func (bp *CompositeBalancer) NotifyProgressEnd(req *types.RequestContext) {
+	if bp.balanceMode != RemoteBalancer && bp.balanceMode != PDRemoteBalancer {
+		return
+	}
+	if n, ok := bp.remoteBalancer.(interface {
+		NotifyProgressEnd(*types.RequestContext)
+	}); ok {
+		n.NotifyProgressEnd(req)
+	}
+}
+
 // NotifyComplete forwards a completion notice to the scheduler in the remote
 // balance modes; the local modes keep no scheduler-side state to update.
 func (bp *CompositeBalancer) NotifyComplete(req *types.RequestContext) {

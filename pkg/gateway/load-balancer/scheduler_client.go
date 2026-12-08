@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"k8s.io/klog/v2"
@@ -54,6 +55,10 @@ type SchedulerClient struct {
 	schClient *http.Client
 
 	kac *keepalive.KeepAliveClient
+
+	// --notify-progress (progress_reporter.go), created on first use.
+	progressInit sync.Once
+	progressRep  *progressReporter
 }
 
 func NewSchedulerClient(config *options.GatewayConfig) *SchedulerClient {

@@ -298,6 +298,11 @@ type RequestContext struct {
 
 	// hooks for realtime state management
 	requestStateManagementHooks RequestStateManagementHooks
+
+	// StreamProgress is the gateway's observation of the response stream: the
+	// first output token's time and the output tokens relayed so far
+	// (--notify-progress, research ticket C4). Allocated with the context.
+	StreamProgress *StreamProgress
 }
 
 // PDSeparateSchedulingHooks implements the hooks for pd separate scheduling
@@ -400,6 +405,7 @@ func NewRequestContext(ctx context.Context, r *http.Request, w http.ResponseWrit
 		SchedulingCtx:               schedulingCtx,
 		pdSeparateSchedulingHooks:   &noopPDSeparateSchedulingHooks{},
 		requestStateManagementHooks: &noopRequestStateManagementHooks{},
+		StreamProgress:              &StreamProgress{},
 	}
 	return req
 }

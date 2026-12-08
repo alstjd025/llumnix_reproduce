@@ -113,6 +113,12 @@ const (
 
 	trajRoutingLoss = "loss"
 	trajRoutingV062 = "v062"
+
+	// --fluidserve-progress-source (research ticket C4): estimate = the
+	// registry's step-counter inference of each resident's first-token time
+	// and token count; report = the gateway's /progress reports (progress.go).
+	progressSourceEstimate = "estimate"
+	progressSourceReport   = "report"
 )
 
 // normaliseTrajConfig fills the defaults of the three enumerated flags and
@@ -141,6 +147,14 @@ func normaliseTrajConfig(cfg *fluidserveConfig) error {
 	case trajRoutingLoss, trajRoutingV062:
 	default:
 		return fmt.Errorf("--fluidserve-traj-routing must be loss or v062, got %q", cfg.trajRouting)
+	}
+	if cfg.progressSource == "" {
+		cfg.progressSource = progressSourceEstimate
+	}
+	switch cfg.progressSource {
+	case progressSourceEstimate, progressSourceReport:
+	default:
+		return fmt.Errorf("--fluidserve-progress-source must be estimate or report, got %q", cfg.progressSource)
 	}
 	if cfg.trajectory && cfg.trajShadow {
 		return fmt.Errorf("--fluidserve-trajectory and --fluidserve-traj-shadow cannot both be set: " +
@@ -1328,24 +1342,30 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 	kvReg, nReg := 0.0, 0.0
 	kvAtEngine, nAtEngine := 0.0, 0.0
 	inflightPrompt := 0.0
+	// Progress per member: the registry's estimate, or under
+	// --fluidserve-progress-source=report the gateway's last report
+	// (fluidserve_progress.go). The lookup is skipped entirely on a scheduler
+	// that holds no report and decides on the estimate.
+	haveReports := Progress().size() > 0
 	for i := range f.live {
 		r := &f.live[i]
 		var prof *classProfile
 		if p.lengths != nil {
 			prof = p.lengths.forTier(r.tier)
 		}
+		pg := p.trajProgressOf(f.id, r, nowMs, haveReports)
 		m := &trajMember{
 			id: r.id, tier: r.tier, nominalMs: r.nominalMs,
-			promptKv: float64(r.promptTokens), j: r.j, count: 1, prof: prof,
+			promptKv: float64(r.promptTokens), j: pg.j, count: 1, prof: prof,
 			oracle: r.oracleTokens, dispatchedMs: r.dispatchedMs,
-			slackFirstNow: r.slackDecodeMs, slackArrivalNow: r.slackLadderMs,
+			slackFirstNow: pg.slackFirst, slackArrivalNow: pg.slackArrival,
 		}
 		switch {
-		case r.decoding && !r.waiting:
+		case pg.decoding && !r.waiting:
 			decoding = append(decoding, m)
 			kvReg += m.promptKv + float64(m.j)
 			nReg++
-		case r.decoding && r.waiting:
+		case pg.decoding && r.waiting:
 			// Preempted (vLLM V1 recompute preemption frees its KV and puts
 			// it back at the FRONT of the waiting queue, scheduler.py
 			// _preempt_request / waiting.prepend_request): it recomputes

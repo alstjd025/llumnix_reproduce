@@ -282,8 +282,38 @@ func (ss *SchedulerService) handleComplete(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "invalid complete notice", http.StatusBadRequest)
 		return
 	}
-	policy.Residency().Complete(schReq.Id)
+	// CompleteRequest = the residency tracker's Complete plus dropping the
+	// request's /progress record (pkg/scheduler/policy/progress.go), which no
+	// policy reads unless it was told to read progress reports.
+	policy.CompleteRequest(schReq.Id)
 	klog.V(4).Infof("complete notice for request %s", schReq.Id)
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleProgress accepts the gateway's batched streaming-progress reports,
+// sent when the gateway runs with --notify-progress (research ticket C4,
+// 2026-12-08): for each request, when its first output token passed through
+// the gateway and how many output tokens it has relayed. Like /complete it
+// only updates a process-wide record (pkg/scheduler/policy/progress.go) that
+// is read by FluidServe's v0.7-alpha trajectory under
+// --fluidserve-progress-source=report and by the estimate-error metrics; it
+// touches no CMS local account and no LRS state, so turning it on changes no
+// decision of any other configuration.
+// URL: /progress
+func (ss *SchedulerService) handleProgress(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		klog.Errorf("io read err: %v", err)
+		return
+	}
+	var notice types.ProgressNotice
+	if err := json.Unmarshal(body, &notice); err != nil {
+		klog.Warningf("invalid progress notice: %s", body)
+		http.Error(w, "invalid progress notice", http.StatusBadRequest)
+		return
+	}
+	policy.ApplyProgress(&notice)
+	klog.V(5).Infof("progress notice from %s: %d reports", notice.GatewayId, len(notice.Reports))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -330,6 +360,8 @@ func (ss *SchedulerService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ss.handleRelease(w, r)
 	case "/complete":
 		ss.handleComplete(w, r)
+	case "/progress":
+		ss.handleProgress(w, r)
 	case "/keepalive":
 		ss.handleKeepalive(w, r)
 	case "/report":

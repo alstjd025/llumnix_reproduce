@@ -269,6 +269,9 @@ func (h *OpenAIHandler) Handle(req *types.RequestContext) error {
 						writeErrorResponse(req, err)
 						return nil
 					}
+					if err == nil {
+						noteStreamProgress(req)
+					}
 					if err := h.processAndWriteChunk(req, true); err != nil {
 						klog.Errorf("failed to process final chunk: %v", err)
 						writeErrorResponse(req, err)
@@ -294,6 +297,9 @@ func (h *OpenAIHandler) Handle(req *types.RequestContext) error {
 			klog.Errorf("failed to parse response: %v", err)
 			writeErrorResponse(req, err)
 			return nil
+		}
+		if err == nil {
+			noteStreamProgress(req)
 		}
 
 		if len(req.RequestStats.ITLs) > 0 {
@@ -351,4 +357,17 @@ func (h *OpenAIHandler) processAndWriteChunk(req *types.RequestContext, done boo
 	}
 
 	return nil
+}
+
+// noteStreamProgress counts the output tokens of the engine event just parsed
+// into req.LLMRequest.CompletionResponse (types.CountStreamTokens says how) and,
+// when it carried the request's first output token, runs the first-output-token
+// hook, which sends the immediate /progress report under --notify-progress
+// (research ticket C4). The count is kept whatever the flag says; it is a
+// few atomic operations per event and nothing reads it unless the flag is on.
+func noteStreamProgress(req *types.RequestContext) {
+	add, absolute := types.CountStreamTokens(req.LLMRequest.CompletionResponse)
+	if req.NoteStreamOutput(add, absolute, time.Now().UnixMilli()) {
+		req.OnFirstOutputToken()
+	}
 }

@@ -133,6 +133,9 @@ type inMessage struct {
 	Instances []instanceMessage `json:"instances"`
 	Status    json.RawMessage   `json:"status"`
 	Request   json.RawMessage   `json:"request"`
+	// Reports: the progress op's reports (types.ProgressReport, first_token_ms
+	// in simulated ms).
+	Reports []types.ProgressReport `json:"reports"`
 }
 
 type instanceMessage struct {
@@ -197,7 +200,28 @@ func (h *host) handle(line []byte) reply {
 			return errReply(fmt.Errorf("complete: id is required"))
 		}
 		// What the scheduler's /complete handler does, and nothing else.
-		policy.Residency().Complete(m.ID)
+		policy.CompleteRequest(m.ID)
+		return okReply()
+	case "progress":
+		// What the scheduler's /progress handler does with one notice
+		// (policy.ApplyProgress). The gateway reports first_token_ms in Unix
+		// ms on its own clock, which the policy compares with its clock; the
+		// simulator reports simulated ms, so the epoch is added here, the
+		// same shift every other simulated time gets.
+		reports := make([]types.ProgressReport, len(m.Reports))
+		for i, r := range m.Reports {
+			if r.Id == "" {
+				return errReply(fmt.Errorf("progress: report %d has no id", i))
+			}
+			if r.Tokens < 0 || r.FirstTokenMs < 0 {
+				return errReply(fmt.Errorf("progress: report %d (%s) has a negative field", i, r.Id))
+			}
+			if r.FirstTokenMs > 0 {
+				r.FirstTokenMs += h.epochMs
+			}
+			reports[i] = r
+		}
+		policy.ApplyProgress(&types.ProgressNotice{GatewayId: "simhost", Reports: reports})
 		return okReply()
 	case "metrics":
 		// What the dashboard recorder scrapes from the scheduler's /metrics every 2 s during a

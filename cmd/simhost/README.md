@@ -33,7 +33,7 @@ Flags:
 | flag | meaning |
 |---|---|
 | every scheduler flag | Parsed by the same `SchedulerConfig.AddFlags` and `--extra-args` handling as `cmd/scheduler`, so the deployed command line means the same thing here. `--enable-full-mode-scheduling=true` is required (lite mode reads per-request state reported by the gateway, which is not modelled). `--enable-cache-aware-scheduling` is refused (it queries an external KV metadata service; the paper's arms leave it off). |
-| `@file` | Replaced by the flags written in `file` (whitespace-separated, `#` lines ignored). `testdata/*.args` hold the arms: `fluidserve_v061`, `polyserve`, `slo`, `load_balance`, and the v0.7-alpha arms `fluidserve_v07a` (trajectory judgments deciding, `--fluidserve-trajectory=true`) and `fluidserve_v07a_shadow` (v0.62 deciding, trajectory recorded, `--fluidserve-traj-shadow=true`). |
+| `@file` | Replaced by the flags written in `file` (whitespace-separated, `#` lines ignored). `testdata/*.args` hold the arms: `fluidserve_v061`, `polyserve`, `slo`, `load_balance`, and the v0.7-alpha arms `fluidserve_v07a` (trajectory judgments deciding, `--fluidserve-trajectory=true`) and `fluidserve_v07a_shadow` (v0.62 deciding, trajectory recorded, `--fluidserve-traj-shadow=true`), and the same two with `--fluidserve-progress-source report` (`fluidserve_v07a_report`, `fluidserve_v07a_shadow_report`; research ticket C4). |
 | `--sim-profiling-dir DIR` | Profile paths that start with `/profiling/` (the deployed mount) are read from `DIR` instead. The tables are in `deploy/profiling/<model>/`, e.g. `llama31-70b-b200-tp2` and `llama31-8b-b200-tp1`. |
 | `--sim-seed N` (1) | Seed for the order in which Llumnix's selectors visit instances and for their top-K pick. See "Determinism". |
 | `--sim-epoch-ms` (1.7e12) | Added to every simulated time before the policy sees it. Several places in the decision code use 0 as "not set yet" (a request's arrival time, the start of its decode, the last garbage collection), so a simulation starting at t=0 must not be handed 0 as a real time. The simulator never sees the epoch: all times in the protocol are simulated milliseconds. |
@@ -171,12 +171,43 @@ instance views and every call is `wait`.
 {"op":"release","t_ms":9000,"id":"r18"}
 ```
 
-`complete` is the `/complete` handler: `policy.Residency().Complete(id)`
-(scheduler_service.go:285). It feeds the residency record that FluidServe
+`complete` is the `/complete` handler: `policy.CompleteRequest(id)`, which is
+`policy.Residency().Complete(id)` plus dropping the request's progress record
+(see `progress`). It feeds the residency record that FluidServe
 (`--exact-residency`) and the slo policy (`--slo-incumbent-tpot-gate`) read; for
 every other policy it changes nothing, so it is safe to send for every arm.
 `release` is the `/release` handler in full mode: it removes the request from
 the CMS local account (scheduler_service.go:259).
+
+### `progress`
+
+```json
+{"op":"progress","t_ms":1250,"reports":[{"id":"r18","first_token_ms":1243,"tokens":1},
+                                        {"id":"r12","first_token_ms":610,"tokens":37}]}
+```
+
+The scheduler's `/progress` handler (research ticket C4, 2026-12-08):
+`policy.ApplyProgress` with the reports as one `types.ProgressNotice`. Each
+report is what the gateway (`--notify-progress`) observed on the response it
+relays: `first_token_ms` is when the first output token passed through (0 = not
+yet), `tokens` the cumulative output tokens relayed so far. `first_token_ms` is
+in simulated ms like `t_ms`; the host adds `--sim-epoch-ms` (the gateway sends
+Unix ms, which the policy compares with its own clock). A report with no `id` or
+a negative field is an error. The policy keeps, per request, the first non-zero
+first-token time, the largest count and the time the count arrived; a report for
+a request whose `complete` has already arrived is dropped, and `complete` drops
+the record. Only FluidServe's v0.7-alpha trajectory reads the record for
+decisions, and only with `--fluidserve-progress-source=report`; with `estimate`
+(the default) the reports feed the estimate-versus-report metrics
+(`scheduler_fluidserve_traj_progress_*`, `scheduler_fluidserve_progress_first_token_*`)
+and change no decision. Every other policy ignores them.
+
+The gateway sends a request's report at once when its first token passes, then
+batches every `--progress-report-interval` (100 ms) the requests whose count
+changed, and nothing after the response ends. A simulator reproducing it sends
+the first-token report at the step end that produced the first token, and the
+batches at its own report interval (BLIS: `BLIS_POLICY_PROGRESS=1`,
+`BLIS_POLICY_PROGRESS_MS`).
 
 ### `tick`
 

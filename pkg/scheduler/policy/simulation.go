@@ -131,6 +131,7 @@ func randIntn(n int) int {
 // ResetForSimulation clears process-wide decision state. Simulation only.
 func ResetForSimulation() {
 	globalResidency.reset()
+	globalProgress.reset()
 }
 
 // NewSchedulingPolicyWithCMS builds the same policy NewSchedulingPolicy builds,

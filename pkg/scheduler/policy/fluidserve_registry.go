@@ -185,6 +185,14 @@ type dispatchRecord struct {
 	// in its prefill queue at the tokens the engine will actually compute,
 	// rather than at the whole prompt the CMS local account reports for it.
 	chargedPrefill float64
+
+	// research ticket C4 (2026-12-08). trajResidualDone: the trajectory's
+	// first-token residual for this placement has been sampled from a
+	// gateway progress report (progressReport). firstTokenErrDone: the
+	// estimate-versus-report first-token error has been published for this
+	// record. Neither is read by any decision.
+	trajResidualDone  bool
+	firstTokenErrDone bool
 }
 
 // liveRequest is the per-request view the decision path consumes.
@@ -235,6 +243,21 @@ type liveRequest struct {
 	dispatchedMs int64
 	// chargedPrefill: dispatchRecord.chargedPrefill.
 	chargedPrefill float64
+
+	// What the trajectory needs to recompute the two slacks from a gateway
+	// progress report (--fluidserve-progress-source=report, research ticket
+	// C4) instead of from j and decodeStartMs: the arrival time and
+	// first-token budget of the record, the class's per-token budget, and
+	// whether the class is judged end to end (slack not measurable). Copied
+	// from the record; no v0.62 computation reads them.
+	arrivalMs int64
+	ttftMs    float64
+	perTokMs  float64
+	budgetE2E bool
+	// estFirstTokenMs is the registry's estimate of the first-token time
+	// (dispatchRecord.decodeStartMs), 0 when progress has not been seen; read
+	// only by the estimate-versus-report error metrics.
+	estFirstTokenMs int64
 }
 
 const (
@@ -418,6 +441,13 @@ type requestRegistry struct {
 	// look nearly finished, and inflate the expected KV outflow (EXP-141 r1:
 	// outflow 2.7x on the memory-bound instance, deep-research TTFT misses).
 	exactProgress bool
+	// progressReport (--fluidserve-progress-source=report, research ticket
+	// C4): the trajectory's first-token residual (noteTrajDelayLocked) is taken
+	// from the gateway-reported first-token time instead of the instant the
+	// step counter first showed progress. Read only for records the trajectory
+	// computed an estimate for (trajFirstEstMs > 0); the v0.62 statistics are
+	// unchanged.
+	progressReport bool
 	// waitingNow[instanceID] is the set of request ids the engine last reported
 	// as waiting, trimmed to registry ids. Set by noteWaiting before reconcile.
 	waitingNow map[string]map[string]struct{}
@@ -708,9 +738,11 @@ func (r *requestRegistry) reconcile(
 			// path had already priced. See notePlacementDelayLocked.
 			realised := float64(nowMs - rec.dispatchedMs)
 			r.notePlacementDelayLocked(instanceID, realised-rec.prefillEstMs)
-			if rec.trajFirstEstMs > 0 {
+			if rec.trajFirstEstMs > 0 && !r.progressReport {
 				// The same residual for the trajectory's own first-token
-				// estimate, when one was recorded for this placement.
+				// estimate, when one was recorded for this placement. Under
+				// --fluidserve-progress-source=report it is taken from the
+				// reported first token instead (below).
 				r.noteTrajDelayLocked(instanceID, realised-rec.trajFirstEstMs)
 			}
 			// Published so that "is the first-token estimate right" can be
@@ -773,6 +805,7 @@ func (r *requestRegistry) reconcile(
 					{Name: "cell", Value: cell},
 				}).Inc()
 		}
+		r.noteReportedFirstTokenLocked(instanceID, rec)
 		rec.lastJ = j
 		prof := r.lengths.forTier(rec.tier)
 		if !r.exactResidency && prof != nil && prof.survivalAt(j) < fsRetireSurvival {
@@ -995,6 +1028,12 @@ func (r *requestRegistry) liveViewLocked(rec *dispatchRecord, j int, nowMs int64
 		dispatchedMs: rec.dispatchedMs,
 
 		chargedPrefill: rec.chargedPrefill,
+
+		arrivalMs:       rec.firstSeenMs,
+		ttftMs:          rec.ttftMs,
+		perTokMs:        spec.perTokMs,
+		budgetE2E:       spec.mode == budgetE2E,
+		estFirstTokenMs: rec.decodeStartMs,
 	}
 }
 

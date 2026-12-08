@@ -37,6 +37,17 @@ type GatewayConfig struct {
 	// alter /release, so with the scheduler flags off nothing else changes.
 	NotifyCompletion bool
 
+	// NotifyProgress (research ticket C4, 2026-12-08): send the scheduler
+	// /progress reports of each request's streaming progress -- when its first
+	// output token passed through the gateway and how many output tokens have
+	// been relayed -- once at the first token and then batched every
+	// ProgressReportInterval while the count changes. Read by FluidServe's
+	// v0.7-alpha trajectory under --fluidserve-progress-source=report; no
+	// other scheduler code reads it, so with the scheduler flag at its default
+	// nothing else changes.
+	NotifyProgress         bool
+	ProgressReportInterval time.Duration
+
 	configManager *property.ConfigManager
 
 	EnableLogInput bool
@@ -79,6 +90,12 @@ func (c *GatewayConfig) AddConfigFlags(flags *pflag.FlagSet) {
 	flags.DurationVar(&c.WaitSchedulingRetryInterval, "wait-scheduling-retry-interval", 1000*time.Millisecond, "retry interval while waiting free tokens")
 	flags.BoolVar(&c.NotifyCompletion, "notify-completion", false,
 		"send the scheduler a /complete notice when each request's response ends (exact residency tracking)")
+	flags.BoolVar(&c.NotifyProgress, "notify-progress", false,
+		"send the scheduler /progress reports (first output token time, cumulative output tokens) "+
+			"at each request's first token and batched every --progress-report-interval (exact "+
+			"progress for FluidServe --fluidserve-progress-source=report)")
+	flags.DurationVar(&c.ProgressReportInterval, "progress-report-interval", 100*time.Millisecond,
+		"interval of the batched /progress reports under --notify-progress")
 	flags.BoolVar(&c.ForwardTokens, "forward-tokens", true, "whether forward tokens to scheduler")
 
 	flags.BoolVar(&c.EnableLogInput, "enable-log-input", false, "enable log input or not")

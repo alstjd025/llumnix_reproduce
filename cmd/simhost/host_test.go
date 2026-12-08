@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"k8s.io/klog/v2"
+
+	"llumnix/pkg/scheduler/policy"
 )
 
 func TestMain(m *testing.M) {
@@ -75,6 +77,15 @@ type simInstance struct {
 
 func runScenario(t *testing.T, h *host) []string {
 	t.Helper()
+	return runScenarioWith(t, h, false)
+}
+
+// runScenarioWith runs the scenario; with progress, the gateway model also
+// sends the progress op as the gateway's --notify-progress does: a request's
+// report at its first token, and every 100 ms the requests whose token count
+// changed since their last report.
+func runScenarioWith(t *testing.T, h *host, progress bool) []string {
+	t.Helper()
 	var log []string
 	send := func(msg map[string]any) reply {
 		b, err := json.Marshal(msg)
@@ -108,6 +119,9 @@ func runScenario(t *testing.T, h *host) []string {
 	}
 	const endMs, arrivalEvery = 20_000, 40
 	n := 0
+	firstMs := map[string]int64{} // first-token time per request (progress)
+	sent := map[string]int{}      // tokens in the last report per request
+	var active []*simReq          // requests with a first token, not completed
 	for now := int64(0); now <= endMs; now += 10 {
 		if now%50 == 0 {
 			for _, in := range insts {
@@ -117,7 +131,15 @@ func runScenario(t *testing.T, h *host) []string {
 					r.produced++
 					if r.produced >= r.outLen {
 						send(map[string]any{"op": "complete", "t_ms": now, "id": r.id})
+						delete(firstMs, r.id)
 						continue
+					}
+					if progress && r.produced == 1 {
+						firstMs[r.id] = now
+						sent[r.id] = 1
+						active = append(active, r)
+						send(map[string]any{"op": "progress", "t_ms": now, "reports": []map[string]any{
+							{"id": r.id, "first_token_ms": now, "tokens": 1}}})
 					}
 					kept = append(kept, r)
 				}
@@ -138,6 +160,25 @@ func runScenario(t *testing.T, h *host) []string {
 					"step_duration":                            30.0,
 				}})
 				in.placed = nil
+			}
+		}
+		if progress && now%100 == 0 {
+			var reps []map[string]any
+			still := active[:0]
+			for _, r := range active {
+				ft, ok := firstMs[r.id]
+				if !ok {
+					continue // completed
+				}
+				still = append(still, r)
+				if r.produced > sent[r.id] {
+					reps = append(reps, map[string]any{"id": r.id, "first_token_ms": ft, "tokens": r.produced})
+					sent[r.id] = r.produced
+				}
+			}
+			active = still
+			if len(reps) > 0 {
+				send(map[string]any{"op": "progress", "t_ms": now, "reports": reps})
 			}
 		}
 		if now%arrivalEvery == 0 && now < endMs-5000 {
@@ -288,4 +329,95 @@ func TestTrajectoryShadowArmDecidesLikeV062(t *testing.T) {
 	}
 	traj := countDecisions(runScenario(t, newTestHost(t, "fluidserve_v07a", 7)))
 	t.Logf("v0.62 %v, trajectory %v, shadow agreement samples %.0f", countDecisions(v062), traj, agree)
+}
+
+// The progress op is what the scheduler's /progress handler does
+// (policy.ApplyProgress): first_token_ms arrives in simulated ms and is shifted
+// by the host's epoch like every other simulated time; complete drops the
+// record; a report without an id or with a negative field is an error, and an
+// unknown op still is.
+func TestProgressOpRecordsReports(t *testing.T) {
+	h := newTestHost(t, "fluidserve_v07a_report", 1)
+	ok := func(line string) {
+		t.Helper()
+		if r := h.handle([]byte(line)); r.OK == nil || !*r.OK {
+			t.Fatalf("%s: %+v", line, r)
+		}
+	}
+	bad := func(line string) {
+		t.Helper()
+		if r := h.handle([]byte(line)); r.OK == nil || *r.OK {
+			t.Fatalf("%s was accepted: %+v", line, r)
+		}
+	}
+	ok(`{"op":"progress","t_ms":100,"reports":[{"id":"a","first_token_ms":90,"tokens":1},{"id":"b","first_token_ms":95,"tokens":3}]}`)
+	ft, n, found := policy.ProgressOf("a")
+	if !found || ft != 90+h.epochMs || n != 1 {
+		t.Fatalf("a: first %d tokens %d found %v; want first %d tokens 1", ft, n, found, 90+h.epochMs)
+	}
+	ok(`{"op":"progress","t_ms":200,"reports":[{"id":"a","first_token_ms":90,"tokens":4}]}`)
+	if _, n, _ := policy.ProgressOf("a"); n != 4 {
+		t.Fatalf("a: tokens %d, want 4", n)
+	}
+	ok(`{"op":"progress","t_ms":200,"reports":[]}`)
+	ok(`{"op":"complete","t_ms":300,"id":"a"}`)
+	if _, _, found := policy.ProgressOf("a"); found {
+		t.Fatalf("complete did not drop the progress record")
+	}
+	if _, _, found := policy.ProgressOf("b"); !found {
+		t.Fatalf("b was dropped")
+	}
+	bad(`{"op":"progress","t_ms":300,"reports":[{"first_token_ms":90,"tokens":1}]}`)
+	bad(`{"op":"progress","t_ms":300,"reports":[{"id":"c","first_token_ms":-1,"tokens":1}]}`)
+	bad(`{"op":"progress","t_ms":300,"reports":[{"id":"c","first_token_ms":1,"tokens":-1}]}`)
+	bad(`{"op":"progress","t_ms":299,"reports":[]}`) // time went backwards
+	bad(`{"op":"no-such-op","t_ms":400}`)
+}
+
+// With progress reports flowing, the shadow arm reading them still decides
+// exactly as v0.62 (with and without reports), and the deciding arm that reads
+// them answers every call without an error.
+func TestProgressReportsKeepTheV062Decisions(t *testing.T) {
+	v062 := runScenario(t, newTestHost(t, "fluidserve_v061", 7))
+	for _, tc := range []struct {
+		arm      string
+		progress bool
+	}{{"fluidserve_v061", true}, {"fluidserve_v07a_shadow", true}, {"fluidserve_v07a_shadow_report", true},
+		{"fluidserve_v07a_shadow_report", false}} {
+		got := runScenarioWith(t, newTestHost(t, tc.arm, 7), tc.progress)
+		if len(got) != len(v062) {
+			t.Fatalf("%s (progress %v): run lengths differ: %d vs %d", tc.arm, tc.progress, len(got), len(v062))
+		}
+		for i := range got {
+			if got[i] != v062[i] {
+				t.Fatalf("%s (progress %v): decision changed at call %d: %q vs %q", tc.arm, tc.progress, i, got[i], v062[i])
+			}
+		}
+	}
+	m, err := fluidserveMetrics()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var classSamples float64
+	for k, v := range m {
+		if strings.HasPrefix(k, "scheduler_fluidserve_traj_progress_class_total") {
+			classSamples += v
+		}
+	}
+	if classSamples == 0 {
+		t.Fatalf("the estimate-versus-report comparison recorded nothing")
+	}
+	first := runScenarioWith(t, newTestHost(t, "fluidserve_v07a_report", 7), true)
+	second := runScenarioWith(t, newTestHost(t, "fluidserve_v07a_report", 7), true)
+	c := countDecisions(first)
+	if c["error"] > 0 || c["route"] == 0 {
+		t.Fatalf("report arm: %v", c)
+	}
+	for i := range first {
+		if first[i] != second[i] {
+			t.Fatalf("report arm is not deterministic at call %d", i)
+		}
+	}
+	est := countDecisions(runScenarioWith(t, newTestHost(t, "fluidserve_v07a", 7), true))
+	t.Logf("v0.62 %v; trajectory on the estimate %v; trajectory on reports %v", countDecisions(v062), est, c)
 }

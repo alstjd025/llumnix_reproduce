@@ -358,6 +358,11 @@ type FullModeSchedulingConfig struct {
 	FluidserveTrajSlack    string
 	FluidserveTrajDeadline string
 	FluidserveTrajRouting  string
+	// FluidserveProgressSource (research ticket C4, 2026-12-08): where the
+	// trajectory reads each resident request's first-token time and output
+	// token count. estimate = the registry's step-counter inference; report =
+	// the gateway's /progress reports (gateway --notify-progress).
+	FluidserveProgressSource string
 
 	// The vLLM router cache_aware baseline. Defaults are that package's, not the
 	// SGLang original's -- see the note on VllmCacheThreshold below.
@@ -1069,6 +1074,17 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"i x per-token budget (rule 2b); arrival = arrival + first-token budget + i x per-token "+
 			"budget (rule 2a, the ladder95 scorer's ladder; default since 2026-12-08, user decision, because under 2b a "+
 			"request that has not produced its first token has zero slack and blocks every prefill chunk behind it).")
+	flags.StringVar(&c.FluidserveProgressSource, "fluidserve-progress-source", "estimate",
+		"FluidServe v0.7-alpha (research ticket C4): where the trajectory path reads each resident "+
+			"request's first-token time and output-token count, which set its accumulated slack, whether "+
+			"it is decoding or still queued, and the token count its survival is conditioned on. "+
+			"estimate = inferred from the engine's step counter (steps since dispatch minus expected "+
+			"prefill steps and steps seen waiting; first token = the decision instant at which progress "+
+			"was first seen). report = the gateway's /progress reports (gateway --notify-progress): the "+
+			"reported first-token time and the last reported token count, not extrapolated; a request "+
+			"with no report yet falls back to the estimate and is counted in "+
+			"scheduler_fluidserve_traj_progress_fallback_total. The v0.62 path never reads reports, so "+
+			"with --fluidserve-trajectory and --fluidserve-traj-shadow off this flag changes nothing.")
 	flags.StringVar(&c.FluidserveTrajRouting, "fluidserve-traj-routing", "loss",
 		"FluidServe v0.7-alpha: ranking of the feasible set. loss = least capacity loss, "+
 			"max(KV use, GPU-time use) in instance-milliseconds, ties by instance id; v062 = the "+

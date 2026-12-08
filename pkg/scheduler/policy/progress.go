@@ -1,0 +1,195 @@
+package policy
+
+import (
+	"sync"
+
+	"llumnix/pkg/clock"
+	"llumnix/pkg/metrics"
+	"llumnix/pkg/types"
+)
+
+// progressTracker is the record of each request's streaming progress as the
+// gateway reports it on /progress (gateway --notify-progress; research ticket
+// C4, 2026-12-08): when the first output token passed through the gateway and
+// how many output tokens it has relayed, with the scheduler-clock time at which
+// the report arrived.
+//
+// Why it exists. FluidServe's registry infers a resident request's progress
+// from the engine's step counter: tokens produced j = steps since dispatch -
+// expected prefill steps - steps seen waiting, and the first-token time is the
+// decision instant at which j > 0 was first seen (fluidserve_registry.go
+// reconcile). The dispatch step can be ~0.5 s stale, a prefix hit shortens the
+// real prefill, and the first-token instant is detected one status write plus
+// one CMS pull late, so the accumulated slack the v0.7-alpha trajectory spends
+// is overstated (review 2026-12-07, state mismatches S3 and S4). The gateway
+// relays every response, so it knows both exactly; the remaining error is the
+// report interval, and it is in the direction of counting fewer tokens than
+// were produced (a smaller slack, a more conservative judgment).
+//
+// The record is kept SEPARATE from the registry's dispatch records on purpose:
+// the v0.62 path reads only the registry's own fields, so a scheduler that
+// receives reports but runs with --fluidserve-progress-source=estimate makes
+// exactly the decisions it made before. Only the trajectory path with
+// --fluidserve-progress-source=report reads these values for decisions; the
+// estimate-versus-report error metrics read them in either mode.
+//
+// Semantics:
+//   - tokens only grow: a report with a smaller count than the stored one (two
+//     reports delivered out of order, each sent from its own goroutine) leaves
+//     the count, and the time it was reported, as they were;
+//   - the first-token time is the first non-zero one received and is not
+//     changed afterwards (the gateway's value for a request is fixed);
+//   - a report for a request whose completion notice has already arrived is
+//     dropped, so a report that overtakes /complete cannot resurrect a record;
+//   - CompleteRequest drops the record; records older than
+//     progressMaxAgeMs are swept as a backstop for a lost completion notice.
+type progressTracker struct {
+	mu          sync.Mutex
+	byID        map[string]progressRecord
+	lastSweepMs int64
+}
+
+// progressRecord is one request's latest reported progress.
+type progressRecord struct {
+	// firstTokenMs is the reported first-token time on the scheduler's clock
+	// (the gateway reports Unix ms; the simulator host adds its epoch), 0 when
+	// no first token has been reported.
+	firstTokenMs int64
+	// tokens is the largest cumulative output-token count reported.
+	tokens int64
+	// reportedAtMs is when the report that set tokens arrived (scheduler clock).
+	reportedAtMs int64
+}
+
+const (
+	// Same backstop as the residency tracker's: no request in these workloads
+	// outlives it.
+	progressMaxAgeMs     = residencyMaxAgeMs
+	progressSweepEveryMs = residencySweepEveryMs
+)
+
+var globalProgress = &progressTracker{byID: map[string]progressRecord{}}
+
+// Progress is the process-wide tracker, written by the scheduler service's
+// /progress handler (and by the simulator host's "progress" op, which calls the
+// same ApplyProgress) and read by the FluidServe policy.
+func Progress() *progressTracker { return globalProgress }
+
+// ApplyProgress is what the scheduler's /progress handler does with one
+// notice. cmd/simhost calls it for its "progress" op so that the simulated
+// path and the deployed one are the same code.
+func ApplyProgress(n *types.ProgressNotice) {
+	if n == nil {
+		return
+	}
+	globalProgress.report(n.Reports)
+}
+
+// CompleteRequest is what the scheduler's /complete handler does: the
+// residency record leaves (residency.go) and the progress record is dropped.
+// The progress part changes no decision of any policy that does not read
+// progress reports.
+func CompleteRequest(id string) {
+	Residency().Complete(id)
+	globalProgress.forget(id)
+}
+
+func (t *progressTracker) report(reports []types.ProgressReport) {
+	if len(reports) == 0 {
+		return
+	}
+	now := clock.NowMillis()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.sweepLocked(now)
+	accepted, stale, late := 0, 0, 0
+	for _, r := range reports {
+		if r.Id == "" {
+			continue
+		}
+		if Residency().Completed(r.Id) {
+			late++
+			continue
+		}
+		rec, ok := t.byID[r.Id]
+		if !ok {
+			rec = progressRecord{}
+		}
+		if rec.firstTokenMs == 0 && r.FirstTokenMs > 0 {
+			rec.firstTokenMs = r.FirstTokenMs
+		}
+		if !ok || r.Tokens > rec.tokens {
+			rec.tokens = r.Tokens
+			rec.reportedAtMs = now
+			accepted++
+		} else {
+			stale++
+		}
+		t.byID[r.Id] = rec
+	}
+	for _, c := range []struct {
+		outcome string
+		n       int
+	}{{"accepted", accepted}, {"not_newer", stale}, {"after_completion", late}} {
+		if c.n > 0 {
+			metrics.Counter("scheduler_progress_reports_total",
+				metrics.Labels{{Name: "outcome", Value: c.outcome}}).Add(c.n)
+		}
+	}
+}
+
+// get returns the latest report for id; ok is false when none has arrived.
+func (t *progressTracker) get(id string) (progressRecord, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	rec, ok := t.byID[id]
+	return rec, ok
+}
+
+// size is the number of requests with a record. The decision path uses it to
+// skip all report lookups on a scheduler that receives no reports.
+func (t *progressTracker) size() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.byID)
+}
+
+func (t *progressTracker) forget(id string) {
+	if id == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.byID, id)
+}
+
+// sweepLocked drops records not updated for progressMaxAgeMs, at most once per
+// progressSweepEveryMs.
+func (t *progressTracker) sweepLocked(now int64) {
+	if now-t.lastSweepMs < progressSweepEveryMs {
+		return
+	}
+	t.lastSweepMs = now
+	for id, rec := range t.byID {
+		if now-rec.reportedAtMs > progressMaxAgeMs {
+			delete(t.byID, id)
+		}
+	}
+	metrics.Gauge("scheduler_progress_records", metrics.Labels{}).Set(float64(len(t.byID)))
+}
+
+// reset empties the tracker (tests and ResetForSimulation).
+func (t *progressTracker) reset() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.byID = map[string]progressRecord{}
+	t.lastSweepMs = 0
+}
+
+// ProgressOf returns the latest reported progress of a request: first-token
+// time (scheduler clock, 0 when none) and token count; ok is false when no
+// report is held. Read-only; for tests and diagnostics.
+func ProgressOf(id string) (firstTokenMs, tokens int64, ok bool) {
+	rec, ok := globalProgress.get(id)
+	return rec.firstTokenMs, rec.tokens, ok
+}

@@ -945,6 +945,16 @@ func (h *RequestStateManagementHooks) OnPostRequest(req *types.RequestContext) {
 			h.balancer.Release(req, &req.SchedulingCtx.SchedulingResults[i])
 		}
 	}
+	// --notify-progress: stop reporting this request's progress before the
+	// completion notice, so no batched report for it is sent after /complete
+	// (the scheduler drops one that is anyway).
+	if h.gateway.config.NotifyProgress {
+		if n, ok := h.balancer.(interface {
+			NotifyProgressEnd(*types.RequestContext)
+		}); ok {
+			n.NotifyProgressEnd(req)
+		}
+	}
 	// --notify-completion: the response has ended either way, so the request no
 	// longer occupies its instance. Independent of the release logic above.
 	if h.gateway.config.NotifyCompletion {
@@ -953,6 +963,21 @@ func (h *RequestStateManagementHooks) OnPostRequest(req *types.RequestContext) {
 		}); ok {
 			n.NotifyComplete(req)
 		}
+	}
+}
+
+// OnFirstOutputToken (types.FirstOutputTokenHooks) runs when the handler has
+// relayed the request's first output token. Under --notify-progress it sends
+// the request's first /progress report at once and starts including it in the
+// batched reports (research ticket C4).
+func (h *RequestStateManagementHooks) OnFirstOutputToken(req *types.RequestContext) {
+	if !h.gateway.config.NotifyProgress {
+		return
+	}
+	if n, ok := h.balancer.(interface {
+		NotifyProgressStart(*types.RequestContext)
+	}); ok {
+		n.NotifyProgressStart(req)
 	}
 }
 
