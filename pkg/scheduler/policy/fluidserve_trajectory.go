@@ -1341,6 +1341,10 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 	var decoding, queued []*trajMember
 	kvReg, nReg := 0.0, 0.0
 	kvAtEngine, nAtEngine := 0.0, 0.0
+	// lastChunkAtEngine sums, over the members at the engine without a first
+	// token, the size of their final prompt chunk at the charged prefill
+	// (trajHiddenPrefill below).
+	lastChunkAtEngine := 0.0
 	inflightPrompt := 0.0
 	// Prompt weights of members a report has moved to the decode batch since
 	// the status, by where the status had them (report mode only).
@@ -1433,6 +1437,14 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 			m.weight = m.promptKv
 			kvAtEngine += m.promptKv
 			nAtEngine++
+			if p.cfg.progressSource == progressSourceReport {
+				// Without a first-token report the request has not produced
+				// a token, so a prompt the engine shows as fully scheduled is
+				// in a batch not yet executed (trajHiddenPrefill). The
+				// estimate mode cannot tell that from a registry lagging a
+				// request that already decodes, and is left as it was.
+				lastChunkAtEngine += trajLastChunk(r.chargedPrefill, in.chunk)
+			}
 			queued = append(queued, m)
 		}
 	}
@@ -1461,6 +1473,8 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 	if movedWaiting > 0 || movedRunning > 0 {
 		trajRemoveMovedPending(in, queued, movedWaiting, movedRunning)
 	}
+	// After the removal, which shares out the engine's own figures only.
+	trajHiddenPrefill(in, lastChunkAtEngine)
 	// In-flight requests this registry does not know (another scheduler's, or
 	// a record already retired) stay in the queue at the local account's whole
 	// prompt, since nothing better is known about them.
@@ -1554,6 +1568,56 @@ func trajReportedPlacement(f *instanceFlux, r *liveRequest, pg trajProgress) int
 func trajNoteAfterStatus(instance, atStatus string) {
 	metrics.Counter("scheduler_fluidserve_traj_progress_after_status_total",
 		metrics.Labels{{Name: "instance", Value: instance}, {Name: "at_status", Value: atStatus}}).Inc()
+}
+
+// trajHiddenBatches is how many scheduled batches can be in flight at an engine
+// status: under vLLM V1 async scheduling the batch executing and the next one,
+// already scheduled (the status is pushed after schedule()).
+const trajHiddenBatches = 2
+
+// trajLastChunk is the size of the final chunk of a prompt of `charged`
+// uncomputed tokens cut into chunks of `chunk`: the part of it that can be
+// scheduled but not yet executed when an engine status is taken.
+func trajLastChunk(charged, chunk float64) float64 {
+	if charged <= 0 || chunk <= 0 {
+		return 0
+	}
+	return charged - chunk*math.Max(0, math.Ceil(charged/chunk-1e-9)-1)
+}
+
+// trajHiddenPrefill adds to the queued prefill the prompt tokens the engine
+// status cannot show (step-forecast investigation 2026-12-08).
+//
+// vLLM V1 advances num_computed_tokens when it SCHEDULES a chunk, and the
+// status collector counts a running request's uncomputed prompt only while
+// num_computed_tokens < num_prompt_tokens (status_collector.py:266-305; BLIS
+// sim/llumnixstatus/status.go updateRunning). A request whose final chunk is
+// scheduled but has not executed yet therefore appears in neither
+// num_uncomputed_tokens_* figure and is counted as a running decode, while the
+// step carrying that chunk is the one the engine is executing (or executes
+// next). Before this, such a request was an at-engine member placed at a zero
+// share of a zero running-prefill figure: its chunk cost nothing, the step
+// that took hundreds of milliseconds was forecast as a decode-only step, and
+// the trajectory ran short by the prefill share of engine time (SIM-10 stage
+// 1: 14 % on the three instances with long prompts, 3 % on the chat
+// instance, with the decode law within 3 % on prefill-free intervals).
+//
+// The registry knows which members are at the engine without a first token
+// but not which of them the figure covers (a request still mid-prompt is in
+// it), so the running-prefill figure is taken as max(engine figure, the sum of
+// the members' final chunks at their charged prefill), bounded by the batches
+// that can be in flight. The max undercounts when hidden and visible members
+// coexist, never double counts a visible member, and leaves an instance whose
+// figure already covers its members unchanged.
+func trajHiddenPrefill(in *trajInput, lastChunks float64) {
+	if lastChunks <= 0 || in.chunk <= 0 {
+		return
+	}
+	hidden := math.Min(lastChunks, trajHiddenBatches*in.chunk)
+	if extra := hidden - in.pendingRunning; extra > 0 {
+		in.pendingRunning += extra
+		in.pending += extra
+	}
 }
 
 // trajRemoveMovedPending takes out of the engine's queued-prefill figures the
