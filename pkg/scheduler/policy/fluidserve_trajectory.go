@@ -1342,6 +1342,9 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 	kvReg, nReg := 0.0, 0.0
 	kvAtEngine, nAtEngine := 0.0, 0.0
 	inflightPrompt := 0.0
+	// Prompt weights of members a report has moved to the decode batch since
+	// the status, by where the status had them (report mode only).
+	movedWaiting, movedRunning := 0.0, 0.0
 	// Progress per member: the registry's estimate, or under
 	// --fluidserve-progress-source=report the gateway's last report
 	// (fluidserve_progress.go). The lookup is skipped entirely on a scheduler
@@ -1361,6 +1364,45 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 			slackFirstNow: pg.slackFirst, slackArrivalNow: pg.slackArrival,
 		}
 		switch {
+		case pg.fromReport:
+			// Under --fluidserve-progress-source=report with a first-token
+			// report. The report can be newer than the engine status the other
+			// facts here come from (the status is up to one pull interval old,
+			// the first-token report a few ms), so the status's view of the
+			// request is used only where the report does not contradict it.
+			// See trajReportedPlacement.
+			switch trajReportedPlacement(f, r, pg) {
+			case trajReportedPreempted:
+				m.queued, m.started = true, true
+				m.weight = m.promptKv + float64(m.j)
+				queued = append(queued, m)
+			case trajReportedInFlight:
+				// Not in the status at all: its prompt is in the CMS local
+				// account (f.localPending), not in the engine's counters.
+				decoding = append(decoding, m)
+				inflightPrompt += m.promptKv
+				trajNoteAfterStatus(f.id, "in_flight")
+			case trajReportedWasWaiting:
+				// Waiting at the status, decoding since: its prompt is in the
+				// engine's waiting-prefill figure, and it is not in the
+				// running decode counters.
+				decoding = append(decoding, m)
+				movedWaiting += m.promptKv
+				trajNoteAfterStatus(f.id, "waiting")
+			case trajReportedWasPrefilling:
+				// In the running list at the status, still computing its
+				// prompt: in the running counters (subtracted as before),
+				// and its uncomputed prompt in the running-prefill figure.
+				decoding = append(decoding, m)
+				kvReg += m.promptKv + float64(m.j)
+				nReg++
+				movedRunning += m.promptKv
+				trajNoteAfterStatus(f.id, "running_prefill")
+			default:
+				decoding = append(decoding, m)
+				kvReg += m.promptKv + float64(m.j)
+				nReg++
+			}
 		case pg.decoding && !r.waiting:
 			decoding = append(decoding, m)
 			kvReg += m.promptKv + float64(m.j)
@@ -1416,6 +1458,9 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 		return queued[a].id < queued[b].id
 	})
 	in.members = append(decoding, queued...)
+	if movedWaiting > 0 || movedRunning > 0 {
+		trajRemoveMovedPending(in, queued, movedWaiting, movedRunning)
+	}
 	// In-flight requests this registry does not know (another scheduler's, or
 	// a record already retired) stay in the queue at the local account's whole
 	// prompt, since nothing better is known about them.
@@ -1454,8 +1499,116 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 	return in
 }
 
+// Where a member with a first-token report goes (trajInputFor, report mode).
+const (
+	trajReportedDecoding      = iota // decoding at the status too
+	trajReportedPreempted            // decoding before the status, waiting at it
+	trajReportedInFlight             // dispatched since the status
+	trajReportedWasWaiting           // waiting at the status, first token after it
+	trajReportedWasPrefilling        // running prefill at the status, first token after it
+)
+
+// trajReportedPlacement classifies a member whose first token has been
+// reported (pg.fromReport) against the engine status of the flux.
+//
+// r.waiting is the waiting set of the status stamped f.statusTsMs; the
+// first-token report is usually newer. A request listed waiting is therefore
+// taken as preempted (vLLM V1 recompute preemption) only when its first token
+// is older than the status: it had produced tokens and the status then showed
+// it back in the waiting queue. When the first token is at or after the status
+// time, the status simply predates it: the request left the waiting queue,
+// was scheduled and produced its first token after the status was written
+// (review state mismatch S5), and it is decoding and holds its KV.
+//
+// Whatever the status said, a request decoding now leaves a stale copy of its
+// prompt in the queued-prefill figures of that status: in the CMS local
+// account when it was in flight, in the engine's waiting prefills when it was
+// waiting, in the engine's running prefills when it was in the running list
+// without its first token. The caller removes those copies (inflightPrompt and
+// trajRemoveMovedPending), and adds to the running-counter subtraction only the
+// requests the status counted there.
+//
+// Both clocks are the scheduler's in the simulator (the host adds the same
+// epoch to status timestamps and first-token times); in deployment the status
+// timestamp is the engine pod's clock and the first-token time the gateway
+// pod's, and their skew shifts this comparison by the same amount.
+func trajReportedPlacement(f *instanceFlux, r *liveRequest, pg trajProgress) int {
+	afterStatus := pg.firstTokenMs >= f.statusTsMs
+	switch {
+	case f.inflight[r.id]:
+		return trajReportedInFlight
+	case r.waiting && !afterStatus:
+		return trajReportedPreempted
+	case r.waiting:
+		return trajReportedWasWaiting
+	case afterStatus:
+		return trajReportedWasPrefilling
+	default:
+		return trajReportedDecoding
+	}
+}
+
+// trajNoteAfterStatus counts, per trajectory build, the members a first-token
+// report moved into the decode batch against the status:
+// scheduler_fluidserve_traj_progress_after_status_total{instance, at_status}.
+func trajNoteAfterStatus(instance, atStatus string) {
+	metrics.Counter("scheduler_fluidserve_traj_progress_after_status_total",
+		metrics.Labels{{Name: "instance", Value: instance}, {Name: "at_status", Value: atStatus}}).Inc()
+}
+
+// trajRemoveMovedPending takes out of the engine's queued-prefill figures the
+// share of the members that were queued at the status and are decoding now.
+// The engine reports only totals, so the share is the one buildTrajectory's
+// placement would have given them: in.pendingRunning is shared among the
+// at-engine members by prompt weight, the rest of in.pending among the other
+// non-exact queued members by weight; a moved member's part of each pool is
+// its prompt over the pool's weight with it included.
+func trajRemoveMovedPending(in *trajInput, queued []*trajMember, movedWaiting, movedRunning float64) {
+	wRun, wWait := movedRunning, movedWaiting
+	for _, m := range queued {
+		if m.exact {
+			continue
+		}
+		if m.atEngine {
+			wRun += m.weight
+		} else {
+			wWait += m.weight
+		}
+	}
+	run := math.Max(0, math.Min(in.pendingRunning, in.pending))
+	wait := math.Max(0, in.pending-run)
+	subRun, subWait := 0.0, 0.0
+	if wRun > 0 {
+		subRun = run * movedRunning / wRun
+	}
+	if wWait > 0 {
+		subWait = wait * movedWaiting / wWait
+	}
+	in.pendingRunning = math.Max(0, in.pendingRunning-subRun)
+	in.pending = math.Max(0, in.pending-subRun-subWait)
+}
+
 // trajBaseOf returns the instance's trajectory without q, built once per flux
-// (one engine status and one dispatch version).
+// (one engine status and one dispatch version), and under
+// --fluidserve-progress-source=report rebuilt as well whenever a progress
+// report has changed the tracker since it was built.
+//
+// Why the extra rebuild. The flux cache key (fluidserve.go flux) is the engine
+// step and this scheduler's dispatch version; a /progress report changes
+// neither, so without it a first-token report 50 ms after a status would reach
+// no decision until the next status pull (500 ms) or the next placement on the
+// instance, and the members' slacks, computed at the build instant, would be
+// reused unchanged at every later decision, larger than the truth by the time
+// since the build. Rebuilding only the trajectory (not the flux) keeps every
+// v0.62 figure, which the flux carries, exactly as it was. The version is the
+// tracker's, not per instance, so a report anywhere rebuilds every instance's
+// trajectory at its next use; with reports every interval per active request
+// the staleness of the slacks is bounded by the report interval and the time
+// between decisions, not by the status interval. The estimate mode keeps the
+// per-flux build (its inputs change only with the flux).
+//
+// scheduler_fluidserve_traj_base_age_ms_total / _base_uses_total{instance}
+// record, per use, how old the trajectory is at the decision.
 func (p *fluidserveDispatchPolicy) trajBaseOf(f *instanceFlux, nowMs int64) *trajectory {
 	trajSlotInit.Lock()
 	if f.traj == nil {
@@ -1466,9 +1619,27 @@ func (p *fluidserveDispatchPolicy) trajBaseOf(f *instanceFlux, nowMs int64) *tra
 	trajSlotInit.Unlock()
 	slot.mu.Lock()
 	defer slot.mu.Unlock()
+	reportMode := p.cfg.progressSource == progressSourceReport
+	var progVer uint64
+	if reportMode {
+		progVer = Progress().version()
+		if slot.base != nil && slot.progVer != progVer {
+			slot.base = nil
+		}
+	}
+	if slot.base != nil {
+		lbl := metrics.Labels{{Name: "instance", Value: f.id}}
+		metrics.Counter("scheduler_fluidserve_traj_base_uses_total", lbl).Inc()
+		if age := nowMs - slot.buildMs; age > 0 {
+			metrics.Counter("scheduler_fluidserve_traj_base_age_ms_total", lbl).Add(int(age))
+		}
+	}
 	if slot.base == nil {
 		in := p.trajInputFor(f, nowMs)
 		slot.base = buildTrajectory(in, nil, trajDefaultGrid)
+		slot.buildMs, slot.progVer = nowMs, progVer
+		metrics.Counter("scheduler_fluidserve_traj_base_uses_total",
+			metrics.Labels{{Name: "instance", Value: f.id}}).Inc()
 		lbl := metrics.Labels{{Name: "instance", Value: f.id}}
 		nq, anon := 0, 0.0
 		for _, m := range in.members {
@@ -1549,6 +1720,10 @@ func (p *fluidserveDispatchPolicy) trajForecastNote(f *instanceFlux, base *traje
 type trajSlot struct {
 	mu   sync.Mutex
 	base *trajectory
+	// buildMs is the decision instant base was built at; progVer the progress
+	// tracker's version then (report mode only).
+	buildMs int64
+	progVer uint64
 }
 
 var trajSlotInit sync.Mutex

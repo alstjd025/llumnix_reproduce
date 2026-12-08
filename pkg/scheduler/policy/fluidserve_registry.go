@@ -744,6 +744,22 @@ func (r *requestRegistry) reconcile(
 				// --fluidserve-progress-source=report it is taken from the
 				// reported first token instead (below).
 				r.noteTrajDelayLocked(instanceID, realised-rec.trajFirstEstMs)
+			} else if rec.trajFirstEstMs > 0 && !rec.trajResidualDone && !Progress().receivedAny() {
+				// Report mode, but this scheduler has never received a
+				// progress report (gateway without --notify-progress, or
+				// simulator without BLIS_POLICY_PROGRESS=1): the step-counter
+				// residual is used as in estimate mode, so judgment C's
+				// batch-delay correction does not freeze at its prior. NOT
+				// per request: with reports flowing, the step counter
+				// regularly shows progress BEFORE the request's real first
+				// token (stale dispatch step, review state mismatch S3; seen
+				// in the 60-arrival synthetic run of 2026-12-08), and taking
+				// its residual there would displace the exact sample the
+				// report gives a few ms later.
+				rec.trajResidualDone = true
+				r.noteTrajDelayLocked(instanceID, realised-rec.trajFirstEstMs)
+				metrics.Counter("scheduler_fluidserve_traj_residual_without_report_total",
+					metrics.Labels{{Name: "instance", Value: instanceID}}).Inc()
 			}
 			// Published so that "is the first-token estimate right" can be
 			// answered from a run instead of by joining the client's records

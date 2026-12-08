@@ -205,9 +205,19 @@ and change no decision. Every other policy ignores them.
 The gateway sends a request's report at once when its first token passes, then
 batches every `--progress-report-interval` (100 ms) the requests whose count
 changed, and nothing after the response ends. A simulator reproducing it sends
-the first-token report at the step end that produced the first token, and the
-batches at its own report interval (BLIS: `BLIS_POLICY_PROGRESS=1`,
-`BLIS_POLICY_PROGRESS_MS`).
+the first-token report when the client receives the first token (BLIS: the end
+of the step that sampled it plus the output-token processing time, the instant
+BLIS stamps as the first-token time), and the batches at its own report
+interval, counting only the tokens the client has received by the batch instant
+(BLIS: `BLIS_POLICY_PROGRESS=1`, `BLIS_POLICY_PROGRESS_MS`).
+
+Under `--fluidserve-progress-source=report` a report newer than the instance's
+engine status overrides the status's view of that request: a request the status
+lists as waiting, in the running list without output, or not yet (in flight) is
+put in the decode batch once its first token is reported after the status time,
+and its stale prompt is taken out of the status's queued-prefill figures. The
+trajectory is rebuilt whenever a report changes the tracker. Both are in
+`fluidserve_trajectory.go` (`trajReportedPlacement`, `trajBaseOf`).
 
 ### `tick`
 

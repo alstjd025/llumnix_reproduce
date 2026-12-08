@@ -22,9 +22,14 @@ import (
 // real prefill, and the first-token instant is detected one status write plus
 // one CMS pull late, so the accumulated slack the v0.7-alpha trajectory spends
 // is overstated (review 2026-12-07, state mismatches S3 and S4). The gateway
-// relays every response, so it knows both exactly; the remaining error is the
-// report interval, and it is in the direction of counting fewer tokens than
-// were produced (a smaller slack, a more conservative judgment).
+// relays every response, so it knows both exactly. What remains: the count
+// lags by the report interval (fewer tokens than produced: a smaller j and a
+// smaller slack, the conservative direction); the trajectory built from a
+// report is reused until the next report changes the tracker, and its slacks
+// are as of the build, so between reports they are larger than the truth by
+// the time since the build (the permissive direction; trajBaseOf); and in
+// deployment the first-token time is the gateway pod's clock while the slack
+// subtracts the scheduler pod's, so their skew shifts every reported slack.
 //
 // The record is kept SEPARATE from the registry's dispatch records on purpose:
 // the v0.62 path reads only the registry's own fields, so a scheduler that
@@ -47,6 +52,14 @@ type progressTracker struct {
 	mu          sync.Mutex
 	byID        map[string]progressRecord
 	lastSweepMs int64
+	// ver counts the reports that changed a record (a new first-token time or
+	// a larger count). The trajectory rebuilds on a change under
+	// --fluidserve-progress-source=report (trajBaseOf). Never reset, so a
+	// trajectory cached before a reset cannot match a later version by chance.
+	ver uint64
+	// received is true once any report with an id has been applied since the
+	// last reset (report mode's residual fallback, fluidserve_registry.go).
+	received bool
 }
 
 // progressRecord is one request's latest reported progress.
@@ -111,19 +124,26 @@ func (t *progressTracker) report(reports []types.ProgressReport) {
 			late++
 			continue
 		}
+		t.received = true
 		rec, ok := t.byID[r.Id]
 		if !ok {
 			rec = progressRecord{}
 		}
+		changed := false
 		if rec.firstTokenMs == 0 && r.FirstTokenMs > 0 {
 			rec.firstTokenMs = r.FirstTokenMs
+			changed = true
 		}
 		if !ok || r.Tokens > rec.tokens {
 			rec.tokens = r.Tokens
 			rec.reportedAtMs = now
 			accepted++
+			changed = true
 		} else {
 			stale++
+		}
+		if changed {
+			t.ver++
 		}
 		t.byID[r.Id] = rec
 	}
@@ -152,6 +172,21 @@ func (t *progressTracker) size() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return len(t.byID)
+}
+
+// version is the number of reports so far that changed a record.
+func (t *progressTracker) version() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.ver
+}
+
+// receivedAny reports whether any report has been applied since the last
+// reset.
+func (t *progressTracker) receivedAny() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.received
 }
 
 func (t *progressTracker) forget(id string) {
@@ -184,6 +219,7 @@ func (t *progressTracker) reset() {
 	defer t.mu.Unlock()
 	t.byID = map[string]progressRecord{}
 	t.lastSweepMs = 0
+	t.received = false
 }
 
 // ProgressOf returns the latest reported progress of a request: first-token

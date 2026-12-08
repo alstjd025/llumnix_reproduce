@@ -57,6 +57,12 @@ type host struct {
 	// status with the same update_id updates only timestamp and schedulable.
 	updateIDs map[string]int32
 	instances map[string]bool
+
+	// progressOps counts the progress ops received, so that main can warn
+	// when an arm deciding on reports (--fluidserve-progress-source=report)
+	// received none: the simulator was run without BLIS_POLICY_PROGRESS=1,
+	// and every decision then fell back to the estimate.
+	progressOps int
 }
 
 func newHost(cfg *options.SchedulerConfig, epochMs, pullPhaseMs, seed int64) (*host, error) {
@@ -221,6 +227,7 @@ func (h *host) handle(line []byte) reply {
 			}
 			reports[i] = r
 		}
+		h.progressOps++
 		policy.ApplyProgress(&types.ProgressNotice{GatewayId: "simhost", Reports: reports})
 		return okReply()
 	case "metrics":

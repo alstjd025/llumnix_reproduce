@@ -44,6 +44,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, "simhost:", err)
 		os.Exit(1)
 	}
+	if cfg.FluidserveProgressSource == "report" && h.progressOps == 0 {
+		// On stderr directly: the policy's own klog warning is discarded
+		// unless --sim-log. Decisions are not affected by this message.
+		fmt.Fprintln(os.Stderr, "simhost: WARNING: --fluidserve-progress-source=report but no progress op "+
+			"was received (simulator run without BLIS_POLICY_PROGRESS=1?); every decision used the estimate")
+	}
 }
 
 type simOptions struct {

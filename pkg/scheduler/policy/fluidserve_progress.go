@@ -2,6 +2,9 @@ package policy
 
 import (
 	"math"
+	"sync/atomic"
+
+	"k8s.io/klog/v2"
 
 	"llumnix/pkg/metrics"
 )
@@ -24,13 +27,24 @@ import (
 // registry's step-counter inference (liveRequest.j, .decoding, .slackDecodeMs,
 // .slackLadderMs). With report they come from the last /progress report of the
 // request: decoding = a first-token time has been reported; j = the last
-// reported token count, NOT extrapolated to the decision instant (the
-// remaining error is the tokens produced since that report, which makes j and
-// the slack smaller than the truth, the conservative direction); the slacks
-// are the same formulas with the reported first-token time and j. A request
-// with no first-token report keeps the estimate's three values, and that
-// fallback is counted (scheduler_fluidserve_traj_progress_fallback_total,
-// labelled by what the estimate said).
+// reported token count, NOT extrapolated to the decision instant (the tokens
+// produced since that report make j and the slack smaller than the truth, the
+// conservative direction); the slacks are the same formulas with the reported
+// first-token time and j, evaluated at the instant the trajectory is built.
+// The trajectory is rebuilt whenever a report changes the tracker
+// (trajBaseOf), and between two rebuilds a decision reuses slacks that are
+// larger than the truth by the time since the build (the permissive
+// direction). So the error is NOT only the report interval and NOT only
+// conservative: it is the report lag (conservative) plus the reuse age
+// (permissive), recorded as scheduler_fluidserve_traj_base_age_ms_total.
+// Where the report is newer than the engine status the member's place is
+// decided by trajReportedPlacement (fluidserve_trajectory.go).
+//
+// A request with no first-token report keeps the estimate's three values, and
+// that fallback is counted (scheduler_fluidserve_traj_progress_fallback_total,
+// labelled by what the estimate said). Whether "no report" should instead be
+// read as "no first token yet" is an open decision (2026-12-08 review of this
+// path, kept as implemented until the user decides).
 //
 // The liveRequest values are not modified: the v0.62 path reads them, and it
 // must decide exactly as before whatever this flag says.
@@ -41,6 +55,9 @@ type trajProgress struct {
 	j                         int
 	slackFirst, slackArrival  float64
 	fromReport, fallbackEstim bool
+	// firstTokenMs is the reported first-token time (scheduler clock) when
+	// fromReport.
+	firstTokenMs int64
 }
 
 // trajProgressOf returns r's progress for the trajectory and publishes the
@@ -68,6 +85,9 @@ func (p *fluidserveDispatchPolicy) trajProgressOf(instance string, r *liveReques
 		est := "queued"
 		if r.decoding {
 			est = "decoding"
+			if !haveReports {
+				warnReportModeWithoutReports()
+			}
 		}
 		metrics.Counter("scheduler_fluidserve_traj_progress_fallback_total",
 			metrics.Labels{{Name: "instance", Value: instance}, {Name: "estimate", Value: est}}).Inc()
@@ -80,9 +100,27 @@ func (p *fluidserveDispatchPolicy) trajProgressOf(instance string, r *liveReques
 		// the gateway sends the first report when that token passes.
 		j = 1
 	}
-	out.decoding, out.j, out.fromReport = true, j, true
+	out.decoding, out.j, out.fromReport, out.firstTokenMs = true, j, true, rec.firstTokenMs
 	out.slackFirst, out.slackArrival = reportedSlacks(r, rec.firstTokenMs, j, nowMs)
 	return out
+}
+
+// warnedNoReports makes warnReportModeWithoutReports log once per process.
+var warnedNoReports atomic.Bool
+
+// warnReportModeWithoutReports is called when report mode builds a trajectory
+// with a member the estimate already sees decoding (so a first token passed at
+// least one status ago) while the tracker holds no report at all: the gateway
+// runs without --notify-progress, or the simulator without
+// BLIS_POLICY_PROGRESS=1. Such a run decides on the estimate throughout and is
+// neither the estimate arm nor the report arm; the fallback counter shows it
+// too, but only to someone who looks.
+func warnReportModeWithoutReports() {
+	if warnedNoReports.CompareAndSwap(false, true) {
+		klog.Warning("FluidServe: --fluidserve-progress-source=report but no progress report has been " +
+			"received while a resident request is already decoding; is the gateway running with " +
+			"--notify-progress (simulator: BLIS_POLICY_PROGRESS=1)? Deciding on the estimate.")
+	}
 }
 
 // reportedSlacks is liveViewLocked's decoding branch with the reported
@@ -107,9 +145,14 @@ func reportedSlacks(r *liveRequest, firstTokenMs int64, j int, nowMs int64) (fir
 //	    S5 of the 2026-12-07 review: the estimate keeps a request queued until
 //	    a status shows progress);
 //	scheduler_fluidserve_traj_progress_j_{samples,over,under}_total{instance}
-//	    for members both call decoding: count, sum of (estimated j - reported
-//	    j) where positive, and sum of (reported j - estimated j) where positive
-//	    (S3);
+//	    for members both call decoding: count, sum of (estimated j + 1 -
+//	    reported j) where positive, and sum of (reported j - estimated j - 1)
+//	    where positive (S3). The + 1 is a difference of definitions, not an
+//	    error: the estimate j = steps since dispatch - prefill steps - stalled
+//	    steps counts decode steps AFTER the first token, because the last
+//	    prefill step samples the first token (fluidserve_registry.go
+//	    reconcile), while the reported count includes the first token. Without
+//	    it every member would show one token "under";
 //	scheduler_fluidserve_traj_progress_report_age_ms_total{instance}
 //	    sum over the same members of the age of the report at the decision.
 //
@@ -130,7 +173,7 @@ func trajCompareProgress(instance string, r *liveRequest, rec progressRecord, ha
 	if !r.decoding || !hasFirst {
 		return
 	}
-	d := int64(r.j) - rec.tokens
+	d := trajEstimateJDiff(r.j, rec.tokens)
 	metrics.Counter("scheduler_fluidserve_traj_progress_j_samples_total", lbl).Inc()
 	if d > 0 {
 		metrics.Counter("scheduler_fluidserve_traj_progress_j_over_total", lbl).Add(int(d))
@@ -140,6 +183,13 @@ func trajCompareProgress(instance string, r *liveRequest, rec progressRecord, ha
 	if age := nowMs - rec.reportedAtMs; age > 0 {
 		metrics.Counter("scheduler_fluidserve_traj_progress_report_age_ms_total", lbl).Add(int(age))
 	}
+}
+
+// trajEstimateJDiff is estimated count - reported count for a member both call
+// decoding, with the estimate's j (decode steps after the first token) turned
+// into a count by adding the first token.
+func trajEstimateJDiff(estimateJ int, reportedTokens int64) int64 {
+	return int64(estimateJ) + 1 - reportedTokens
 }
 
 // noteReportedFirstTokenLocked runs in reconcile for every record (r.mu
@@ -152,7 +202,10 @@ func trajCompareProgress(instance string, r *liveRequest, rec progressRecord, ha
 //     estimate, instead of at the instant the step counter first showed
 //     progress, which adds one status write and one CMS pull to every sample
 //     (review state mismatch S16). Only for placements the trajectory
-//     estimated (trajFirstEstMs > 0).
+//     estimated (trajFirstEstMs > 0). When this scheduler has never received
+//     any report, reconcile samples the step-counter residual instead (as in
+//     estimate mode) and marks the record done, so a later report does not
+//     add a second sample.
 //  2. In either mode, once the registry has its own first-token estimate
 //     (decodeStartMs), the difference estimate - report is published:
 //     scheduler_fluidserve_progress_first_token_{samples,late_ms,early_ms}_total
