@@ -105,6 +105,20 @@ arms:
   fsxdual: FluidServe v0.61 (D3, 사용량 문턱 dual)
   fsxdual62: FluidServe v0.62 (v0.61 + 빈 인스턴스의 문턱을 0으로)
 
+# 시뮬레이션 run의 정책 이름(2026-12-08). 시뮬레이션 run 디렉토리 이름은 요청 표를 만든 "실측 run" 이름에
+# __sim_<tag>를 붙인 것이라, 이름에서 읽은 arm은 그 실측 run의 정책이지 시뮬레이터에서 돈 정책이 아니다.
+# 태그가 여기 있으면 이 이름을 쓰고, 없으면 "[SIM] <태그>"로 표시한다(실측 arm 이름을 빌려 쓰지 않는다).
+# 실제로 돈 정책 인자는 각 run 디렉토리의 sim_manifest.json에 있다.
+sim_tag_labels:
+  sim09v62: FluidServe v0.62
+  sim09no5: FluidServe v0.62, 판정 5(사용량 문턱) 끔
+  sim10pre: FluidServe v0.62 (SIM-10 동일성 사전 확인)
+  sim10se: FluidServe v0.62 결정 + v0.7-alpha 궤적 옆 계산 (진행 정보 추정)
+  sim10sr: FluidServe v0.62 결정 + v0.7-alpha 궤적 옆 계산 (진행 정보 보고)
+  sim10sr2: FluidServe v0.62 결정 + v0.7-alpha 궤적 옆 계산 (보고, 숨은 마지막 chunk 수정 후)
+  sim10d0: FluidServe v0.7-alpha (숨은 마지막 chunk 수정 전)
+  sim10d1: FluidServe v0.7-alpha (숨은 마지막 chunk 수정 후)
+
 # 클래스별 SLO 예산(논문 Table 2). tier는 스케줄러 결정 로그의 tier= 값이 어느 클래스인지를 정한다
 # (--fluidserve-class-budgets 25:decode:75,50:decode,100:decode — tier 키는 예산이 아니라 클래스 이름표다).
 classes:

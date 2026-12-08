@@ -59,6 +59,13 @@ def exclusion_reasons(name, rows=None):
     return [why for key, why in rows if key and key in name]
 
 
+def sim_label(tag):
+    """시뮬레이션 run의 표시 이름. run 이름 앞부분은 요청 표를 만든 실측 run이라 그 arm은 시뮬레이터에서 돈
+    정책이 아니다(SIM-09의 판정 5를 끈 run이 v0.62로 표시되던 문제, 2026-12-08). config의 sim_tag_labels에
+    있으면 그 이름, 없으면 태그를 그대로 보인다."""
+    return "[SIM] " + ((CFG.get("sim_tag_labels") or {}).get(tag) or tag)
+
+
 def parse_name(name):
     """시뮬레이션 run이면 접미사를 떼고 실측 run과 같은 규칙으로 읽은 뒤, sim·sim_tag·sim_of(실측 run 이름)를 더하고
     arm 표시 이름 앞에 [SIM]을 붙인다. 그래서 비교 화면에서 같은 arm의 실측 run과 한 칸으로 섞이지 않는다."""
@@ -73,7 +80,7 @@ def parse_name(name):
     rest = g["rest"]
     return dict(
         date=g["date"], time=g["time"], session=g["session"], arm=g["arm"],
-        arm_label=("[SIM] " if sm else "") + arm_label(g["arm"]),
+        arm_label=sim_label(sim["sim_tag"]) if sm else arm_label(g["arm"]),
         workload=re.sub(r"_?rpm_\d+$", "", rest) or None,
         rpm=int(rpm.group(1)) if rpm else None,
         rate=int(rpm.group(1)) / 60.0 if rpm else None,

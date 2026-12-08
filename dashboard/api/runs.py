@@ -119,7 +119,7 @@ def summary_nowait(name, info):
 
 _FAMILIES = [("fs", "FluidServe"), ("polyserve", "PolyServe"), ("slot", "Llumnix SLO"), ("llmd", "llm-d"),
              ("loadbalance", "Llumnix"), ("vllm", "vLLM*")]
-_VERSION = re.compile(r"v\d+(?:\.\d+)*(?:-후보\d+)?")
+_VERSION = re.compile(r"v\d+(?:\.\d+)*(?:-(?:후보\d+|alpha|beta))?")
 
 
 def _family_version_model(r, cfg):
