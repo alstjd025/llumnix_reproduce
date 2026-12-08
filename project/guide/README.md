@@ -12,3 +12,4 @@
 - v0.61 파일의 코드 행 번호는 바깥 저장소 브랜치 `exp177-dual` 커밋 `1a8ca1e`(worktree `/home/nxclab/tools/wt-exp177-dual`) 기준이다. v0.61의 결정 경로는 `3ba37e7`과 같다.
 - **v0.62 파일은 2026-12-01 시점이다.** 실험 점수는 `evidence.md` §10~§13과 EXP-180 절에서 옮겼다. 8·10절의 scheduler 카운터 값과 클래스별 유효 인스턴스 수는 2026-12-01 코드 검토에서 run 파일을 읽어 집계한 값이라 아직 `evidence.md`에 없다. 코드 행 번호는 같은 worktree의 브랜치 `exp180-v062` 커밋 `4983f00`(아직 원격에 없음) 기준이다.
 - 브라우저에서 파일을 바로 열어도 된다(글꼴만 Google Fonts에서 받는다). 게시본을 고치려면 이 파일을 고친 뒤 같은 링크로 다시 게시한다.
+- **v0.7-alpha 해설** `fluidserve-v0.7-alpha-guide.html` (2026-12-08): 궤적 판정 A~D, capacity 손실 routing, SIM-10 결과와 원인(20절). 게시본 https://claude.ai/artifact/QKbp1KoaDAinVFWQFYdqsX

@@ -15,6 +15,8 @@ v0.7-alpha 1차 구현의 네 관점 검토에서 나온 우려다(검토 기록
 ## 지금까지 알게 된 것
 - 2026-12-08 사용자 결정: 늦은 요청은 판정 A(prefill 간섭)에서만 빼고 판정 B(속도)에는 남긴다. 판정 D는 인스턴스 전체 KV라 원래 포함된다. 구현 `e886603`, 시험 `TestTrajectoryLateRequestsStayInJudgmentB`.
 
+- 2026-12-08 SIM-10 진단: **나타남, admitted 하락의 주원인.** 판정 A가 각 요청의 여유를 한 번 다 쓰게 두고 다 쓴 요청은 늦은 요청으로 판정 A에서 빠지며, 그 뒤 prefill 빈도를 제한하는 판정이 없다(판정 B 거절 0건). 평가당 늦은 요청 수 v0.7-alpha 59.3, v0.62 0.62. 근거: diagnosis.md 원인 1. 수정 후보 1a(slack 모드 all/none), 1b(늦은 요청이 있는 인스턴스는 추가 prefill 허용 0).
+
 ## 다음에 할 일
 - 시뮬레이터에서 늦은 요청 수(`traj_late_excluded_total`)와 대기열 길이에 따른 admission을 본다. prefill 과소 예측이 보호 상실로 이어지는 문제는 남아 있다.
 
