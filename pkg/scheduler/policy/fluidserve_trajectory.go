@@ -122,7 +122,7 @@ func normaliseTrajConfig(cfg *fluidserveConfig) error {
 		cfg.trajSlack = trajSlackPrefill
 	}
 	if cfg.trajDeadline == "" {
-		cfg.trajDeadline = trajDeadlineFirst
+		cfg.trajDeadline = trajDeadlineArrival
 	}
 	if cfg.trajRouting == "" {
 		cfg.trajRouting = trajRoutingLoss
@@ -1086,7 +1086,25 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 		// Step 0: excluded if already late on the trajectory without q.
 		sBase := slackAtEntry(base, m, base.entryMs[i], prm.deadline)
 		if !math.IsInf(sBase, 1) && sBase < base.D(entry)-trajEps {
+			// Already late: the queue ahead of q alone delays this request past
+			// its slack, so the prefill-interference test (A, or the prefill part
+			// of the cumulative and mean checks) cannot protect it any more and is
+			// skipped. Its pace is still protected: judgment B holds it to its
+			// nominal per-token budget over its life on the decode-only steps, in
+			// every slack mode. Dropping it from B as well (the first version)
+			// made admission easier the longer the queue grew, because a longer
+			// queue makes more residents late (review finding 21, user decision
+			// 2026-12-08).
 			v.lateExcluded++
+			if ok, _ := meanOK(tq, tq.rows[i], m.nominalMs, true); !ok {
+				if !v.failB {
+					v.bindB = m.id
+				}
+				v.failB = true
+				if ok, _ := meanOK(base, tq.rows[i], m.nominalMs, true); !ok {
+					v.bBaseFail = true
+				}
+			}
 			continue
 		}
 		sQ := slackAtEntry(tq, m, tq.entryMs[i], prm.deadline)

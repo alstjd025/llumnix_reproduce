@@ -382,13 +382,32 @@ func TestTrajectoryLateRequestsAreExcluded(t *testing.T) {
 	assert.Equal(t, 1, v.lateExcluded, "w is hit by w2's chunk with or without q")
 }
 
+// A late request is skipped by judgment A only; judgment B still holds it to
+// its nominal budget (user decision 2026-12-08, review finding 21). A 1 ms
+// budget cannot be met by any step, so a late request with it must refuse q
+// through B, in every slack mode, where the first version let q through.
+func TestTrajectoryLateRequestsStayInJudgmentB(t *testing.T) {
+	q := arrivalMember("q", 100, 2000, 100, 2000)
+	for _, slack := range []string{trajSlackPrefill, trajSlackAll, trajSlackNone} {
+		prm := trajParams{slack: slack, deadline: trajDeadlineArrival, prefillRaw: 2000}
+		in := trajTestInput(4000,
+			decodingMember("late", 1, 100, 1000, 50, 300),
+			decodingMember("ok", 50, 2000, 1000, 50, 300))
+		v := judgeOn(in, q, prm, trajDefaultGrid)
+		assert.Equal(t, 1, v.lateExcluded, slack)
+		assert.True(t, v.failB, "%s: %v", slack, v.failed())
+		assert.Equal(t, "late", v.bindB, slack)
+		assert.True(t, v.bBaseFail, "%s: it fails B without q too", slack)
+	}
+}
+
 // (f) ------------------------------------------------------------------------
 
 func TestTrajectoryConfigIsValidated(t *testing.T) {
 	cfg := fluidserveConfig{}
 	require.NoError(t, normaliseTrajConfig(&cfg))
 	assert.Equal(t, trajSlackPrefill, cfg.trajSlack)
-	assert.Equal(t, trajDeadlineFirst, cfg.trajDeadline)
+	assert.Equal(t, trajDeadlineArrival, cfg.trajDeadline)
 	assert.Equal(t, trajRoutingLoss, cfg.trajRouting)
 	for _, bad := range []fluidserveConfig{
 		{trajSlack: "some"}, {trajDeadline: "last"}, {trajRouting: "count"},

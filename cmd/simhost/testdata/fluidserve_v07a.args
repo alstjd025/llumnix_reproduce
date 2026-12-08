@@ -36,5 +36,5 @@
 --exact-progress=true
 --fluidserve-trajectory=true
 --fluidserve-traj-slack prefill
---fluidserve-traj-deadline first
+--fluidserve-traj-deadline arrival
 --fluidserve-traj-routing loss

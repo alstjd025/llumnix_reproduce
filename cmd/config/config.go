@@ -1064,10 +1064,11 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"budget over its life (D3 recommendation); all = one cumulative check per request over the "+
 			"whole trajectory, prefill steps included, replacing A and B; none = mean rule, judgment B "+
 			"with prefill time included against min(nominal budget, remaining allowance), no A.")
-	flags.StringVar(&c.FluidserveTrajDeadline, "fluidserve-traj-deadline", "first",
+	flags.StringVar(&c.FluidserveTrajDeadline, "fluidserve-traj-deadline", "arrival",
 		"FluidServe v0.7-alpha: the deadline ladder slack is measured on. first = first-token time + "+
 			"i x per-token budget (rule 2b); arrival = arrival + first-token budget + i x per-token "+
-			"budget (rule 2a, the ladder95 scorer's ladder).")
+			"budget (rule 2a, the ladder95 scorer's ladder; default since 2026-12-08, user decision, because under 2b a "+
+			"request that has not produced its first token has zero slack and blocks every prefill chunk behind it).")
 	flags.StringVar(&c.FluidserveTrajRouting, "fluidserve-traj-routing", "loss",
 		"FluidServe v0.7-alpha: ranking of the feasible set. loss = least capacity loss, "+
 			"max(KV use, GPU-time use) in instance-milliseconds, ties by instance id; v062 = the "+
