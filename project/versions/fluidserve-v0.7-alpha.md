@@ -16,8 +16,8 @@
 |---|---|
 | 브랜치 / worktree | `v07-alpha` (기반 `simhost-v062` `a32c2b5` = v0.62 정책 + `cmd/simhost`) / `/home/nxclab/tools/wt-v07a` |
 | 시뮬레이터용 정책 host | `/home/nxclab/tools/staging/simhost-v07a-r2` md5 `2a95ee20180b53b8e3ca486b6f7e7b3f` (커밋 `4dcfbcc`, 검토 수정 반영). 1차 구현 `simhost-v07a-r1` md5 `fb57025c1ce7d52eea1c0f5f1e6c2ff6` (`0cad66a`) |
-| 지금 바이너리 | 정책 host `simhost-v07a-r5` md5 `ca1acc4e6040de3d9d82f22612f6f82f` (`0429281`: 진행 정보 보고 경로 포함, `--fluidserve-progress-source estimate|report`). BLIS `blis-v07a-progress-r2` md5 `6fe372b9279bca44661ed1534cd53320` (별도 clone `/home/nxclab/tools/blis-v07a` 브랜치 `v07a-progress` `1fdd420c`, 기준 `6c0c603e`; 진행 보고·실제 상태 기록 옵션은 기본 꺼짐) |
-| 커밋 | `f1bfed9` 플래그, `094ecaf` 구현, `a394cf2` 단위 시험, `0cad66a` simhost arm, `4dcfbcc` 검토 수정, `e886603` 사용자 결정 반영, `ef859da`·`0429281` 진행 정보 보고(C4) |
+| 지금 바이너리 | 정책 host `simhost-v07a-r8` md5 `cf81215f4e75dc57f02ca745d7e8a0a4` (`c73346c`: 판정 D와 routing 손실 KV 항을 물리 KV로, 대기 요청 prompt KV를 prefill step부터). BLIS `blis-v07a-progress-r2` md5 `6fe372b9279bca44661ed1534cd53320` |
+| 커밋 | `f1bfed9` 플래그, `094ecaf` 구현, `a394cf2` 단위 시험, `0cad66a` simhost arm, `4dcfbcc` 검토 수정, `e886603` 사용자 결정 반영, `ef859da`·`0429281` 진행 정보 보고(C4), `15d7c96` 보고 없는 요청 = 첫 토큰 전, `4ed328e` 숨은 마지막 chunk(B7), `c73346c` 물리 KV 판정 D(C10) |
 | 검토 기록 | [fluidserve-v0.7-alpha-review-20261207.md](fluidserve-v0.7-alpha-review-20261207.md): 지적 30건(4개 관점), 확인 27·결정 필요 3·반박 0, 상태 불일치 17곳, 사용자 결정 D-1~D-13 |
 | 실측 스케줄러 바이너리 | 아직 없음 |
 
