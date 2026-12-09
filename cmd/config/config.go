@@ -1068,7 +1068,13 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"prefill interference only and judgment B holds every request to its nominal per-token "+
 			"budget over its life (D3 recommendation); all = one cumulative check per request over the "+
 			"whole trajectory, prefill steps included, replacing A and B; none = mean rule, judgment B "+
-			"with prefill time included against min(nominal budget, remaining allowance), no A.")
+			"with prefill time included against min(nominal budget, remaining allowance), no A; "+
+			"merged = one judgment per request with prefill and decode together, replacing A and B: "+
+			"the expected time to produce its remaining tokens, prefill-carrying steps included, within "+
+			"remaining tokens x per-token budget + its slack at its first decode step (a request whose "+
+			"required pace is below the empty-instance step is excluded as unachievable); merged-cap = "+
+			"merged with the slack capped at zero (slack gained ahead of the ladder is not used, a "+
+			"deficit still is).")
 	flags.StringVar(&c.FluidserveTrajDeadline, "fluidserve-traj-deadline", "arrival",
 		"FluidServe v0.7-alpha: the deadline ladder slack is measured on. first = first-token time + "+
 			"i x per-token budget (rule 2b); arrival = arrival + first-token budget + i x per-token "+
