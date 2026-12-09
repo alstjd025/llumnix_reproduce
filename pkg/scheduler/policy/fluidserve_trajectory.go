@@ -79,9 +79,14 @@ import (
 //	        prompt, plus the measured batch-delay correction, within q's
 //	        first-token budget. Requests behind q are behind it first-come
 //	        first-served and are not counted.
-//	D       memory: the peak expected KV over the trajectory within the pool
-//	        (KV that admitted requests grow into, concern C1), beside the v0.62
-//	        test on the KV held now (--fluidserve-kv-price=stock).
+//	D       memory: the peak expected PHYSICAL KV over the trajectory within
+//	        the engine's physical pool (KV that admitted requests grow into,
+//	        concern C1): the prefix blocks shared now, held constant, plus
+//	        each request's private blocks (prompt minus prefix hit, plus the
+//	        tokens it generates), counted from the step its prefill chunks are
+//	        scheduled and freed with its survival (2026-12-09; before, the
+//	        logical KV against the pool over the sharing ratio). Beside it the
+//	        v0.62 test on the KV held now (--fluidserve-kv-price=stock).
 //
 // The usage-threshold judgment (v0.62 judgment 5, the lambda / mu prices of
 // fluidserve_price.go) and its sort key take no part when this path decides.
@@ -282,6 +287,21 @@ type trajMember struct {
 	// before the waiting queue, so these go first.
 	exact, atEngine bool
 
+	// privPrompt is the part of the prompt this request holds in KV blocks of
+	// its own, not shared with any other request through the prefix cache:
+	// the prompt minus the prefix hit its placement predicted
+	// (dispatchRecord.chargedPrefill), valid when privKnown. Without it the
+	// whole prompt is taken as private. Read only by the physical KV
+	// trajectory (judgment D and the routing loss's KV term).
+	privPrompt float64
+	privKnown  bool
+	// kvAfterStatus: the request holds KV now but did not at the engine status
+	// the physical figure comes from (report mode: its first token was
+	// reported after a status that had it in flight or waiting), so its
+	// private blocks are not inside in.kvPhysical and are not subtracted when
+	// the shared part is derived from that figure.
+	kvAfterStatus bool
+
 	// Slack at the build instant per deadline rule; +Inf when not measurable.
 	slackFirstNow, slackArrivalNow float64
 
@@ -413,6 +433,31 @@ type trajInput struct {
 	buildMs        int64
 
 	kvCapacity, kvPhysical, sharing float64
+	// blockSize is the engine's KV block size in tokens; <= 1 means no
+	// rounding (the tests that do not test rounding).
+	blockSize float64
+	// hiddenRunning is the part of pendingRunning that trajHiddenPrefill added
+	// for final prompt chunks already scheduled (their KV blocks are already
+	// allocated) but not yet executed.
+	hiddenRunning float64
+}
+
+// trajDefaultBlockSize is vLLM's default KV block size on CUDA, used when the
+// instance metadata does not report one.
+const trajDefaultBlockSize = 16
+
+// blk rounds a request's private KV up to whole KV blocks, in tokens. The
+// prefix cache shares only whole blocks, so a request's private region starts
+// at a block boundary and its private tokens occupy ceil(tokens / block)
+// blocks.
+func (in *trajInput) blk(tokens float64) float64 {
+	if tokens <= 0 {
+		return 0
+	}
+	if in.blockSize <= 1 {
+		return tokens
+	}
+	return math.Ceil(tokens/in.blockSize-1e-9) * in.blockSize
 }
 
 type trajStep struct{ tokens, extra float64 }
@@ -424,6 +469,10 @@ type trajCell struct {
 	k0, w, np int
 	extra     float64
 	n, kv     float64
+	// phys is the mean over the cell's steps of the expected PHYSICAL KV the
+	// members hold privately (blocks, in tokens), without the shared base;
+	// see trajectory.sharedBase and physPrefill.
+	phys float64
 }
 
 // trajSample is one member's share of one cell: sw is the expected fraction of
@@ -465,6 +514,22 @@ type trajectory struct {
 	notAlive []float64
 
 	unpredictable bool
+
+	// The physical KV trajectory (judgment D and the routing loss's KV term).
+	// segS/segE: each member's segment of the prefill queue in queue tokens
+	// (both 0 for a member that is not queued); physP: the private prompt
+	// tokens per request (privatePrompt); physConst: the anonymous member's
+	// private KV with no request count; physA0: the private prompt blocks a
+	// queued member already holds at the build instant (non-zero only for a
+	// member the engine is prefilling); physTail: the queue tokens over which
+	// the rest is allocated. sharedBase: the physical KV no member holds
+	// privately, constant over the trajectory. qSegS/qSegE and qPhys (per
+	// cell, mean over the cell's steps) are q's.
+	segS, segE, physP, physConst, physA0, physTail []float64
+	sharedBase                                     float64
+	qSegS, qSegE                                   float64
+	qPhys                                          []float64
+
 	// suffix holds the suffix sums of steps[].extra. It is filled by the
 	// builders (finishSuffix) before a trajectory is published, never lazily:
 	// the trajectory without q is cached per flux and read by every candidate
@@ -523,7 +588,23 @@ func (t *trajectory) ensureCells(endStep int) {
 
 // contribute adds a member's expected decode load to the cells it is alive in
 // and returns its row of samples.
-func (t *trajectory) contribute(m *trajMember, entry, life int) trajRow {
+//
+// It also adds the member's expected PHYSICAL private KV while it decodes:
+// per request, physBase (its private prompt plus the tokens produced before
+// its first decode step) plus the tokens produced since, rounded up to whole
+// blocks, weighted by the same survival as the logical KV (a request that
+// finishes frees its private blocks); physConst is the anonymous member's
+// count-less part. sink, when not nil, receives the same per-cell amounts
+// (q's own physical KV, read by the routing loss).
+//
+// Two units on purpose. The logical KV (c.kv) feeds the step-time law f(k):
+// attention in each decoding request reads its whole context, prefix-shared
+// tokens included, so the cost follows the logical count. The physical KV
+// (c.phys) is what occupies the block pool: a prefix block shared by several
+// requests is stored once, and a newly generated token is never shared (one
+// logical token is one physical token).
+func (t *trajectory) contribute(m *trajMember, entry, life int, physBase, physConst float64,
+	sink []float64) trajRow {
 	if life <= 0 {
 		return trajRow{}
 	}
@@ -555,8 +636,181 @@ func (t *trajectory) contribute(m *trajMember, entry, life int) trajRow {
 		c := &t.cells[idx]
 		c.n += m.count * sw
 		c.kv += sw * (m.count*(m.promptKv+float64(m.j)+tm) + m.constKv)
+		ph := sw * (m.count*t.in.blk(physBase+tm) + t.in.blk(physConst))
+		c.phys += ph
+		if sink != nil {
+			sink[idx] += ph
+		}
 	}
 	return row
+}
+
+// physPrefill adds a queued member's private prompt blocks over its prefill
+// phase, the steps before its first decode step. The engine allocates a
+// request's KV blocks when it schedules each chunk of its prompt (vLLM V1
+// KVCacheManager.allocate_slots in schedule()), so the member holds
+//
+//	full - min(full - a0, tail x (1 - phi(k)))
+//
+// at step k, phi(k) being the fraction of its queue segment [segS, segE) the
+// steps up to and including k process: a0 at first (zero unless the engine is
+// already prefilling it), growing chunk by chunk to full when its last chunk is
+// scheduled. For a member not yet started tail = full and this is full x
+// phi(k). A cell is read at its last prefill step: within the prefill phase the
+// allocation only grows, so that is its largest value in the cell (the
+// physical judgment errs on the full side). The share of the cell's steps in
+// the prefill phase weights it; from the first decode step on contribute
+// carries the member. No survival weight: a request cannot finish before its
+// first token.
+func (t *trajectory) physPrefill(segS, segE, full, a0, tail float64, entry int, sink []float64) {
+	if entry <= 0 || full <= 0 {
+		return
+	}
+	chunk := t.in.chunk
+	for idx := 0; idx < len(t.cells); idx++ {
+		k0, w := t.g.bounds(idx)
+		if k0 >= entry {
+			break
+		}
+		b := k0 + w
+		if b > entry {
+			b = entry
+		}
+		phi := 1.0
+		if segE > segS {
+			done := math.Min(segE, float64(b)*chunk) - segS
+			phi = math.Min(1, math.Max(0, done/(segE-segS)))
+		}
+		alloc := full - math.Min(full-a0, tail*(1-phi))
+		v := float64(b-k0) / float64(w) * t.in.blk(alloc)
+		t.cells[idx].phys += v
+		if sink != nil {
+			sink[idx] += v
+		}
+	}
+}
+
+// privatePrompt is the private prompt tokens of one request of member m: q's
+// prefill tokens (its prompt minus this instance's predicted prefix hit, at
+// least one); for a preempted member the whole prompt (vLLM V1 recompute
+// preemption freed its blocks, and on recompute it re-allocates prompt plus
+// the tokens produced, j, which physBase adds; the registry cannot see how
+// much of the prompt another resident still shares, so none is assumed); the
+// placement's prompt minus predicted hit when known; otherwise the whole
+// prompt.
+func privatePrompt(m *trajMember) float64 {
+	switch {
+	case m.arrival:
+		return math.Max(0, m.tokens)
+	case m.queued && m.started:
+		return m.promptKv
+	case m.privKnown:
+		return math.Min(m.promptKv, math.Max(0, m.privPrompt))
+	default:
+		return m.promptKv
+	}
+}
+
+// buildPhysical derives each member's physical parameters and the shared base
+// once the queue segments are known (buildTrajectory). The shared base is the
+// engine's physical KV now minus the private blocks of the members that held
+// KV at that status, floored at zero:
+//
+//   - a decoding member: private prompt + j, in whole blocks;
+//   - a member the engine is prefilling: what of its private prompt its
+//     scheduled chunks have allocated (a0, below);
+//   - the anonymous remainder: its logical KV, capped at what is left (the
+//     registry knows nothing of its prefix sharing, so none is assumed);
+//   - none for a member that is waiting, preempted, in flight, or whose KV
+//     appeared after the status (kvAfterStatus).
+//
+// ASSUMPTION: the shared base (prefix blocks held by more than one request, or
+// by a request that has since finished) stays resident for the whole
+// trajectory: no departure frees it and no arrival adds to it. A block is
+// attributed to the request whose placement computed it; a later request that
+// hit on it was charged only its uncached part, so the sum of private parts
+// counts each block once. Two consequences err on the empty side: a departing
+// request whose prompt blocks a later request still references is taken to
+// free them, and a predicted prefix hit on blocks that are cached but free
+// (vLLM keeps a finished request's blocks in the free queue, reusable by a
+// hit) is not counted when the hit makes them used again.
+func (t *trajectory) buildPhysical() {
+	in := t.in
+	n := len(t.members)
+	t.physP = make([]float64, n)
+	t.physConst = make([]float64, n)
+	t.physA0 = make([]float64, n)
+	t.physTail = make([]float64, n)
+	// The running-prefill share that trajHiddenPrefill added is already
+	// scheduled, so already allocated.
+	hiddenFrac := 0.0
+	if run := math.Min(math.Max(0, in.pendingRunning), math.Max(0, in.pending)); run > 0 {
+		hiddenFrac = math.Min(1, math.Max(0, in.hiddenRunning)/run)
+	}
+	known := 0.0
+	for i, m := range t.members {
+		if m.anon {
+			continue
+		}
+		t.physP[i] = privatePrompt(m)
+		full := t.physP[i] + float64(m.j)
+		if m.queued {
+			t.physTail[i] = full
+			if m.atEngine && !m.exact {
+				seg := t.segE[i] - t.segS[i]
+				unalloc := math.Min(full, seg*(1-hiddenFrac))
+				t.physA0[i] = full - unalloc
+				t.physTail[i] = seg
+			}
+		}
+		if m.kvAfterStatus {
+			continue
+		}
+		switch {
+		case !m.queued:
+			known += m.count * in.blk(full)
+		case m.atEngine && !m.exact:
+			known += in.blk(t.physA0[i])
+		}
+	}
+	rest := math.Max(0, in.kvPhysical-known)
+	for i, m := range t.members {
+		if !m.anon {
+			continue
+		}
+		tot := math.Min(m.count*m.promptKv+m.constKv, rest)
+		held := 0.0
+		if m.count > 0 {
+			t.physP[i] = tot / m.count
+			held = m.count * in.blk(t.physP[i])
+		} else {
+			t.physConst[i] = tot
+			held = in.blk(tot)
+		}
+		rest = math.Max(0, rest-held)
+	}
+	t.sharedBase = rest
+}
+
+// physPeak is the peak expected physical KV of the trajectory: the shared base
+// plus the largest per-cell private KV.
+func (t *trajectory) physPeak() float64 {
+	peak := 0.0
+	for i := range t.cells {
+		if t.cells[i].phys > peak {
+			peak = t.cells[i].phys
+		}
+	}
+	return t.sharedBase + peak
+}
+
+// physAt is the expected physical KV at global step k (the forecast check).
+func (t *trajectory) physAt(k int) float64 {
+	idx := t.g.cellOf(k)
+	if idx >= len(t.cells) {
+		return t.sharedBase
+	}
+	return t.sharedBase + t.cells[idx].phys
 }
 
 func (t *trajectory) fdec(c *trajCell) float64 {
@@ -636,6 +890,8 @@ func buildTrajectory(in *trajInput, q *trajMember, g trajGrid) *trajectory {
 	}
 	t := &trajectory{in: in, g: g, members: in.members}
 	t.entry = make([]int, len(in.members))
+	t.segS = make([]float64, len(in.members))
+	t.segE = make([]float64, len(in.members))
 	for _, m := range in.members {
 		m.prepare()
 	}
@@ -672,7 +928,9 @@ func buildTrajectory(in *trajInput, q *trajMember, g trajGrid) *trajectory {
 		pos := from
 		for _, m := range in.members {
 			if want(m) {
+				t.segS[m.idx] = pos
 				pos += m.weight * scale
+				t.segE[m.idx] = pos
 				t.entry[m.idx] = t.stepsFor(pos)
 			}
 		}
@@ -683,7 +941,9 @@ func buildTrajectory(in *trajInput, q *trajMember, g trajGrid) *trajectory {
 	pos := pending
 	for _, m := range in.members {
 		if m.queued && m.exact {
+			t.segS[m.idx] = pos
 			pos += math.Max(0, m.tokens)
+			t.segE[m.idx] = pos
 			t.entry[m.idx] = t.stepsFor(pos)
 		}
 	}
@@ -721,12 +981,19 @@ func buildTrajectory(in *trajInput, q *trajMember, g trajGrid) *trajectory {
 		c.np++
 		c.extra += t.steps[k].extra
 	}
+	t.buildPhysical()
 	t.rows = make([]trajRow, len(in.members))
 	for i, m := range in.members {
-		t.rows[i] = t.contribute(m, t.entry[i], m.lifeSteps())
+		t.rows[i] = t.contribute(m, t.entry[i], m.lifeSteps(),
+			t.physP[i]+float64(m.j), t.physConst[i], nil)
+		if m.queued {
+			t.physPrefill(t.segS[i], t.segE[i], t.physP[i]+float64(m.j), t.physA0[i],
+				t.physTail[i], t.entry[i], nil)
+		}
 	}
 	if q != nil {
-		t.qRow = t.contribute(q, t.qEntry, q.lifeSteps())
+		t.qSegS, t.qSegE = t.baseTokens, t.totalTokens
+		t.addArrivalPhys()
 	}
 	t.buildClasses()
 	t.computeTimes()
@@ -807,6 +1074,8 @@ func (b *trajectory) withArrival(q *trajMember) *trajectory {
 		in: b.in, g: b.g, members: b.members, entry: b.entry, rows: b.rows,
 		classes: b.classes, notAlive: b.notAlive, unpredictable: b.unpredictable,
 		baseTokens: b.baseTokens, q: q,
+		segS: b.segS, segE: b.segE, physP: b.physP, physConst: b.physConst,
+		physA0: b.physA0, physTail: b.physTail, sharedBase: b.sharedBase,
 	}
 	q.prepare()
 	t.cells = append([]trajCell(nil), b.cells...)
@@ -839,10 +1108,23 @@ func (b *trajectory) withArrival(q *trajMember) *trajectory {
 		end = trajMaxSteps
 	}
 	t.ensureCells(end)
-	t.qRow = t.contribute(q, t.qEntry, life)
+	t.qSegS, t.qSegE = b.totalTokens, t.totalTokens
+	t.addArrivalPhys()
 	t.computeTimes()
 	t.finishSuffix()
 	return t
+}
+
+// addArrivalPhys adds q's decode load and its physical private KV: its prefill
+// tokens' blocks allocated chunk by chunk over its queue segment, then its
+// prompt plus the tokens it produces over its survival. qPhys keeps q's own
+// per-cell amounts for the routing loss. The cells must already cover q's life.
+func (t *trajectory) addArrivalPhys() {
+	q := t.q
+	t.qPhys = make([]float64, len(t.cells))
+	full := privatePrompt(q) + float64(q.j)
+	t.qRow = t.contribute(q, t.qEntry, q.lifeSteps(), full, 0, t.qPhys)
+	t.physPrefill(t.qSegS, t.qSegE, full, 0, full, t.qEntry, t.qPhys)
 }
 
 // notAliveAt reads the gate table, which the trajectory with q shares with
@@ -936,8 +1218,13 @@ type trajVerdict struct {
 	bBaseFail    bool
 	lateExcluded int
 	firstTokenMs float64
-	peakKv       float64
-	poolKv       float64
+	// peakKv is the peak expected LOGICAL KV (informational: the step-time
+	// law's quantity). peakPhysKv is judgment D's quantity, the peak expected
+	// PHYSICAL KV with q (shared base included), and poolKv the physical pool
+	// it is compared against (kvCapacity; +Inf when unknown).
+	peakKv     float64
+	peakPhysKv float64
+	poolKv     float64
 	// Routing loss in instance-milliseconds and its parts.
 	loss, kvUse, gpuUse, prefillUse, decodeUse, gateUse float64
 	bindA, bindB                                        string
@@ -1203,22 +1490,32 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 		}
 	}
 
-	// D: peak expected KV against the pool in logical tokens, plus the v0.62
-	// test on the KV held now.
+	// D: the peak expected PHYSICAL KV with q against the physical pool, plus
+	// the v0.62 test on the KV held now.
+	//
+	// Until 2026-12-09 this compared the peak expected LOGICAL KV against
+	// kvCapacity / sharing, sharing being physical / logical measured now. Two
+	// defects (user decision 2026-12-09, "do it the exact way"): the division
+	// let all future growth use headroom inflated by 1 / sharing, although a
+	// newly generated token is never prefix-shared and costs one physical
+	// token; and a queued request's KV counted only from its first decode
+	// step, while the engine allocates its prompt blocks as its chunks are
+	// scheduled. The physical trajectory (buildPhysical, physPrefill,
+	// contribute) fixes both: the shared base stays as measured, each
+	// request's private blocks are counted from the step its prefill chunks
+	// are scheduled, grow by one token per decode step, and are freed with
+	// its survival. No safety factor: the capacity is the engine's pool.
 	in := tq.in
 	for i := range tq.cells {
 		if tq.cells[i].kv > v.peakKv {
 			v.peakKv = tq.cells[i].kv
 		}
 	}
+	v.peakPhysKv = tq.physPeak()
 	v.poolKv = math.Inf(1)
 	if in.kvCapacity > 0 {
-		sharing := in.sharing
-		if !(sharing > 0) {
-			sharing = 1
-		}
-		v.poolKv = in.kvCapacity / sharing
-		if v.peakKv > v.poolKv+trajEps {
+		v.poolKv = in.kvCapacity
+		if v.peakPhysKv > v.poolKv+trajEps {
 			v.failD = true
 		}
 		// The queued prefill of the trajectory without q: the engine's figure
@@ -1236,7 +1533,15 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 
 // trajLoss is the routing loss of D3 section 3, in instance-milliseconds:
 //
-//	KV use        sum_t S_q(t) (prompt_q - hit + t) f(t) / KV pool
+//	KV use        sum_k phys_q(k) f(k) / kvCapacity: q's expected private
+//	              PHYSICAL KV at step k (its prefill tokens' blocks from the
+//	              step their chunks are scheduled, then prompt_q - hit + t
+//	              over its survival S_q(t), in whole blocks; trajectory.qPhys)
+//	              over the physical pool, the same units and the same pool as
+//	              judgment D (research ticket C10: until 2026-12-09 this term
+//	              divided by the physical pool while D compared logical KV
+//	              against the pool over the sharing ratio, and it began only
+//	              at q's first decode step)
 //	GPU-time use  (a) the prefill time q adds (its prefill extras, which with
 //	                  a shared last chunk is the difference of the two
 //	                  trajectories' prefill extras)
@@ -1255,6 +1560,15 @@ func trajLoss(base, tq *trajectory, prm trajParams, v *trajVerdict) {
 	bq := q.nominalMs
 	gateOK := bq > 0 && !math.IsInf(bq, 0)
 	newKv := math.Max(0, prm.prefillRaw)
+	if in.kvCapacity > 0 {
+		// qPhys is the mean over each cell's steps, cellMs the cell's whole
+		// time, so their product is the cell's token-milliseconds.
+		for idx, ph := range tq.qPhys {
+			if ph > 0 && idx < len(tq.cellMs) {
+				v.kvUse += ph * tq.cellMs[idx] / in.kvCapacity
+			}
+		}
+	}
 	for i, s := range tq.qRow.s {
 		if s.sw <= 0 {
 			continue
@@ -1263,9 +1577,6 @@ func trajLoss(base, tq *trajectory, prm trajParams, v *trajVerdict) {
 		c := &tq.cells[idx]
 		fcell := tq.cellMs[idx] / float64(c.w)
 		wsw := s.sw * float64(c.w)
-		if in.kvCapacity > 0 {
-			v.kvUse += wsw * (newKv + s.tmid) * fcell / in.kvCapacity
-		}
 		if gateOK {
 			invGate, gateCost := tq.gateTerms(idx, bq)
 			own := in.corr * (in.cN + in.cKv*(newKv+s.tmid))
@@ -1337,6 +1648,7 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 		buildMs:        nowMs,
 		pendingRunning: f.engineRunningPending,
 		kvCapacity:     f.kvCapacity, kvPhysical: f.kvPhysical, sharing: f.sharing,
+		blockSize: f.blockSize,
 	}
 	var decoding, queued []*trajMember
 	kvReg, nReg := 0.0, 0.0
@@ -1366,6 +1678,7 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 			promptKv: float64(r.promptTokens), j: pg.j, count: 1, prof: prof,
 			oracle: r.oracleTokens, dispatchedMs: r.dispatchedMs,
 			slackFirstNow: pg.slackFirst, slackArrivalNow: pg.slackArrival,
+			privPrompt: r.chargedPrefill, privKnown: true,
 		}
 		switch {
 		case pg.fromReport:
@@ -1384,6 +1697,7 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 				// Not in the status at all: its prompt is in the CMS local
 				// account (f.localPending), not in the engine's counters.
 				decoding = append(decoding, m)
+				m.kvAfterStatus = true
 				inflightPrompt += m.promptKv
 				trajNoteAfterStatus(f.id, "in_flight")
 			case trajReportedWasWaiting:
@@ -1391,6 +1705,7 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 				// engine's waiting-prefill figure, and it is not in the
 				// running decode counters.
 				decoding = append(decoding, m)
+				m.kvAfterStatus = true
 				movedWaiting += m.promptKv
 				trajNoteAfterStatus(f.id, "waiting")
 			case trajReportedWasPrefilling:
@@ -1617,6 +1932,7 @@ func trajHiddenPrefill(in *trajInput, lastChunks float64) {
 	if extra := hidden - in.pendingRunning; extra > 0 {
 		in.pendingRunning += extra
 		in.pending += extra
+		in.hiddenRunning += extra
 	}
 }
 
@@ -1770,6 +2086,9 @@ func (p *fluidserveDispatchPolicy) trajForecastNote(f *instanceFlux, base *traje
 	if idx := prev.base.g.cellOf(d); idx < len(prev.base.cells) {
 		predKv = prev.base.cells[idx].kv
 	}
+	// The physical prediction (judgment D's quantity) against the physical KV
+	// the current status reports (num_used_gpu_tokens).
+	predPhys := prev.base.physAt(d)
 	lbl := metrics.Labels{{Name: "instance", Value: f.id},
 		{Name: "clean", Value: strconv.FormatBool(version == prev.version)}}
 	metrics.Counter("scheduler_fluidserve_traj_forecast_samples_total", lbl).Inc()
@@ -1778,6 +2097,8 @@ func (p *fluidserveDispatchPolicy) trajForecastNote(f *instanceFlux, base *traje
 	metrics.Counter("scheduler_fluidserve_traj_forecast_observed_ms_total", lbl).Add(int(elapsed + 0.5))
 	metrics.Counter("scheduler_fluidserve_traj_forecast_predicted_kv_total", lbl).Add(int(predKv + 0.5))
 	metrics.Counter("scheduler_fluidserve_traj_forecast_observed_kv_total", lbl).Add(int(f.kvEngine + 0.5))
+	metrics.Counter("scheduler_fluidserve_traj_forecast_predicted_physical_kv_total", lbl).Add(int(predPhys + 0.5))
+	metrics.Counter("scheduler_fluidserve_traj_forecast_observed_physical_kv_total", lbl).Add(int(f.kvPhysical + 0.5))
 }
 
 // trajSlot is the per-flux cache of the trajectory without q.
@@ -1870,6 +2191,13 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 		}
 		lbl := metrics.Labels{{Name: "instance", Value: f.id}}
 		metrics.Gauge("scheduler_fluidserve_traj_late_residents", lbl).Set(float64(c.traj.lateExcluded))
+		// Judgment D's two sides at this decision: the peak expected physical
+		// KV with q and the physical pool.
+		metrics.Gauge("scheduler_fluidserve_traj_peak_physical_kv", lbl).Set(c.traj.peakPhysKv)
+		if !math.IsInf(c.traj.poolKv, 0) {
+			metrics.Gauge("scheduler_fluidserve_traj_pool_physical_kv", lbl).Set(c.traj.poolKv)
+		}
+		metrics.Gauge("scheduler_fluidserve_traj_shared_base_kv", lbl).Set(base.sharedBase)
 		if c.traj.lateExcluded > 0 {
 			metrics.Counter("scheduler_fluidserve_traj_late_excluded_total",
 				metrics.Labels{}).Add(c.traj.lateExcluded)
@@ -1894,11 +2222,12 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 		if klog.V(5).Enabled() {
 			klog.V(5).Infof("FluidServe traj request %s (tier %d, prompt %d, charge %.0f, waited %.0fms) on %s: "+
 				"feasible=%v failed=%v late=%d first=%.1fms(+%.1f bound, ttft %.0f) D=%.1fms(base %.1f) "+
-				"peakKv=%.0f/%.0f loss=%.2f (kv %.2f, gpu %.2f = pre %.2f + dec %.2f + gate %.2f) "+
+				"peakPhysKv=%.0f/%.0f (shared %.0f, logical peak %.0f) loss=%.2f (kv %.2f, gpu %.2f = pre %.2f + dec %.2f + gate %.2f) "+
 				"bindA=%s(%s) bindB=%s members=%d steps=%d cells=%d mode=%s/%s",
 				req.id, req.tier, req.promptTokens, q.tokens, prm.waitedMs, f.id,
 				c.traj.feasible, failed, c.traj.lateExcluded, c.traj.firstTokenMs, prm.delayBoundMs,
-				prm.ttftMs, tq.prefillTotal(), base.prefillTotal(), c.traj.peakKv, c.traj.poolKv,
+				prm.ttftMs, tq.prefillTotal(), base.prefillTotal(), c.traj.peakPhysKv, c.traj.poolKv,
+				tq.sharedBase, c.traj.peakKv,
 				c.traj.loss, c.traj.kvUse, c.traj.gpuUse, c.traj.prefillUse, c.traj.decodeUse,
 				c.traj.gateUse, c.traj.bindA, c.traj.bindAKind, c.traj.bindB, len(tq.members), len(tq.steps),
 				len(tq.cells), prm.slack, prm.deadline)

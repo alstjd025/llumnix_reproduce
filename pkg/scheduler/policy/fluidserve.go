@@ -399,7 +399,12 @@ type instanceFlux struct {
 	// sharing is the ratio of physical blocks to logical tokens, which is how
 	// far prefix reuse stretches the pool. It converts the physical capacity
 	// into the logical units everything else is counted in.
-	sharing        float64
+	sharing float64
+	// blockSize is the engine's KV block size in tokens (InstanceMetadata
+	// block_size; 16 when the metadata does not give it). Read only by the
+	// v0.7-alpha trajectory's physical KV judgment, which rounds each
+	// request's private KV up to whole blocks; no v0.62 figure reads it.
+	blockSize      float64
 	nDecode        float64
 	pendingPrefill float64
 	// arrivingPrefill is the prefill work expected to REACH this instance over
@@ -1285,9 +1290,13 @@ func (p *fluidserveDispatchPolicy) buildFlux(
 		kvCapacity: float64(st.NumTotalGpuTokens),
 		stepID:     int64(st.StepId),
 		chunk:      8192,
+		blockSize:  trajDefaultBlockSize,
 	}
 	if view.cmsView.Metadata != nil && view.cmsView.Metadata.MaxNumBatchedTokens > 0 {
 		f.chunk = float64(view.cmsView.Metadata.MaxNumBatchedTokens)
+	}
+	if view.cmsView.Metadata != nil && view.cmsView.Metadata.BlockSize > 0 {
+		f.blockSize = float64(view.cmsView.Metadata.BlockSize)
 	}
 
 	// The latency model was fitted against the logical KV count (the sum of

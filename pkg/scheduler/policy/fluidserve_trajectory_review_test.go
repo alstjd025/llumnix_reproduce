@@ -87,6 +87,17 @@ func TestTrajectoryInputReconcilesTheEngineView(t *testing.T) {
 	assert.Equal(t, 14, tr.entry[idx["inf"]], "107,100: inf's 2,000 uncached tokens, not its 50,000-token prompt")
 	assert.InDelta(t, 107_100, tr.baseTokens, 1e-9)
 
+	// The physical side (judgment D since 2026-12-09). Each member's private
+	// prompt is its placement's prompt minus predicted hit (inf: 2,000 of
+	// 50,000); the preempted request re-allocates its whole prompt plus its
+	// 100 tokens. Of the engine's 200,000 physical tokens, d1 holds 1,050 and
+	// rp the 40,000 of its 80,000 already scheduled; the rest, 158,950, is
+	// the shared base.
+	assert.InDelta(t, 2000, tr.physP[idx["inf"]], 1e-9)
+	assert.InDelta(t, 5000, tr.physP[idx["pre"]], 1e-9)
+	assert.InDelta(t, 40_000, tr.physA0[idx["rp"]], 1e-9)
+	assert.InDelta(t, 158_950, tr.sharedBase, 1e-9)
+
 	// One running request the registry does not know: it, and only it, is
 	// the anonymous member.
 	f := mk()
@@ -319,9 +330,13 @@ func TestTrajectoryEachJudgmentCanRefuseAlone(t *testing.T) {
 	v := judgeOn(trajTestInput(0, decodingMember("r", 100, 5000, 1000, 0, 300)), q(), c, trajDefaultGrid)
 	assert.Equal(t, []string{"C"}, v.failed())
 
-	// D: two 9,000-token residents and q grow to about 21,600 KV tokens on a
-	// 20,000-token pool, while the KV held now is small. With a measured
-	// physical-to-logical ratio of 0.5 the pool in logical tokens is 40,000.
+	// D (physical, 2026-12-09): two 9,000-token residents with no prefix
+	// sharing known and q grow to about 18,000 + 3,000 + 600 = 21,600
+	// physical KV tokens on a 20,000-token pool, while the KV held now is
+	// small (the engine figure, 1,000, is below their private parts, so the
+	// shared base is 0). A measured physical-to-logical ratio no longer
+	// stretches the pool: before 2026-12-09 a sharing of 0.5 made the pool
+	// 40,000 logical tokens and this was feasible.
 	in := trajTestInput(0, decodingMember("a", 100, 5000, 9000, 0, 300),
 		decodingMember("b", 100, 5000, 9000, 0, 300))
 	in.kvCapacity, in.kvPhysical = 20_000, 1_000
@@ -329,13 +344,30 @@ func TestTrajectoryEachJudgmentCanRefuseAlone(t *testing.T) {
 	assert.Equal(t, []string{"D"}, v.failed())
 	in.sharing = 0.5
 	v = judgeOn(in, q(), prm, trajDefaultGrid)
+	assert.Equal(t, []string{"D"}, v.failed())
+	// When 5,000 tokens of each prompt are a prefix both share, held once
+	// (engine figure 5,000 + 2 x 4,000 = 13,000), the peak is about
+	// 5,000 + 2 x 4,300 + 3,300 = 16,900: feasible.
+	for _, m := range in.members {
+		m.privPrompt, m.privKnown = 4000, true
+	}
+	in.kvPhysical = 13_000
+	v = judgeOn(in, q(), prm, trajDefaultGrid)
 	assert.True(t, v.feasible, "%v", v.failed())
 
-	// Stock: 18,000 held now + 3,000 new > 20,000, while the expected peak of
-	// two small residents is far below the pool.
-	in = trajTestInput(0, decodingMember("a", 100, 5000, 1000, 0, 300))
+	// Stock: 18,000 held now + 8,192 queued + 3,000 new > 20,000, while the
+	// physical trajectory stays below the pool because the resident holding
+	// 17,000 of it finishes in step 0, before q's prefill (step 1, after the
+	// 8,192 queued tokens, of which only 100 are the waiting request's
+	// private prompt). Step 0 holds 17,000 + 1,000 + 100 = 18,100.
+	gone := decodingMember("gone", 0, 5000, 17_000, 0, 1)
+	stay := decodingMember("stay", 0, 5000, 1000, 0, 300)
+	w := queuedMember("w", 0, 8192, 300, 1)
+	w.privPrompt, w.privKnown = 100, true
+	in = trajTestInput(8192, gone, stay, w)
 	in.kvCapacity, in.kvPhysical = 20_000, 18_000
 	v = judgeOn(in, q(), prm, trajDefaultGrid)
+	assert.InDelta(t, 18_100, v.peakPhysKv, 1e-6)
 	assert.Equal(t, []string{"stock"}, v.failed())
 
 	// Base failure: a 17 ms resident among twenty others already decodes at
@@ -406,12 +438,12 @@ func TestTrajectoryGridNearTheBoundaries(t *testing.T) {
 		}
 	}
 
-	// D: the pool 2 % either side of the expected peak.
+	// D: the pool 2 % either side of the expected physical peak.
 	v := judgeOn(trajTestInput(11_000, trajProfileMembers()...), mkQ(), prm, trajDefaultGrid)
 	for _, f := range []float64{1.02, 0.98} {
 		for _, g := range grids {
 			in := trajTestInput(11_000, trajProfileMembers()...)
-			in.kvCapacity, in.kvPhysical = v.peakKv*f, 0
+			in.kvCapacity, in.kvPhysical = v.peakPhysKv*f, 0
 			got := judgeOn(in, mkQ(), prm, g)
 			assert.Equal(t, f < 1, got.failD, "pool %.2f x peak, grid %v", f, g)
 		}
