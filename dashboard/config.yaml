@@ -124,6 +124,7 @@ sim_tag_labels:
   sim12nc: FluidServe v0.7-alpha 판정 M + step 시간 지금으로 고정 (앞선 여유 안 씀, 비교용)
   sim13dx: FluidServe v0.7-alpha 판정 M + step 시간 지금 (sim12nc와 같음, 진단 trace)
   sim13s: FluidServe v0.7-alpha slack-now (prefill 지연은 지금 여유 안에서만, 비교용)
+  sim14s: FluidServe v0.7-alpha slack-now (SIM-14, 다른 조건, 비교용)
 
 # 클래스별 SLO 예산(논문 Table 2). tier는 스케줄러 결정 로그의 tier= 값이 어느 클래스인지를 정한다
 # (--fluidserve-class-budgets 25:decode:75,50:decode,100:decode — tier 키는 예산이 아니라 클래스 이름표다).
