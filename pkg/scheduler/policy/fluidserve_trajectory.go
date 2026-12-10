@@ -149,6 +149,31 @@ const (
 	trajRoutingLoss = "loss"
 	trajRoutingV062 = "v062"
 
+	// --fluidserve-traj-pace (user decision 2026-12-10, a comparison variant,
+	// not adopted): which decode-only step time the merged judgment M, judgment
+	// C and the routing loss read at each step of the trajectory.
+	//
+	// trajPaceForecast: f(k), the decode law at the expected batch of step k.
+	// The expected batch weights every member by its survival, so f(k) falls
+	// over a request's remaining life as other members are expected to finish,
+	// while no future arrival is modelled. SIM-11 measured that in intervals in
+	// which new requests were dispatched, the predicted step time was 0.855 of
+	// the observed one: judgment M credits each request with a speed-up from
+	// departures that the next arrivals take away again.
+	//
+	// trajPaceNow: one step time f_now for every step, the decode law at the
+	// composition at the decision instant with every member that is or will be
+	// in the decode batch at full weight (decoding, queued, preempted and in
+	// flight residents, the anonymous remainder, and q when the trajectory has
+	// it) and each at its current logical KV (prompt + tokens produced so far,
+	// which is the prompt for a request that has not started), with no growth
+	// and no departures (trajectory.fNow). Neither faster (no departures) nor
+	// slower (no KV growth) than now. Judgment D, the stock test and the
+	// forecast metrics keep the forecast trajectory: memory is a level
+	// condition re-checked from the measured KV at every decision.
+	trajPaceForecast = "forecast"
+	trajPaceNow      = "now"
+
 	// --fluidserve-progress-source (research ticket C4): estimate = the
 	// registry's step-counter inference of each resident's first-token time
 	// and token count; report = the gateway's /progress reports (progress.go).
@@ -183,6 +208,23 @@ func normaliseTrajConfig(cfg *fluidserveConfig) error {
 	case trajRoutingLoss, trajRoutingV062:
 	default:
 		return fmt.Errorf("--fluidserve-traj-routing must be loss or v062, got %q", cfg.trajRouting)
+	}
+	if cfg.trajPace == "" {
+		cfg.trajPace = trajPaceForecast
+	}
+	switch cfg.trajPace {
+	case trajPaceForecast:
+	case trajPaceNow:
+		// The variant is defined for the merged judgment only: under the
+		// other slack modes judgments A and B would keep reading the forecast
+		// step time while C and the routing loss read f_now, an arm that is
+		// neither of the two being compared.
+		if cfg.trajSlack != trajSlackMerged && cfg.trajSlack != trajSlackMergedCap {
+			return fmt.Errorf("--fluidserve-traj-pace=now requires --fluidserve-traj-slack merged or merged-cap, got %q",
+				cfg.trajSlack)
+		}
+	default:
+		return fmt.Errorf("--fluidserve-traj-pace must be forecast or now, got %q", cfg.trajPace)
 	}
 	if cfg.progressSource == "" {
 		cfg.progressSource = progressSourceEstimate
@@ -225,6 +267,13 @@ func (p *fluidserveDispatchPolicy) trajDeadlineMode() string {
 		return trajDeadlineFirst
 	}
 	return p.cfg.trajDeadline
+}
+
+func (p *fluidserveDispatchPolicy) trajPaceMode() string {
+	if p.cfg.trajPace == "" {
+		return trajPaceForecast
+	}
+	return p.cfg.trajPace
 }
 
 func (p *fluidserveDispatchPolicy) trajRoutingMode() string {
@@ -849,6 +898,75 @@ func (t *trajectory) fdec(c *trajCell) float64 {
 	return in.corr * (in.c0 + in.cKv*c.kv + in.cN*c.n)
 }
 
+// fNow is the decode-only step time at the composition of the decision
+// instant (--fluidserve-traj-pace=now):
+//
+//	f_now = corr x (c0 + c_kv x KVlog_now + c_n x n_now)
+//	n_now     = sum over the members, and q when present, of count
+//	KVlog_now = sum over the same of count x (prompt + j) + constKv
+//
+// Every member that is or will be in the decode batch counts at full weight,
+// whether decoding, queued, preempted or in flight: no survival decay, so no
+// speed-up from expected departures. Each counts at its logical KV at its
+// first decode step on this trajectory (j is the tokens produced before it:
+// for a decoding request its current context, for a request that has not
+// started its prompt, for a preempted one the context it will recompute and
+// decode with); the anonymous remainder at its KV. No growth over the
+// trajectory. The KV is the logical count, the same unit fdec reads, because
+// attention in each decoding request reads its whole context.
+func (t *trajectory) fNow() float64 {
+	in := t.in
+	n, kv := 0.0, 0.0
+	add := func(m *trajMember) {
+		n += m.count
+		kv += m.count*(m.promptKv+float64(m.j)) + m.constKv
+	}
+	for _, m := range t.members {
+		add(m)
+	}
+	if t.q != nil {
+		add(t.q)
+	}
+	return in.corr * (in.c0 + in.cKv*kv + in.cN*n)
+}
+
+// trajPace is the decode-only step time the merged judgment, judgment C and
+// the routing loss read: the forecast f(k) of each cell when !on, f for every
+// step when on (--fluidserve-traj-pace=now).
+type trajPace struct {
+	on bool
+	f  float64
+}
+
+func paceFor(t *trajectory, mode string) trajPace {
+	if mode != trajPaceNow {
+		return trajPace{}
+	}
+	return trajPace{on: true, f: t.fNow()}
+}
+
+// cellTime is the expected time of cell idx under pace p: cellMs when !on,
+// w x f_now + the cell's prefill extras when on.
+func (t *trajectory) cellTime(idx int, p trajPace) float64 {
+	if !p.on {
+		return t.cellMs[idx]
+	}
+	c := &t.cells[idx]
+	return float64(c.w)*p.f + c.extra
+}
+
+// timeToPace is timeTo under pace p. When on it is exact per step: k x f_now
+// plus the prefill extras of the steps before k.
+func (t *trajectory) timeToPace(k int, p trajPace) float64 {
+	if !p.on {
+		return t.timeTo(k)
+	}
+	if k <= 0 {
+		return 0
+	}
+	return float64(k)*p.f + t.D(0) - t.D(k)
+}
+
 // computeTimes fills the per-cell times and every member's time to its first
 // token (the end of the step that completes its prompt).
 func (t *trajectory) computeTimes() {
@@ -1233,6 +1351,8 @@ type trajParams struct {
 	ttftMs          float64 // q's first-token budget, 0 when none
 	isE2E           bool
 	delayBoundMs    float64
+	// pace is --fluidserve-traj-pace (forecast or now; "" is forecast).
+	pace string
 	// prefillRaw is q's prompt minus this instance's prefix hit, before the
 	// prefill-fraction calibration: the KV q newly holds and the stock memory
 	// test's addend (the same quantity v0.62's stock test reads).
@@ -1260,6 +1380,9 @@ type trajVerdict struct {
 	bindM, bindMKind  string
 	bindMBehind       bool
 	firstTokenMs      float64
+	// stepNowMs is f_now of the trajectory with q under
+	// --fluidserve-traj-pace=now, 0 under forecast (informational).
+	stepNowMs float64
 	// peakKv is the peak expected LOGICAL KV (informational: the step-time
 	// law's quantity). peakPhysKv is judgment D's quantity, the peak expected
 	// PHYSICAL KV with q (shared base included), and poolKv the physical pool
@@ -1425,6 +1548,23 @@ func mergedSums(t *trajectory, row trajRow) (r, tm float64) {
 	return r, tm
 }
 
+// mergedSumsPace is mergedSums under pace p: with p.on the decode-only step
+// time of every cell is f_now, x's own survival still weighting its tokens.
+func mergedSumsPace(t *trajectory, row trajRow, p trajPace) (r, tm float64) {
+	if !p.on {
+		return mergedSums(t, row)
+	}
+	for i, s := range row.s {
+		if s.sw <= 0 {
+			continue
+		}
+		c := &t.cells[row.from+i]
+		r += s.sw * float64(c.w)
+		tm += s.sw * (float64(c.w)*p.f + c.extra)
+	}
+	return r, tm
+}
+
 // Outcomes of the merged judgment for one member.
 const (
 	mergedPass         = iota // T <= B, or nothing left to judge
@@ -1470,7 +1610,12 @@ func judged(m *trajMember) bool {
 // instance, and computes the routing loss. base is the trajectory without q,
 // tq the one with it.
 func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
-	v := trajVerdict{firstTokenMs: tq.qEntryMs}
+	// --fluidserve-traj-pace: under now the merged judgment, judgment C and
+	// the routing loss read f_now of each trajectory (the base composition for
+	// the trajectory without q) instead of f(k); entry times follow.
+	pq, pb := paceFor(tq, prm.pace), paceFor(base, prm.pace)
+	qEntryMs := tq.timeToPace(tq.qEntry, pq)
+	v := trajVerdict{firstTokenMs: qEntryMs, stepNowMs: pq.f}
 	q := tq.q
 	if tq.unpredictable {
 		v.unpredictable = true
@@ -1490,9 +1635,9 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 		if merged {
 			// The merged judgment replaces the late-request exclusion with the
 			// unachievable-pace exclusion inside mergedJudge.
-			sQ := slackAtEntry(tq, m, tq.entryMs[i], prm.deadline)
+			sQ := slackAtEntry(tq, m, tq.timeToPace(tq.entry[i], pq), prm.deadline)
 			row := tq.rows[i]
-			r, tm := mergedSums(tq, row)
+			r, tm := mergedSumsPace(tq, row, pq)
 			switch out, pace := mergedJudge(r, tm, sQ, m.nominalMs, floor, capSlack); out {
 			case mergedUnachievable:
 				v.unachievable++
@@ -1505,7 +1650,10 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 				}
 				v.failM = true
 				// The rows are shared, so R is the same without q; T is not.
-				rb, tb := mergedSums(base, row)
+				rb, tb := mergedSumsPace(base, row, pb)
+				if pb.on {
+					sBase = slackAtEntry(base, m, base.timeToPace(entry, pb), prm.deadline)
+				}
 				if ob, _ := mergedJudge(rb, tb, sBase, m.nominalMs, floor, capSlack); ob == mergedFail {
 					v.bBaseFail = true
 				}
@@ -1588,8 +1736,8 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 
 	// q itself under the merged judgment, with its own slack at its entry.
 	if merged && judged(q) {
-		sQ := slackAtEntry(tq, q, tq.qEntryMs, prm.deadline)
-		r, tm := mergedSums(tq, tq.qRow)
+		sQ := slackAtEntry(tq, q, qEntryMs, prm.deadline)
+		r, tm := mergedSumsPace(tq, tq.qRow, pq)
 		switch out, pace := mergedJudge(r, tm, sQ, q.nominalMs, floor, capSlack); out {
 		case mergedUnachievable:
 			v.unachievable++
@@ -1630,7 +1778,7 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 
 	// C: q's first token.
 	if !prm.isE2E && prm.ttftMs > 0 {
-		if prm.waitedMs+tq.qEntryMs+prm.delayBoundMs > prm.ttftMs+trajEps {
+		if prm.waitedMs+qEntryMs+prm.delayBoundMs > prm.ttftMs+trajEps {
 			v.failC = true
 		}
 	}
@@ -1672,7 +1820,7 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 	}
 
 	v.feasible = !v.unpredictable && !v.failA && !v.failB && !v.failC && !v.failD && !v.failStock && !v.failM
-	trajLoss(base, tq, prm, &v)
+	trajLoss(base, tq, prm, pq, &v)
 	return v
 }
 
@@ -1696,9 +1844,10 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 //	            + (c) the gate cost: sum_t S_q(t) x gateCost(t) x f(t)
 //
 // loss = max(KV use, GPU-time use). f(t) is the step time of the trajectory
-// with q. The two uses are commensurable without a weight because both are the
+// with q (under --fluidserve-traj-pace=now, f_now plus the prefill extras:
+// cellTime with pace p). The two uses are commensurable without a weight because both are the
 // time for which q occupies the whole of one of the instance's two resources.
-func trajLoss(base, tq *trajectory, prm trajParams, v *trajVerdict) {
+func trajLoss(base, tq *trajectory, prm trajParams, p trajPace, v *trajVerdict) {
 	q := tq.q
 	in := tq.in
 	v.prefillUse = math.Max(0, tq.prefillTotal()-base.prefillTotal())
@@ -1710,7 +1859,7 @@ func trajLoss(base, tq *trajectory, prm trajParams, v *trajVerdict) {
 		// time, so their product is the cell's token-milliseconds.
 		for idx, ph := range tq.qPhys {
 			if ph > 0 && idx < len(tq.cellMs) {
-				v.kvUse += ph * tq.cellMs[idx] / in.kvCapacity
+				v.kvUse += ph * tq.cellTime(idx, p) / in.kvCapacity
 			}
 		}
 	}
@@ -1720,7 +1869,7 @@ func trajLoss(base, tq *trajectory, prm trajParams, v *trajVerdict) {
 		}
 		idx := tq.qRow.from + i
 		c := &tq.cells[idx]
-		fcell := tq.cellMs[idx] / float64(c.w)
+		fcell := tq.cellTime(idx, p) / float64(c.w)
 		wsw := s.sw * float64(c.w)
 		if gateOK {
 			invGate, gateCost := tq.gateTerms(idx, bq)
@@ -2179,6 +2328,10 @@ func (p *fluidserveDispatchPolicy) trajBaseOf(f *instanceFlux, nowMs int64) *tra
 		metrics.Gauge("scheduler_fluidserve_traj_anon_requests", lbl).Set(anon)
 		metrics.Gauge("scheduler_fluidserve_traj_prefill_segment_ms", lbl).
 			Set(slot.base.timeTo(len(slot.base.steps)))
+		// f_now of the composition at this build (--fluidserve-traj-pace=now's
+		// step time without q), recorded under either pace for comparison with
+		// the forecast step times.
+		metrics.Gauge("scheduler_fluidserve_traj_step_now_ms", lbl).Set(slot.base.fNow())
 		p.trajForecastNote(f, slot.base)
 	}
 	return slot.base
@@ -2314,6 +2467,7 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 	prmBase := trajParams{
 		slack:    p.trajSlackMode(),
 		deadline: p.trajDeadlineMode(),
+		pace:     p.trajPaceMode(),
 		waitedMs: float64(req.nowMs - req.arrivedMs),
 		ttftMs:   req.ttftSloMs,
 		isE2E:    req.isE2E,

@@ -358,6 +358,11 @@ type FullModeSchedulingConfig struct {
 	FluidserveTrajSlack    string
 	FluidserveTrajDeadline string
 	FluidserveTrajRouting  string
+	// FluidserveTrajPace (2026-12-10, comparison variant): forecast = the
+	// merged judgment, judgment C and the routing loss read the trajectory's
+	// expected step time f(k); now = they read one step time at the current
+	// composition plus the arriving request.
+	FluidserveTrajPace string
 	// FluidserveProgressSource (research ticket C4, 2026-12-08): where the
 	// trajectory reads each resident request's first-token time and output
 	// token count. estimate = the registry's step-counter inference; report =
@@ -1075,6 +1080,18 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"required pace is below the empty-instance step is excluded as unachievable); merged-cap = "+
 			"merged with the slack capped at zero (slack gained ahead of the ladder is not used, a "+
 			"deficit still is).")
+	flags.StringVar(&c.FluidserveTrajPace, "fluidserve-traj-pace", "forecast",
+		"FluidServe v0.7-alpha, comparison variant of the merged judgment (user decision 2026-12-10, "+
+			"not adopted): which decode-only step time the merged judgment, judgment C (first token) and "+
+			"the routing loss read at each step of the trajectory. forecast = f(k), the decode law at the "+
+			"expected batch of step k, in which each request is weighted by its survival, so the step time "+
+			"falls as other requests are expected to finish while no future arrival is modelled (today's "+
+			"behaviour). now = one step time for every step, the decode law at the batch at the decision "+
+			"instant with every decoding, queued, preempted and in-flight request, the anonymous remainder "+
+			"and the arriving request at full weight and at their current logical KV (prompt + tokens "+
+			"produced), with no departures and no KV growth. Judgment D, the stock memory test and the "+
+			"forecast metrics keep the forecast trajectory either way. now requires "+
+			"--fluidserve-traj-slack merged or merged-cap.")
 	flags.StringVar(&c.FluidserveTrajDeadline, "fluidserve-traj-deadline", "arrival",
 		"FluidServe v0.7-alpha: the deadline ladder slack is measured on. first = first-token time + "+
 			"i x per-token budget (rule 2b); arrival = arrival + first-token budget + i x per-token "+

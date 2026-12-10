@@ -344,6 +344,10 @@ type fluidserveConfig struct {
 	trajSlack    string
 	trajDeadline string
 	trajRouting  string
+	// trajPace is forecast|now (--fluidserve-traj-pace): the decode step time
+	// the merged judgment, judgment C and the routing loss read; see
+	// trajPaceForecast / trajPaceNow in fluidserve_trajectory.go.
+	trajPace string
 	// progressSource is estimate|report (--fluidserve-progress-source,
 	// research ticket C4): whether the trajectory reads each resident's
 	// first-token time and token count from the registry's step-counter
@@ -3637,6 +3641,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		trajSlack:    p.FluidserveTrajSlack,
 		trajDeadline: p.FluidserveTrajDeadline,
 		trajRouting:  p.FluidserveTrajRouting,
+		trajPace:     p.FluidserveTrajPace,
 
 		progressSource: p.FluidserveProgressSource,
 	}
@@ -3746,7 +3751,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		// v0.7-alpha fields, appended after everything the deployment script parses.
 		"trajectory=%v, trajshadow=%v, trajslack=%s, trajdeadline=%s, trajrouting=%s, "+
 		// research ticket C4, appended after the v0.7-alpha fields.
-		"progresssource=%s",
+		"progresssource=%s, "+
+		// --fluidserve-traj-pace (2026-12-10), appended last.
+		"trajpace=%s",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3764,7 +3771,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
 		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice,
 		cfg.trajectory, cfg.trajShadow, cfg.trajSlack, cfg.trajDeadline, cfg.trajRouting,
-		cfg.progressSource)
+		cfg.progressSource, cfg.trajPace)
 
 	// Telemetry only, on a real ticker. The simulator host turns it off (see
 	// DisableBackgroundLoops): it feeds no decision, and under simulated time it
