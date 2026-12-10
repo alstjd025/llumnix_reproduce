@@ -22,6 +22,7 @@ import (
 
 	"llumnix/cmd/config"
 	"llumnix/cmd/scheduler/app/options"
+	"llumnix/pkg/scheduler/policy"
 )
 
 func main() {
@@ -40,7 +41,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "simhost:", err)
 		os.Exit(1)
 	}
-	if err := serve(h, os.Stdin, os.Stdout); err != nil {
+	err = serve(h, os.Stdin, os.Stdout)
+	// The decision trace (--fluidserve-traj-trace-file) is buffered; write
+	// out what it holds before exiting either way.
+	policy.FlushTrajTraces()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "simhost:", err)
 		os.Exit(1)
 	}

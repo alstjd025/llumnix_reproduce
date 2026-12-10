@@ -137,6 +137,37 @@ const (
 	// request that is behind is still held to its catch-up pace, but slack a
 	// request has gained is not lent to others.
 	trajSlackMergedCap = "merged-cap"
+	// trajSlackNow ("slack-now", 2026-12-10, a comparison variant): a
+	// per-request, per-token form that spends only the slack a request has
+	// NOW, replacing A, B and M. Requires --fluidserve-traj-pace=now. For q
+	// and every remaining resident x (decoding, queued, preempted; the
+	// anonymous remainder is not judged), on the trajectory with q:
+	//
+	//	s_x     slack at x's first decode step (slackAtEntry, under the deadline
+	//	        rule; for a decoding request its slack now)
+	//	D_x(q)  the prefill extra from x's first decode step to the end of the
+	//	        prefill queue on the trajectory with q, D(entry_x); D_x(base)
+	//	        the same without q
+	//	R_x     expected remaining tokens (sum of x's survival over its life)
+	//	f_now   the decode-only step time now, with q (trajectory.fNow)
+	//	p_x     = TBT_x + min(s_x - D_x(q), 0) / R_x
+	//	        the pace x must average after the prefill delay to finish on
+	//	        its ladder
+	//
+	// p_x below the empty-instance step corr x c0: unachievable, excluded (as
+	// in merged). Otherwise two conditions, both required:
+	//
+	//	1 (prefill)  D_x(q) <= max(s_x, 0), or D_x(q) - D_x(base) <= eps:
+	//	             q may add prefill delay to x only when x's current slack
+	//	             covers the whole delay ahead of it; a request that is
+	//	             behind, or whose slack the committed queue already
+	//	             exceeds, accepts no delay from q.
+	//	2 (pace)     f_now <= p_x (= TBT_x when s_x >= D_x(q)).
+	//
+	// q itself: condition 2 with its own slack at its first decode step and
+	// D = 0 (its own prefill is judgment C's). An unmeasurable slack (+Inf) is
+	// taken as zero, as in merged. Refusals are recorded as judgment "N".
+	trajSlackNow = "slack-now"
 
 	// trajDeadlineFirst: rule 2b, deadline of the i-th token after the first is
 	// first-token time + i x TBT; s_x = first-token time + j_x TBT - now
@@ -194,9 +225,9 @@ func normaliseTrajConfig(cfg *fluidserveConfig) error {
 		cfg.trajRouting = trajRoutingLoss
 	}
 	switch cfg.trajSlack {
-	case trajSlackPrefill, trajSlackAll, trajSlackNone, trajSlackMerged, trajSlackMergedCap:
+	case trajSlackPrefill, trajSlackAll, trajSlackNone, trajSlackMerged, trajSlackMergedCap, trajSlackNow:
 	default:
-		return fmt.Errorf("--fluidserve-traj-slack must be prefill, all, none, merged or merged-cap, got %q",
+		return fmt.Errorf("--fluidserve-traj-slack must be prefill, all, none, merged, merged-cap or slack-now, got %q",
 			cfg.trajSlack)
 	}
 	switch cfg.trajDeadline {
@@ -219,12 +250,18 @@ func normaliseTrajConfig(cfg *fluidserveConfig) error {
 		// other slack modes judgments A and B would keep reading the forecast
 		// step time while C and the routing loss read f_now, an arm that is
 		// neither of the two being compared.
-		if cfg.trajSlack != trajSlackMerged && cfg.trajSlack != trajSlackMergedCap {
-			return fmt.Errorf("--fluidserve-traj-pace=now requires --fluidserve-traj-slack merged or merged-cap, got %q",
+		if cfg.trajSlack != trajSlackMerged && cfg.trajSlack != trajSlackMergedCap && cfg.trajSlack != trajSlackNow {
+			return fmt.Errorf("--fluidserve-traj-pace=now requires --fluidserve-traj-slack merged, merged-cap or slack-now, got %q",
 				cfg.trajSlack)
 		}
 	default:
 		return fmt.Errorf("--fluidserve-traj-pace must be forecast or now, got %q", cfg.trajPace)
+	}
+	// slack-now compares against the step time now by definition; under the
+	// forecast pace it would be a different judgment.
+	if cfg.trajSlack == trajSlackNow && cfg.trajPace != trajPaceNow {
+		return fmt.Errorf("--fluidserve-traj-slack=slack-now requires --fluidserve-traj-pace now, got %q",
+			cfg.trajPace)
 	}
 	if cfg.progressSource == "" {
 		cfg.progressSource = progressSourceEstimate
@@ -1353,6 +1390,9 @@ type trajParams struct {
 	delayBoundMs    float64
 	// pace is --fluidserve-traj-pace (forecast or now; "" is forecast).
 	pace string
+	// trace: collect the trace record of the tightest and of the binding
+	// judged request (--fluidserve-traj-trace-file). Read nowhere else.
+	trace bool
 	// prefillRaw is q's prompt minus this instance's prefix hit, before the
 	// prefill-fraction calibration: the KV q newly holds and the stock memory
 	// test's addend (the same quantity v0.62's stock test reads).
@@ -1365,6 +1405,24 @@ type trajVerdict struct {
 	// Which judgments refused. failB is the cumulative check in "all" mode;
 	// failM the merged judgment (modes merged and merged-cap).
 	failA, failB, failC, failD, failStock, failM, unpredictable bool
+	// failN: judgment N (mode slack-now). bindN is the first member that
+	// failed it, bindNKind its kind (trajBindKind, or "q") and bindNCond the
+	// condition that failed ("prefill" when condition 1 failed, whether or not
+	// condition 2 did too; else "pace").
+	failN                       bool
+	bindN, bindNKind, bindNCond string
+	// judgedResidents counts the residents (q not included) the active slack
+	// mode judged; unachievableResidents those of them excluded as
+	// unachievable (modes merged, merged-cap, slack-now), and qUnachievable
+	// whether q was.
+	judgedResidents, unachievableResidents int
+	qUnachievable                          bool
+	// traceMin and traceBind are filled only with trajParams.trace, in modes
+	// merged, merged-cap and slack-now: the judged member with the smallest
+	// margin (among those not excluded; an excluded one only when every judged
+	// member was excluded), and the member that bound the refusal of M or N.
+	traceMin, traceBind *trajTraceMember
+	traceExcluded       *trajTraceMember // working slot of noteTrace; nil once judged
 	// bBaseFail: judgment B (or M) already failed for some resident WITHOUT q,
 	// so the instance is closed to every arrival until that resident finishes.
 	bBaseFail    bool
@@ -1429,6 +1487,9 @@ func (v *trajVerdict) failed() []string {
 	}
 	if v.failM {
 		out = append(out, "M")
+	}
+	if v.failN {
+		out = append(out, "N")
 	}
 	if v.failD {
 		out = append(out, "D")
@@ -1602,6 +1663,52 @@ func mergedJudge(r, tm, s, tbt, floor float64, capSlack bool) (int, float64) {
 	return mergedPass, pace
 }
 
+// slackNowResult is judgment N for one member (mode slack-now).
+type slackNowResult struct {
+	out  int    // mergedPass, mergedFail or mergedUnachievable
+	cond string // on mergedFail: "prefill" (condition 1 failed) or "pace"
+	// p is the required pace TBT + min(s - D(q), 0) / R. marginPrefill is
+	// max(s, 0) - D(q) in ms (+Inf when q adds no delay, the condition then
+	// holding whatever the slack); marginPace is R (p - f) in ms, the time
+	// left on x's remaining tokens at the step time f.
+	p, marginPrefill, marginPace float64
+}
+
+// slackNowJudge is judgment N for one member: r its expected remaining
+// tokens, s its slack at its first decode step, dQ and dB the prefill extra
+// from its first decode step to the end of the prefill queue with and without
+// q, f the decode-only step time now, tbt its nominal budget and floor the
+// empty-instance step (corr x c0). See trajSlackNow.
+func slackNowJudge(r, s, dQ, dB, f, tbt, floor float64) slackNowResult {
+	if r <= 0 {
+		return slackNowResult{out: mergedPass, p: tbt, marginPrefill: math.Inf(1), marginPace: math.Inf(1)}
+	}
+	if math.IsInf(s, 0) || math.IsNaN(s) {
+		s = 0
+	}
+	res := slackNowResult{p: tbt + math.Min(s-dQ, 0)/r}
+	res.marginPace = r * (res.p - f)
+	res.marginPrefill = math.Inf(1)
+	if dQ-dB > trajEps {
+		res.marginPrefill = math.Max(s, 0) - dQ
+	}
+	if res.p < floor-trajEps {
+		res.out = mergedUnachievable
+		return res
+	}
+	prefillOK := res.marginPrefill >= -trajEps
+	paceOK := f <= res.p+trajEps
+	switch {
+	case !prefillOK:
+		res.out, res.cond = mergedFail, "prefill"
+	case !paceOK:
+		res.out, res.cond = mergedFail, "pace"
+	default:
+		res.out = mergedPass
+	}
+	return res
+}
+
 func judged(m *trajMember) bool {
 	return !m.anon && m.nominalMs > 0 && !math.IsInf(m.nominalMs, 0)
 }
@@ -1613,7 +1720,15 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 	// --fluidserve-traj-pace: under now the merged judgment, judgment C and
 	// the routing loss read f_now of each trajectory (the base composition for
 	// the trajectory without q) instead of f(k); entry times follow.
-	pq, pb := paceFor(tq, prm.pace), paceFor(base, prm.pace)
+	paceMode := prm.pace
+	slackNow := prm.slack == trajSlackNow
+	if slackNow {
+		// slack-now is defined against the step time now
+		// (normaliseTrajConfig refuses it with forecast); a direct caller that
+		// leaves the pace unset gets the same judgment.
+		paceMode = trajPaceNow
+	}
+	pq, pb := paceFor(tq, paceMode), paceFor(base, paceMode)
 	qEntryMs := tq.timeToPace(tq.qEntry, pq)
 	v := trajVerdict{firstTokenMs: qEntryMs, stepNowMs: pq.f}
 	q := tq.q
@@ -1630,17 +1745,54 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 		if !judged(m) {
 			continue
 		}
+		v.judgedResidents++
 		entry := base.entry[i]
 		sBase := slackAtEntry(base, m, base.entryMs[i], prm.deadline)
+		if slackNow {
+			sQ := slackAtEntry(tq, m, tq.timeToPace(tq.entry[i], pq), prm.deadline)
+			row := tq.rows[i]
+			r, _ := mergedSumsPace(tq, row, pq)
+			dQ, dB := tq.D(entry), base.D(entry)
+			res := slackNowJudge(r, sQ, dQ, dB, pq.f, m.nominalMs, floor)
+			if prm.trace {
+				v.noteTrace(res.record(m, trajBindKind(m), sQ, dQ, dB, r, pq.f), res.out == mergedFail && !v.failN)
+			}
+			switch res.out {
+			case mergedUnachievable:
+				v.unachievable++
+				v.unachievableResidents++
+				v.unachievableTiers = append(v.unachievableTiers, m.tier)
+			case mergedFail:
+				if !v.failN {
+					v.bindN = m.id
+					v.bindNKind = trajBindKind(m)
+					v.bindNCond = res.cond
+				}
+				v.failN = true
+				// Without q: no delay is added, so only the pace condition at
+				// the base composition can fail.
+				sB := slackAtEntry(base, m, base.timeToPace(entry, pb), prm.deadline)
+				if rb := slackNowJudge(r, sB, dB, dB, pb.f, m.nominalMs, floor); rb.out == mergedFail {
+					v.bBaseFail = true
+				}
+			}
+			continue
+		}
 		if merged {
 			// The merged judgment replaces the late-request exclusion with the
 			// unachievable-pace exclusion inside mergedJudge.
 			sQ := slackAtEntry(tq, m, tq.timeToPace(tq.entry[i], pq), prm.deadline)
 			row := tq.rows[i]
 			r, tm := mergedSumsPace(tq, row, pq)
-			switch out, pace := mergedJudge(r, tm, sQ, m.nominalMs, floor, capSlack); out {
+			out, pace := mergedJudge(r, tm, sQ, m.nominalMs, floor, capSlack)
+			if prm.trace {
+				v.noteTrace(mergedRecord(m, trajBindKind(m), out, r, tm, sQ, pace, tq.D(entry), base.D(entry),
+					capSlack), out == mergedFail && !v.failM)
+			}
+			switch out {
 			case mergedUnachievable:
 				v.unachievable++
+				v.unachievableResidents++
 				v.unachievableTiers = append(v.unachievableTiers, m.tier)
 			case mergedFail:
 				if !v.failM {
@@ -1734,13 +1886,42 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 		}
 	}
 
+	// q itself under slack-now: condition 2 only, with its own slack at its
+	// entry and D = 0 (its own prefill is judgment C's).
+	if slackNow && judged(q) {
+		sQ := slackAtEntry(tq, q, qEntryMs, prm.deadline)
+		r, _ := mergedSumsPace(tq, tq.qRow, pq)
+		res := slackNowJudge(r, sQ, 0, 0, pq.f, q.nominalMs, floor)
+		if prm.trace {
+			v.noteTrace(res.record(q, "q", sQ, 0, 0, r, pq.f), res.out == mergedFail && !v.failN)
+		}
+		switch res.out {
+		case mergedUnachievable:
+			v.unachievable++
+			v.qUnachievable = true
+			v.unachievableTiers = append(v.unachievableTiers, q.tier)
+		case mergedFail:
+			if !v.failN {
+				v.bindN = q.id
+				v.bindNKind = "q"
+				v.bindNCond = res.cond
+			}
+			v.failN = true
+		}
+	}
+
 	// q itself under the merged judgment, with its own slack at its entry.
 	if merged && judged(q) {
 		sQ := slackAtEntry(tq, q, qEntryMs, prm.deadline)
 		r, tm := mergedSumsPace(tq, tq.qRow, pq)
-		switch out, pace := mergedJudge(r, tm, sQ, q.nominalMs, floor, capSlack); out {
+		out, pace := mergedJudge(r, tm, sQ, q.nominalMs, floor, capSlack)
+		if prm.trace {
+			v.noteTrace(mergedRecord(q, "q", out, r, tm, sQ, pace, 0, 0, capSlack), out == mergedFail && !v.failM)
+		}
+		switch out {
 		case mergedUnachievable:
 			v.unachievable++
+			v.qUnachievable = true
 			v.unachievableTiers = append(v.unachievableTiers, q.tier)
 		case mergedFail:
 			if !v.failM {
@@ -1753,7 +1934,7 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 	}
 
 	// q itself: judgment B (or its replacement), never A and never late.
-	if !merged && judged(q) {
+	if !merged && !slackNow && judged(q) {
 		sQ := slackAtEntry(tq, q, tq.qEntryMs, prm.deadline)
 		ok := true
 		switch prm.slack {
@@ -1819,7 +2000,12 @@ func judgeTrajectory(base, tq *trajectory, prm trajParams) trajVerdict {
 		}
 	}
 
-	v.feasible = !v.unpredictable && !v.failA && !v.failB && !v.failC && !v.failD && !v.failStock && !v.failM
+	v.feasible = !v.unpredictable && !v.failA && !v.failB && !v.failC && !v.failD && !v.failStock && !v.failM &&
+		!v.failN
+	if prm.trace && v.traceMin == nil {
+		v.traceMin = v.traceExcluded
+	}
+	v.traceExcluded = nil
 	trajLoss(base, tq, prm, pq, &v)
 	return v
 }
@@ -2468,6 +2654,7 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 		slack:    p.trajSlackMode(),
 		deadline: p.trajDeadlineMode(),
 		pace:     p.trajPaceMode(),
+		trace:    p.trajTrace != nil,
 		waitedMs: float64(req.nowMs - req.arrivedMs),
 		ttftMs:   req.ttftSloMs,
 		isE2E:    req.isE2E,
@@ -2485,6 +2672,9 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 		prm.prefillRaw = c.prefillRaw
 		c.traj = judgeTrajectory(base, tq, prm)
 		c.trajOn = true
+		if prm.trace {
+			p.trajTraceNote(req, f.id, q, tq, prm, &c.traj)
+		}
 		if c.traj.feasible {
 			nFeasible++
 		}
@@ -2523,14 +2713,19 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 				metrics.Labels{{Name: "kind", Value: c.traj.bindMKind}, {Name: "pace", Value: pace},
 					{Name: "tier", Value: tier}}).Inc()
 		}
-		if prm.slack == trajSlackMerged || prm.slack == trajSlackMergedCap {
+		if prm.slack == trajSlackMerged || prm.slack == trajSlackMergedCap || prm.slack == trajSlackNow {
 			metrics.Gauge("scheduler_fluidserve_traj_unachievable_residents", lbl).Set(float64(c.traj.unachievable))
 			for _, ut := range c.traj.unachievableTiers {
 				metrics.Counter("scheduler_fluidserve_traj_unachievable_total",
 					metrics.Labels{{Name: "tier", Value: strconv.Itoa(ut)}}).Inc()
 			}
 		}
-		if (c.traj.failB || c.traj.failM) && c.traj.bBaseFail {
+		if c.traj.failN {
+			metrics.Counter("scheduler_fluidserve_traj_n_bind_total",
+				metrics.Labels{{Name: "kind", Value: c.traj.bindNKind}, {Name: "cond", Value: c.traj.bindNCond},
+					{Name: "tier", Value: tier}}).Inc()
+		}
+		if (c.traj.failB || c.traj.failM || c.traj.failN) && c.traj.bBaseFail {
 			metrics.Counter("scheduler_fluidserve_traj_b_base_fail_total",
 				metrics.Labels{{Name: "tier", Value: tier}}).Inc()
 		}
@@ -2538,14 +2733,14 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 			klog.V(5).Infof("FluidServe traj request %s (tier %d, prompt %d, charge %.0f, waited %.0fms) on %s: "+
 				"feasible=%v failed=%v late=%d first=%.1fms(+%.1f bound, ttft %.0f) D=%.1fms(base %.1f) "+
 				"peakPhysKv=%.0f/%.0f (shared %.0f, logical peak %.0f) loss=%.2f (kv %.2f, gpu %.2f = pre %.2f + dec %.2f + gate %.2f) "+
-				"bindA=%s(%s) bindB=%s bindM=%s(%s, behind=%v) unachievable=%d members=%d steps=%d cells=%d mode=%s/%s",
+				"bindA=%s(%s) bindB=%s bindM=%s(%s, behind=%v) bindN=%s(%s, %s) unachievable=%d members=%d steps=%d cells=%d mode=%s/%s",
 				req.id, req.tier, req.promptTokens, q.tokens, prm.waitedMs, f.id,
 				c.traj.feasible, failed, c.traj.lateExcluded, c.traj.firstTokenMs, prm.delayBoundMs,
 				prm.ttftMs, tq.prefillTotal(), base.prefillTotal(), c.traj.peakPhysKv, c.traj.poolKv,
 				tq.sharedBase, c.traj.peakKv,
 				c.traj.loss, c.traj.kvUse, c.traj.gpuUse, c.traj.prefillUse, c.traj.decodeUse,
 				c.traj.gateUse, c.traj.bindA, c.traj.bindAKind, c.traj.bindB, c.traj.bindM, c.traj.bindMKind,
-				c.traj.bindMBehind, c.traj.unachievable, len(tq.members), len(tq.steps),
+				c.traj.bindMBehind, c.traj.bindN, c.traj.bindNKind, c.traj.bindNCond, c.traj.unachievable, len(tq.members), len(tq.steps),
 				len(tq.cells), prm.slack, prm.deadline)
 		}
 	}

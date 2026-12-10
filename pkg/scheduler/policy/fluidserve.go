@@ -348,6 +348,10 @@ type fluidserveConfig struct {
 	// the merged judgment, judgment C and the routing loss read; see
 	// trajPaceForecast / trajPaceNow in fluidserve_trajectory.go.
 	trajPace string
+	// trajTraceFile is --fluidserve-traj-trace-file: the per-candidate
+	// decision trace of the trajectory path (fluidserve_traj_trace.go);
+	// empty = off. Observability only.
+	trajTraceFile string
 	// progressSource is estimate|report (--fluidserve-progress-source,
 	// research ticket C4): whether the trajectory reads each resident's
 	// first-token time and token count from the registry's step-counter
@@ -537,6 +541,8 @@ type fluidserveDispatchPolicy struct {
 	vforecast forecastState
 	vledgerMu sync.Mutex
 	vledger   map[string]*variantReq
+	// trajTrace is the --fluidserve-traj-trace-file writer, nil when off.
+	trajTrace *trajTraceWriter
 	registry  *requestRegistry
 	lengths   *lengthModel
 	prefix    *prefixIndex
@@ -3643,6 +3649,8 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		trajRouting:  p.FluidserveTrajRouting,
 		trajPace:     p.FluidserveTrajPace,
 
+		trajTraceFile: p.FluidserveTrajTraceFile,
+
 		progressSource: p.FluidserveProgressSource,
 	}
 	if err := normaliseTrajConfig(&cfg); err != nil {
@@ -3705,6 +3713,9 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 	if cfg.prefixAware {
 		policy.prefix = newPrefixIndex(cfg.prefixBlockToks, cfg.prefixCapacity)
 	}
+	if cfg.trajTraceFile != "" {
+		policy.trajTrace = openTrajTrace(cfg.trajTraceFile)
+	}
 	policy.baseDispatchPolicy = baseDispatchPolicy{
 		consts.InferTypeNeutral: {
 			// No load metrics: the decision reads the instance state directly
@@ -3752,8 +3763,10 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"trajectory=%v, trajshadow=%v, trajslack=%s, trajdeadline=%s, trajrouting=%s, "+
 		// research ticket C4, appended after the v0.7-alpha fields.
 		"progresssource=%s, "+
-		// --fluidserve-traj-pace (2026-12-10), appended last.
-		"trajpace=%s",
+		// --fluidserve-traj-pace (2026-12-10).
+		"trajpace=%s, "+
+		// --fluidserve-traj-trace-file (2026-12-10), appended last.
+		"trajtrace=%q",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3771,7 +3784,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
 		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice,
 		cfg.trajectory, cfg.trajShadow, cfg.trajSlack, cfg.trajDeadline, cfg.trajRouting,
-		cfg.progressSource, cfg.trajPace)
+		cfg.progressSource, cfg.trajPace, cfg.trajTraceFile)
 
 	// Telemetry only, on a real ticker. The simulator host turns it off (see
 	// DisableBackgroundLoops): it feeds no decision, and under simulated time it

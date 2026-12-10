@@ -27,7 +27,7 @@ const profilingDir = "../../deploy/profiling/llama31-70b-b200-tp2"
 // arms are the deployed configurations the simulator has to run. Each one must
 // construct, produce decisions on the synthetic scenario, and produce the same
 // decisions twice.
-var arms = []string{"fluidserve_v061", "fluidserve_v07a", "fluidserve_v07a_shadow", "polyserve", "slo", "load_balance"}
+var arms = []string{"fluidserve_v061", "fluidserve_v07a", "fluidserve_v07a_shadow", "fluidserve_v07a_slacknow", "polyserve", "slo", "load_balance"}
 
 func newTestHost(t *testing.T, arm string, seed int64) *host {
 	t.Helper()
@@ -420,4 +420,79 @@ func TestProgressReportsKeepTheV062Decisions(t *testing.T) {
 	}
 	est := countDecisions(runScenarioWith(t, newTestHost(t, "fluidserve_v07a", 7), true))
 	t.Logf("v0.62 %v; trajectory on the estimate %v; trajectory on reports %v", countDecisions(v062), est, c)
+}
+
+func newTestHostArgs(t *testing.T, arm string, seed int64, extra ...string) *host {
+	t.Helper()
+	args := append([]string{
+		"@testdata/" + arm + ".args",
+		"--sim-profiling-dir", profilingDir,
+		"--sim-seed", fmt.Sprint(seed),
+	}, extra...)
+	cfg, o, err := parseArgs(args)
+	if err != nil {
+		t.Fatalf("parse %s: %v", arm, err)
+	}
+	h, err := newHost(cfg, o.epochMs, o.pullPhaseMs, o.seed)
+	if err != nil {
+		t.Fatalf("host %s: %v", arm, err)
+	}
+	return h
+}
+
+// The decision trace (--fluidserve-traj-trace-file) is observability only:
+// with it on, the deciding merged-cap arm under pace now and the slack-now arm
+// make exactly the decisions they make with it off, and every line carries
+// the documented fields.
+func TestTrajectoryTraceKeepsTheDecisions(t *testing.T) {
+	for _, tc := range []struct {
+		arm   string
+		extra []string
+	}{
+		{"fluidserve_v07a_merged_cap", []string{"--fluidserve-traj-pace", "now"}},
+		{"fluidserve_v07a_slacknow", nil},
+	} {
+		off := runScenarioWith(t, newTestHostArgs(t, tc.arm, 7, tc.extra...), true)
+		path := t.TempDir() + "/trace.jsonl"
+		on := runScenarioWith(t, newTestHostArgs(t, tc.arm, 7,
+			append(append([]string{}, tc.extra...), "--fluidserve-traj-trace-file", path)...), true)
+		policy.FlushTrajTraces()
+		if len(on) != len(off) {
+			t.Fatalf("%s: run lengths differ: %d vs %d", tc.arm, len(on), len(off))
+		}
+		for i := range on {
+			if on[i] != off[i] {
+				t.Fatalf("%s: the trace changed a decision at call %d: %q vs %q", tc.arm, i, on[i], off[i])
+			}
+		}
+		c := countDecisions(off)
+		if c["error"] > 0 || c["route"] == 0 {
+			t.Fatalf("%s: %v", tc.arm, c)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+		withTight := 0
+		for _, l := range lines {
+			var m map[string]any
+			if err := json.Unmarshal([]byte(l), &m); err != nil {
+				t.Fatalf("%s: bad line %q: %v", tc.arm, l, err)
+			}
+			for _, k := range []string{"t_ms", "q", "q_tier", "q_prefill", "instance", "mode", "slack", "pace",
+				"feasible", "failed", "f_now_ms", "first_token_ms", "n_judged", "n_excluded", "tightest"} {
+				if _, ok := m[k]; !ok {
+					t.Fatalf("%s: line without %s: %s", tc.arm, k, l)
+				}
+			}
+			if m["tightest"] != nil {
+				withTight++
+			}
+		}
+		if withTight == 0 {
+			t.Fatalf("%s: no line has a tightest member", tc.arm)
+		}
+		t.Logf("%s: %d calls %v, %d trace lines (%d with a judged member)", tc.arm, len(off), c, len(lines), withTight)
+	}
 }

@@ -363,6 +363,10 @@ type FullModeSchedulingConfig struct {
 	// expected step time f(k); now = they read one step time at the current
 	// composition plus the arriving request.
 	FluidserveTrajPace string
+	// FluidserveTrajTraceFile (2026-12-10, observability only): when set, the
+	// trajectory path appends one JSON line per candidate instance it judges
+	// (deciding or shadow) to this file. Decisions are unchanged.
+	FluidserveTrajTraceFile string
 	// FluidserveProgressSource (research ticket C4, 2026-12-08): where the
 	// trajectory reads each resident request's first-token time and output
 	// token count. estimate = the registry's step-counter inference; report =
@@ -1079,7 +1083,12 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"remaining tokens x per-token budget + its slack at its first decode step (a request whose "+
 			"required pace is below the empty-instance step is excluded as unachievable); merged-cap = "+
 			"merged with the slack capped at zero (slack gained ahead of the ladder is not used, a "+
-			"deficit still is).")
+			"deficit still is); slack-now = per-request per-token form with the current slack (requires "+
+			"--fluidserve-traj-pace now): with s_x the slack at its first decode step, D_x the prefill "+
+			"extra from its first decode step to the end of the prefill queue with q and R_x its expected "+
+			"remaining tokens, q may add prefill delay to x only if D_x <= max(s_x, 0), and the step time "+
+			"now must be within the pace x needs after that delay, TBT_x + min(s_x - D_x, 0) / R_x (a "+
+			"request whose required pace is below the empty-instance step is excluded as unachievable).")
 	flags.StringVar(&c.FluidserveTrajPace, "fluidserve-traj-pace", "forecast",
 		"FluidServe v0.7-alpha, comparison variant of the merged judgment (user decision 2026-12-10, "+
 			"not adopted): which decode-only step time the merged judgment, judgment C (first token) and "+
@@ -1091,7 +1100,15 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"and the arriving request at full weight and at their current logical KV (prompt + tokens "+
 			"produced), with no departures and no KV growth. Judgment D, the stock memory test and the "+
 			"forecast metrics keep the forecast trajectory either way. now requires "+
-			"--fluidserve-traj-slack merged or merged-cap.")
+			"--fluidserve-traj-slack merged, merged-cap or slack-now.")
+	flags.StringVar(&c.FluidserveTrajTraceFile, "fluidserve-traj-trace-file", "",
+		"FluidServe v0.7-alpha, observability only (2026-12-10): when set, append one JSON line per "+
+			"candidate instance judged on the trajectory path (deciding or shadow) to this file: the "+
+			"decision time, the arriving request, the instance, the verdict and the judgments that "+
+			"failed, the step time read, the arriving request's prefill tokens, and the quantities of "+
+			"the judged request with the smallest margin under the active slack mode (and of the "+
+			"request that bound the refusal when different). Empty = off. Changes no decision; an I/O "+
+			"error is logged once and stops the trace.")
 	flags.StringVar(&c.FluidserveTrajDeadline, "fluidserve-traj-deadline", "arrival",
 		"FluidServe v0.7-alpha: the deadline ladder slack is measured on. first = first-token time + "+
 			"i x per-token budget (rule 2b); arrival = arrival + first-token budget + i x per-token "+
