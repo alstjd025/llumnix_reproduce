@@ -106,6 +106,13 @@ func (p *fluidserveDispatchPolicy) trajProgressOf(instance string, r *liveReques
 		// what is left of its first-token budget -- whatever the step-counter
 		// estimate says (user decision 2026-12-08: report mode must not lean on
 		// the estimate). How often the estimate disagreed is counted.
+		if ProgressDebug != nil {
+			had := int64(0)
+			if ok {
+				had = 1
+			}
+			ProgressDebug("unstarted_est_"+est, r.id, nowMs, had, rec.firstTokenMs)
+		}
 		metrics.Counter("scheduler_fluidserve_traj_progress_unstarted_total",
 			metrics.Labels{{Name: "instance", Value: instance}, {Name: "estimate", Value: est}}).Inc()
 		out.decoding, out.j = false, 0

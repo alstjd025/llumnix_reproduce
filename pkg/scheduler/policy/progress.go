@@ -107,6 +107,14 @@ func CompleteRequest(id string) {
 	globalProgress.forget(id)
 }
 
+// ProgressDebug, when not nil, is called on every change of a progress record
+// and on every read of a missing one by the trajectory (research ticket B8,
+// 2026-12-11: decoding requests read as not started). The simulator host sets
+// it from SIMHOST_PROGRESS_DEBUG; nothing else does, and it changes no
+// decision. event is "create", "first_set", "after_completion", "forget",
+// "sweep" or "unstarted"; a and b are event-specific.
+var ProgressDebug func(event, id string, nowMs, a, b int64)
+
 func (t *progressTracker) report(reports []types.ProgressReport) {
 	if len(reports) == 0 {
 		return
@@ -122,17 +130,26 @@ func (t *progressTracker) report(reports []types.ProgressReport) {
 		}
 		if Residency().Completed(r.Id) {
 			late++
+			if ProgressDebug != nil {
+				ProgressDebug("after_completion", r.Id, now, r.FirstTokenMs, r.Tokens)
+			}
 			continue
 		}
 		t.received = true
 		rec, ok := t.byID[r.Id]
 		if !ok {
 			rec = progressRecord{}
+			if ProgressDebug != nil {
+				ProgressDebug("create", r.Id, now, r.FirstTokenMs, r.Tokens)
+			}
 		}
 		changed := false
 		if rec.firstTokenMs == 0 && r.FirstTokenMs > 0 {
 			rec.firstTokenMs = r.FirstTokenMs
 			changed = true
+			if ok && ProgressDebug != nil {
+				ProgressDebug("first_set", r.Id, now, r.FirstTokenMs, r.Tokens)
+			}
 		}
 		if !ok || r.Tokens > rec.tokens {
 			rec.tokens = r.Tokens
@@ -195,6 +212,19 @@ func (t *progressTracker) forget(id string) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if ProgressDebug != nil {
+		_, had := t.byID[id]
+		existed := int64(0)
+		if had {
+			existed = 1
+		}
+		ProgressDebug("forget", id, clock.NowMillis(), existed, 0)
+	}
+	if _, had := t.byID[id]; had {
+		// A completion changes the trajectory (the member leaves, B8), so the
+		// cached base must be rebuilt like after any other changing report.
+		t.ver++
+	}
 	delete(t.byID, id)
 }
 
@@ -207,6 +237,9 @@ func (t *progressTracker) sweepLocked(now int64) {
 	t.lastSweepMs = now
 	for id, rec := range t.byID {
 		if now-rec.reportedAtMs > progressMaxAgeMs {
+			if ProgressDebug != nil {
+				ProgressDebug("sweep", id, now, rec.reportedAtMs, rec.tokens)
+			}
 			delete(t.byID, id)
 		}
 	}

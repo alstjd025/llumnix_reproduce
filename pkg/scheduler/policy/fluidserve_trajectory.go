@@ -2148,6 +2148,25 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 	haveReports := Progress().size() > 0
 	for i := range f.live {
 		r := &f.live[i]
+		if Residency().Completed(r.id) {
+			// Research ticket B8 (2026-12-11): f.live is the registry's view
+			// at the last status of this instance, and a request whose
+			// completion notice arrived since is still in it until the next
+			// status (up to one pull interval, 0.5 s). The completion also
+			// dropped its progress record, so under report mode it read as a
+			// request that had not started, with the slack arrival + TTFT -
+			// now: seconds below zero for a request that ran its whole life.
+			// Judged, it closed the instance to every arrival until the next
+			// status (in SIM-13, 24 % of the refusals of judgment N), and as a
+			// queued member it also added a phantom prefill chunk
+			// (trajHiddenPrefill). It is finished, so it is not a member. If
+			// the status still counted it in the running batch, that share
+			// stays in the anonymous remainder below until the next status,
+			// as for any record the registry has already retired.
+			metrics.Counter("scheduler_fluidserve_traj_completed_skipped_total",
+				metrics.Labels{{Name: "instance", Value: f.id}}).Inc()
+			continue
+		}
 		var prof *classProfile
 		if p.lengths != nil {
 			prof = p.lengths.forTier(r.tier)

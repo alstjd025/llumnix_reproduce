@@ -346,3 +346,35 @@ func TestProgressSourceIsValidated(t *testing.T) {
 	cfg = fluidserveConfig{progressSource: "gateway"}
 	assert.Error(t, normaliseTrajConfig(&cfg))
 }
+
+// Research ticket B8 (2026-12-11): a request whose completion notice arrived
+// after the last status is still in the registry's live view until the next
+// status, and its progress record is gone. It must not become a member read as
+// "not started" (which, with its large negative slack, closed the instance),
+// and completing a request with a record changes the tracker version so a
+// cached base trajectory is rebuilt.
+func TestTrajectorySkipsACompletedRequestStillInTheLiveView(t *testing.T) {
+	resetProgressForTest(t)
+	const now = int64(100_000)
+	p := fsPolicy(t, "25:decode:75,50:decode,100:decode", func(c *fluidserveConfig) {
+		c.trajectory = true
+		c.progressSource = progressSourceReport
+	})
+	ApplyProgress(&types.ProgressNotice{Reports: []types.ProgressReport{
+		report("done", 1000, 800), report("d1", now-2000, 30)}})
+	v0 := Progress().version()
+	CompleteRequest("done")
+	assert.Greater(t, Progress().version(), v0, "a completion with a record changes the version")
+	f := progressFlux(
+		liveWithBudget("done", 50, 1000, 800, true, false, 5000, 900, 2900),
+		liveWithBudget("d1", 50, 1000, 50, true, false, 5000, 900, 2900),
+	)
+	in := p.trajInputFor(f, now)
+	assert.Nil(t, memberByID(in, "done"), "a completed request is not a member")
+	require.NotNil(t, memberByID(in, "d1"))
+
+	// Completing a request with no record leaves the version as it was.
+	v1 := Progress().version()
+	CompleteRequest("never-reported")
+	assert.Equal(t, v1, Progress().version())
+}

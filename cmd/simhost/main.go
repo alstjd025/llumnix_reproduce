@@ -41,7 +41,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "simhost:", err)
 		os.Exit(1)
 	}
+	closeDebug := installProgressDebug()
 	err = serve(h, os.Stdin, os.Stdout)
+	closeDebug()
 	// The decision trace (--fluidserve-traj-trace-file) is buffered; write
 	// out what it holds before exiting either way.
 	policy.FlushTrajTraces()
