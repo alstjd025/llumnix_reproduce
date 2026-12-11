@@ -1,10 +1,10 @@
 번호: B8
-제목: report 모드에서 이미 decode 중인 요청이 "아직 시작하지 않은 대기 요청"으로 읽혀 인스턴스를 막음
+제목: report 모드에서 이미 끝난 요청이 다음 상태까지 "아직 시작하지 않은 대기 요청"으로 읽혀 인스턴스를 막음
 종류: 결함
-상태: 열림
+상태: 작업중
 상위: D3
 관련: C4, X2, C19, D3
-근거: Agent_applications/agent_motivation_experiment/experiments/SIM-14_v07a-slack-now-other-conditions.md(결과 뒤 분석); SIM-13 trace(`/NHNHOME/nxclab_simreplay/sim13_trace/trace_sim13s.jsonl`)와 정책 기록 대조; 스크립트 scratchpad/q1/phantom.py
+근거: Agent_applications/agent_motivation_experiment/experiments/SIM-15_b8-phantom-unstarted.md; Agent_applications/agent_motivation_experiment/experiments/SIM-14_v07a-slack-now-other-conditions.md(결과 뒤 분석); SIM-13 trace(`/NHNHOME/nxclab_simreplay/sim13_trace/trace_sim13s.jsonl`)와 정책 기록 대조; 스크립트 scratchpad/q1/phantom.py
 관련 페이지: -
 갱신: 2026-12-11
 
@@ -17,9 +17,12 @@ slack-now가 의도대로 동작하는지 사용자가 물어서(2026-12-11), �
 - 첫 토큰 보고 자체는 거의 모든 요청에 대해 도착했다(정책 지표의 첫 토큰 표본 83,883건). 그래서 기록이 나중에 사라지거나 다른 이유로 읽히지 않는 것으로 보인다. 확인한 것: 요청 번호 중복 없음, 기록 최대 나이 20분이라 만료 아님. 원인은 아직 모른다.
 - 정책 지표 `scheduler_fluidserve_traj_progress_unstarted_total{estimate=decoding}`가 291,304(궤적 구성의 요청 단위)로 같은 현상을 가리킨다.
 
+- **원인(2026-12-11, SIM-15)**: 위 요청들은 decode 중이 아니라 **결정 시점에 이미 완료된 요청**이었다(99.8 %, 완료 뒤 0.5초 안). 인스턴스별 요청 목록은 그 인스턴스의 상태가 올 때만 다시 만들어지므로, 두 상태 사이에 완료 통지가 온 요청이 목록에 남는다. 완료 통지가 진행 기록을 지우므로 report 모드에서는 이 요청이 진행 기록 없는 요청, 즉 시작하지 않은 대기 요청으로 읽혔다. 처음 서술("decode 중인 요청")은 틀렸다: 실제 첫 토큰 뒤 경과 시간 중앙값 17초는 그 요청이 이미 수명을 다 쓴 시간이었다.
+- **수정**: Llumnix `v07-alpha` `41665e7`. 궤적 입력이 완료 통지가 온 요청을 구성원에서 뺀다. 단위 테스트가 수정 전 실패, 수정 뒤 통과.
+
 ## 다음에 할 일
-- simhost에 진단 기록(요청별 보고 수신·삭제·완료 처리 시각)을 넣어 70B 섞인 trace를 다시 돌리고, 기록이 언제 왜 없어지는지 찾는다.
-- 고친 뒤 SIM-13·14의 slack-now 결과를 다시 낸다(지금 결과는 이 결함이 거절을 늘린 상태의 값).
+- SIM-15 수정 run(70B 섞인 trace + SIM-14 여섯 조건)에서 유령 요청이 거절을 정하는 비율이 1 % 미만인지, 점수가 어떻게 바뀌는지 본다.
 
 ## 결정 기록
 - 2026-12-11 티켓 생성(Claude, 사용자 질문에 답하며 SIM-13 trace를 실제 토큰 시각과 대조하다가 찾음).
+- 2026-12-11 사용자 지시("결함 정확히 분석해서 고치고 실험해봐"). 원인을 찾고 고쳤다. 상태를 작업중으로 바꿈.
