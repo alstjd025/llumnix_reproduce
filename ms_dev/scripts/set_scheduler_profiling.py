@@ -493,6 +493,10 @@ FLUIDSERVE_ABLATIONS = {
     "FS_TRAJ_ROUTING": "--fluidserve-traj-routing",
     "FS_PROGRESS_SOURCE": "--fluidserve-progress-source",
     "FS_TRAJ_PACE": "--fluidserve-traj-pace",
+    # C13 decision cost (2026-12-13): the exact fast slack-now judgment and the
+    # base trajectory rebuilt once per engine status.
+    "FS_TRAJ_FAST": "--fluidserve-traj-fast",
+    "FS_TRAJ_BASE_REFRESH": "--fluidserve-traj-base-refresh",
 }
 
 # The gateway holds a request and re-asks the scheduler while no instance can
@@ -953,7 +957,7 @@ def verify_effective(policy, logs, applied_args):
     # The v0.7-alpha values contain hyphens (trajslack=slack-now), which the
     # generic token pattern cuts at the hyphen; read those keys whole.
     effective.update(re.findall(
-        r"\b(trajectory|trajslack|trajdeadline|trajrouting|progresssource|trajpace)=([\w.\-]+)", line))
+        r"\b(trajectory|trajslack|trajdeadline|trajrouting|progresssource|trajpace|trajfast|trajbaserefresh)=([\w.\-]+)", line))
     checks = [
         ("--fluidserve-enable-pend", "pend"),
         ("--fluidserve-enable-shed", "shed"),
@@ -1021,6 +1025,8 @@ def verify_effective(policy, logs, applied_args):
         ("--fluidserve-traj-routing", "trajrouting"),
         ("--fluidserve-progress-source", "progresssource"),
         ("--fluidserve-traj-pace", "trajpace"),
+        ("--fluidserve-traj-fast", "trajfast"),
+        ("--fluidserve-traj-base-refresh", "trajbaserefresh"),
     ]
     bad = []
     for flag, key in checks:
