@@ -485,6 +485,14 @@ FLUIDSERVE_ABLATIONS = {
     # and reproduces the deployed behaviour exactly, so every arm before EXP-124
     # emits exactly the flag string it emits today.
     "FS_ARRIVAL_HORIZONS": "--fluidserve-arrival-horizons",
+    # FluidServe v0.7-alpha (research ticket C14, 2026-12-12). Unset, each flag is
+    # dropped and the compiled default (trajectory off) reproduces v0.62.
+    "FS_TRAJECTORY": "--fluidserve-trajectory",
+    "FS_TRAJ_SLACK": "--fluidserve-traj-slack",
+    "FS_TRAJ_DEADLINE": "--fluidserve-traj-deadline",
+    "FS_TRAJ_ROUTING": "--fluidserve-traj-routing",
+    "FS_PROGRESS_SOURCE": "--fluidserve-progress-source",
+    "FS_TRAJ_PACE": "--fluidserve-traj-pace",
 }
 
 # The gateway holds a request and re-asks the scheduler while no instance can
@@ -587,6 +595,11 @@ RESIDENCY_FIELDS = {
 }
 GATEWAY_NOTIFY_ENV = "GW_NOTIFY_COMPLETION"
 GATEWAY_NOTIFY_FLAG = "--notify-completion"
+# FluidServe v0.7-alpha report mode (research ticket C4): the gateway sends
+# /progress reports. Only a gateway built from the v07-alpha branch knows the
+# flag, so it is removed whenever it is not wanted.
+GATEWAY_PROGRESS_ENV = "GW_NOTIFY_PROGRESS"
+GATEWAY_PROGRESS_FLAG = "--notify-progress"
 
 
 def remove_flag(args, name):
@@ -937,6 +950,10 @@ def verify_effective(policy, logs, applied_args):
         want[name] = val
 
     effective = dict(re.findall(r"(\w+)=([\w.]+)", line))
+    # The v0.7-alpha values contain hyphens (trajslack=slack-now), which the
+    # generic token pattern cuts at the hyphen; read those keys whole.
+    effective.update(re.findall(
+        r"\b(trajectory|trajslack|trajdeadline|trajrouting|progresssource|trajpace)=([\w.\-]+)", line))
     checks = [
         ("--fluidserve-enable-pend", "pend"),
         ("--fluidserve-enable-shed", "shed"),
@@ -998,6 +1015,12 @@ def verify_effective(policy, logs, applied_args):
         ("--fluidserve-inflow-memory", "inflowmemory"),
         ("--fluidserve-kv-bucket", "kvbucket"),
         ("--fluidserve-prefill-flow", "prefillflow"),
+        ("--fluidserve-trajectory", "trajectory"),
+        ("--fluidserve-traj-slack", "trajslack"),
+        ("--fluidserve-traj-deadline", "trajdeadline"),
+        ("--fluidserve-traj-routing", "trajrouting"),
+        ("--fluidserve-progress-source", "progresssource"),
+        ("--fluidserve-traj-pace", "trajpace"),
     ]
     bad = []
     for flag, key in checks:
@@ -1293,6 +1316,9 @@ def gateway_want(policy, env=None):
     if env.get(GATEWAY_NOTIFY_ENV) == "1":
         want[GATEWAY_NOTIFY_FLAG] = "true"
         notes.append(f"{GATEWAY_NOTIFY_ENV}=1, completion notices on")
+    if env.get(GATEWAY_PROGRESS_ENV) == "1":
+        want[GATEWAY_PROGRESS_FLAG] = "true"
+        notes.append(f"{GATEWAY_PROGRESS_ENV}=1, progress reports on")
     return want, notes
 
 
@@ -1317,6 +1343,8 @@ def set_gateway(policy, timeout):
     if GATEWAY_NOTIFY_FLAG not in want:
         # Removed rather than left: same reasons as RESIDENCY_FLAGS.
         args = remove_flag(args, GATEWAY_NOTIFY_FLAG)
+    if GATEWAY_PROGRESS_FLAG not in want:
+        args = remove_flag(args, GATEWAY_PROGRESS_FLAG)
     for k, v in want.items():
         args = set_flag(args, k, v)
     if args == before:
