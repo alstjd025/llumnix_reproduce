@@ -42,8 +42,10 @@ func main() {
 		os.Exit(1)
 	}
 	closeDebug := installProgressDebug()
+	stopProfile := installCPUProfile()
 	err = serve(h, os.Stdin, os.Stdout)
 	closeDebug()
+	stopProfile()
 	// The decision trace (--fluidserve-traj-trace-file) is buffered; write
 	// out what it holds before exiting either way.
 	policy.FlushTrajTraces()
