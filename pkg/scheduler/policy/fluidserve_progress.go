@@ -75,16 +75,30 @@ func (p *fluidserveDispatchPolicy) trajProgressOf(instance string, r *liveReques
 // to the metrics registry one member at a time; nil publishes directly.
 func (p *fluidserveDispatchPolicy) trajProgressTally(instance string, r *liveRequest,
 	nowMs int64, haveReports bool, tally *trajTally) trajProgress {
+	if !haveReports && p.cfg.progressSource != progressSourceReport {
+		return p.trajProgressWith(instance, r, nowMs, false, progressRecord{}, false, tally)
+	}
+	var rec progressRecord
+	ok := false
+	if haveReports {
+		rec, ok = Progress().get(r.id)
+	}
+	return p.trajProgressWith(instance, r, nowMs, haveReports, rec, ok, tally)
+}
+
+// trajProgressWith is trajProgressTally with r's progress record already read
+// (rec, ok: what Progress().get(r.id) returned; trajInputFor reads every
+// member's record under one lock acquisition, research ticket C13).
+func (p *fluidserveDispatchPolicy) trajProgressWith(instance string, r *liveRequest,
+	nowMs int64, haveReports bool, rec progressRecord, ok bool, tally *trajTally) trajProgress {
 	out := trajProgress{decoding: r.decoding, j: r.j,
 		slackFirst: r.slackDecodeMs, slackArrival: r.slackLadderMs}
 	reportMode := p.cfg.progressSource == progressSourceReport
 	if !haveReports && !reportMode {
 		return out
 	}
-	var rec progressRecord
-	ok := false
-	if haveReports {
-		rec, ok = Progress().get(r.id)
+	if !haveReports {
+		rec, ok = progressRecord{}, false
 	}
 	hasFirst := ok && rec.firstTokenMs > 0
 	trajCompareProgress(instance, r, rec, hasFirst, nowMs, tally)
@@ -122,10 +136,7 @@ func (p *fluidserveDispatchPolicy) trajProgressTally(instance string, r *liveReq
 		}
 		tally.add2("scheduler_fluidserve_traj_progress_unstarted_total", instance, "estimate", est, 1)
 		out.decoding, out.j = false, 0
-		out.slackFirst, out.slackArrival = 0, math.Inf(1)
-		if !r.budgetE2E && r.ttftMs > 0 {
-			out.slackArrival = float64(r.arrivalMs) + r.ttftMs - float64(nowMs)
-		}
+		out.slackFirst, out.slackArrival = unstartedSlacks(r.budgetE2E, r.arrivalMs, r.ttftMs, nowMs)
 		return out
 	}
 	j := int(rec.tokens)
@@ -160,13 +171,31 @@ func warnReportModeWithoutReports() {
 // reportedSlacks is liveViewLocked's decoding branch with the reported
 // first-token time in place of decodeStartMs and the reported j.
 func reportedSlacks(r *liveRequest, firstTokenMs int64, j int, nowMs int64) (first, arrival float64) {
-	if r.budgetE2E {
+	return reportedSlacksOf(r.budgetE2E, r.arrivalMs, r.ttftMs, r.perTokMs, firstTokenMs, j, nowMs)
+}
+
+// reportedSlacksOf is reportedSlacks from the request's absolute quantities
+// (the status-refresh mode keeps them on the trajectory member).
+func reportedSlacksOf(e2e bool, arrivalMs int64, ttftMs, perTokMs float64, firstTokenMs int64, j int,
+	nowMs int64) (first, arrival float64) {
+	if e2e {
 		return math.Inf(1), math.Inf(1)
 	}
-	first = float64(firstTokenMs) + r.perTokMs*float64(j) - float64(nowMs)
+	first = float64(firstTokenMs) + perTokMs*float64(j) - float64(nowMs)
 	arrival = first
-	if r.ttftMs > 0 {
-		arrival = float64(r.arrivalMs) + r.ttftMs + r.perTokMs*float64(j) - float64(nowMs)
+	if ttftMs > 0 {
+		arrival = float64(arrivalMs) + ttftMs + perTokMs*float64(j) - float64(nowMs)
+	}
+	return first, arrival
+}
+
+// unstartedSlacks are the slacks of a request with no first-token report
+// while reports are flowing (trajProgressWith): rule 2b 0, rule 2a what is
+// left of arrival + TTFT (+Inf when not measurable).
+func unstartedSlacks(e2e bool, arrivalMs int64, ttftMs float64, nowMs int64) (first, arrival float64) {
+	first, arrival = 0, math.Inf(1)
+	if !e2e && ttftMs > 0 {
+		arrival = float64(arrivalMs) + ttftMs - float64(nowMs)
 	}
 	return first, arrival
 }

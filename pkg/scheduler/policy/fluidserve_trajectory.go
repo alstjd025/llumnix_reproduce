@@ -279,6 +279,28 @@ func normaliseTrajConfig(cfg *fluidserveConfig) error {
 	default:
 		return fmt.Errorf("--fluidserve-traj-fast must be off, on or verify, got %q", cfg.trajFast)
 	}
+	if cfg.trajBaseRefresh == "" {
+		cfg.trajBaseRefresh = trajBaseRefreshEvent
+	}
+	switch cfg.trajBaseRefresh {
+	case trajBaseRefreshEvent:
+	case trajBaseRefreshStatus:
+		// The status mode re-reads the residents' slacks at each decision
+		// into a per-decision refresh that only the fast judgment reads
+		// directly (the slow path is given a copy of the trajectory with the
+		// refreshed members, which is the cost this mode exists to avoid), and
+		// the refresh is defined for judgment N's slack rule.
+		if cfg.trajFast != trajFastOn && cfg.trajFast != trajFastVerify {
+			return fmt.Errorf("--fluidserve-traj-base-refresh=status requires --fluidserve-traj-fast on or verify, got %q",
+				cfg.trajFast)
+		}
+		if cfg.trajSlack != trajSlackNow {
+			return fmt.Errorf("--fluidserve-traj-base-refresh=status requires --fluidserve-traj-slack slack-now, got %q",
+				cfg.trajSlack)
+		}
+	default:
+		return fmt.Errorf("--fluidserve-traj-base-refresh must be event or status, got %q", cfg.trajBaseRefresh)
+	}
 	if cfg.trajectory && cfg.trajShadow {
 		return fmt.Errorf("--fluidserve-trajectory and --fluidserve-traj-shadow cannot both be set: " +
 			"the shadow mode records what the trajectory path would do while v0.62 decides")
@@ -429,6 +451,16 @@ type trajMember struct {
 
 	// Slack at the build instant per deadline rule; +Inf when not measurable.
 	slackFirstNow, slackArrivalNow float64
+
+	// The request's own absolute quantities, copied from the registry's
+	// liveRequest when trajInputFor builds the member, from which
+	// --fluidserve-traj-base-refresh=status recomputes the two slacks at a
+	// decision (fluidserve_traj_status.go). hasLive is false for the
+	// anonymous member and for members the tests build directly.
+	hasLive              bool
+	lvArrivalMs          int64
+	lvTtftMs, lvPerTokMs float64
+	lvE2E                bool
 
 	idx int // position in trajInput.members
 
@@ -745,18 +777,47 @@ func (t *trajectory) ensureCells(endStep int) {
 // logical token is one physical token).
 func (t *trajectory) contribute(m *trajMember, entry, life int, physBase, physConst float64,
 	sink []float64) trajRow {
+	return t.contributeBuf(m, entry, life, physBase, physConst, sink, nil)
+}
+
+// rowSpan is the cell range [from, to] a member's row covers (contribute);
+// ok is false when the member has no row.
+func (t *trajectory) rowSpan(entry, life int) (from, to int, ok bool) {
 	if life <= 0 {
-		return trajRow{}
+		return 0, 0, false
 	}
 	end := entry + life
 	if end > trajMaxSteps {
 		end = trajMaxSteps
 	}
 	if end <= entry {
+		return 0, 0, false
+	}
+	return t.g.cellOf(entry), t.g.cellOf(end - 1), true
+}
+
+// contributeBuf is contribute with the row's samples placed in buf when buf
+// has room for them (buildTrajectory allocates every member's row in one
+// backing slice, research ticket C13: one allocation per build instead of one
+// per member); otherwise they are allocated.
+func (t *trajectory) contributeBuf(m *trajMember, entry, life int, physBase, physConst float64,
+	sink []float64, buf []trajSample) trajRow {
+	from, to, ok := t.rowSpan(entry, life)
+	if !ok {
 		return trajRow{}
 	}
-	from, to := t.g.cellOf(entry), t.g.cellOf(end-1)
-	row := trajRow{from: from, s: make([]trajSample, to-from+1)}
+	end := entry + life
+	if end > trajMaxSteps {
+		end = trajMaxSteps
+	}
+	n := to - from + 1
+	var samples []trajSample
+	if len(buf) >= n {
+		samples = buf[:n:n]
+	} else {
+		samples = make([]trajSample, n)
+	}
+	row := trajRow{from: from, s: samples}
 	for idx := from; idx <= to; idx++ {
 		k0, w := t.g.bounds(idx)
 		a, b := k0, k0+w
@@ -1192,9 +1253,20 @@ func buildTrajectory(in *trajInput, q *trajMember, g trajGrid) *trajectory {
 	}
 	t.buildPhysical()
 	t.rows = make([]trajRow, len(in.members))
+	// Every member's row in one backing slice (research ticket C13: the rows
+	// were one allocation per member per build, and the garbage collector's
+	// marking of them cost about as much CPU as the build itself).
+	nSamples := 0
 	for i, m := range in.members {
-		t.rows[i] = t.contribute(m, t.entry[i], m.lifeSteps(),
-			t.physP[i]+float64(m.j), t.physConst[i], nil)
+		if from, to, ok := t.rowSpan(t.entry[i], m.lifeSteps()); ok {
+			nSamples += to - from + 1
+		}
+	}
+	backing := make([]trajSample, nSamples)
+	for i, m := range in.members {
+		t.rows[i] = t.contributeBuf(m, t.entry[i], m.lifeSteps(),
+			t.physP[i]+float64(m.j), t.physConst[i], nil, backing)
+		backing = backing[len(t.rows[i].s):]
 		if m.queued {
 			t.physPrefill(t.segS[i], t.segE[i], t.physP[i]+float64(m.j), t.physA0[i],
 				t.physTail[i], t.entry[i], nil)
@@ -1242,27 +1314,34 @@ func (t *trajectory) buildClasses() {
 		if m.anon || !ok {
 			continue
 		}
-		entry, life := t.entry[i], m.lifeSteps()
-		last := entry + life - 1
-		if last >= trajMaxSteps {
-			last = trajMaxSteps - 1
-		}
-		row := t.rows[i]
-		for idx := 0; idx < len(t.cells) && idx <= t.g.cellOf(last); idx++ {
-			k0, w := t.g.bounds(idx)
-			alive := 1.0
-			if k0 >= entry {
-				if r := idx - row.from; k0+w <= entry+life && r >= 0 && r < len(row.s) {
-					// The whole cell is inside the member's life, so its row
-					// sample is the survival at this same midpoint; reuse it
-					// rather than interpolating the profile a second time.
-					alive = row.s[r].sw
-				} else {
-					alive = m.cond(float64(k0) + float64(w-1)/2 - float64(entry))
-				}
+		t.mulNotAlive(i, c, nc)
+	}
+}
+
+// mulNotAlive multiplies member i's probability of not being alive into
+// column c of notAlive (nc columns), cell by cell over its life.
+func (t *trajectory) mulNotAlive(i, c, nc int) {
+	m := t.members[i]
+	entry, life := t.entry[i], m.lifeSteps()
+	last := entry + life - 1
+	if last >= trajMaxSteps {
+		last = trajMaxSteps - 1
+	}
+	row := t.rows[i]
+	for idx := 0; idx < len(t.cells) && idx <= t.g.cellOf(last); idx++ {
+		k0, w := t.g.bounds(idx)
+		alive := 1.0
+		if k0 >= entry {
+			if r := idx - row.from; k0+w <= entry+life && r >= 0 && r < len(row.s) {
+				// The whole cell is inside the member's life, so its row
+				// sample is the survival at this same midpoint; reuse it
+				// rather than interpolating the profile a second time.
+				alive = row.s[r].sw
+			} else {
+				alive = m.cond(float64(k0) + float64(w-1)/2 - float64(entry))
 			}
-			t.notAlive[idx*nc+c] *= 1 - alive
 		}
+		t.notAlive[idx*nc+c] *= 1 - alive
 	}
 }
 
@@ -1532,28 +1611,35 @@ func (v *trajVerdict) failed() []string {
 // when its first token arrives. A preempted request keeps losing slack while
 // it waits to recompute.
 func slackAtEntry(t *trajectory, m *trajMember, entryMs float64, deadline string) float64 {
+	return slackAtEntryS(m, m.slackFirstNow, m.slackArrivalNow, entryMs, deadline)
+}
+
+// slackAtEntryS is slackAtEntry with the member's two slacks now given
+// explicitly (sFirst for rule 2b, sArrival for rule 2a): the status-refresh
+// mode reads them from the decision's refresh rather than from the member.
+func slackAtEntryS(m *trajMember, sFirst, sArrival, entryMs float64, deadline string) float64 {
 	first := deadline != trajDeadlineArrival
 	switch {
 	case m.arrival:
 		if first {
 			return 0
 		}
-		return m.slackArrivalNow - entryMs
+		return sArrival - entryMs
 	case !m.queued:
 		if first {
-			return m.slackFirstNow
+			return sFirst
 		}
-		return m.slackArrivalNow
+		return sArrival
 	case !m.started:
 		if first {
 			return 0
 		}
-		return m.slackArrivalNow - entryMs
+		return sArrival - entryMs
 	default:
 		if first {
-			return m.slackFirstNow - entryMs
+			return sFirst - entryMs
 		}
-		return m.slackArrivalNow - entryMs
+		return sArrival - entryMs
 	}
 }
 
@@ -2168,7 +2254,19 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 	// --fluidserve-progress-source=report the gateway's last report
 	// (fluidserve_progress.go). The lookup is skipped entirely on a scheduler
 	// that holds no report and decides on the estimate.
-	haveReports := Progress().size() > 0
+	//
+	// Every member's progress record and completion flag are read under one
+	// acquisition of each tracker's lock (research ticket C13: one acquisition
+	// per member and tracker before).
+	ids := make([]string, len(f.live))
+	for i := range f.live {
+		ids[i] = f.live[i].id
+	}
+	completed := make([]bool, len(ids))
+	Residency().CompletedMany(ids, completed)
+	recs := make([]progressRecord, len(ids))
+	recOK := make([]bool, len(ids))
+	haveReports := Progress().getMany(ids, recs, recOK) > 0
 	// Per-member telemetry counters are summed here and published once per
 	// build (research ticket C13): the same totals, one registry lookup per
 	// counter instead of one per member.
@@ -2176,7 +2274,7 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 	defer tally.flush()
 	for i := range f.live {
 		r := &f.live[i]
-		if Residency().Completed(r.id) {
+		if completed[i] {
 			// Research ticket B8 (2026-12-11): f.live is the registry's view
 			// at the last status of this instance, and a request whose
 			// completion notice arrived since is still in it until the next
@@ -2194,18 +2292,8 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 			tally.add("scheduler_fluidserve_traj_completed_skipped_total", f.id, 1)
 			continue
 		}
-		var prof *classProfile
-		if p.lengths != nil {
-			prof = p.lengths.forTier(r.tier)
-		}
-		pg := p.trajProgressTally(f.id, r, nowMs, haveReports, tally)
-		m := &trajMember{
-			id: r.id, tier: r.tier, nominalMs: r.nominalMs,
-			promptKv: float64(r.promptTokens), j: pg.j, count: 1, prof: prof,
-			oracle: r.oracleTokens, dispatchedMs: r.dispatchedMs,
-			slackFirstNow: pg.slackFirst, slackArrivalNow: pg.slackArrival,
-			privPrompt: r.chargedPrefill, privKnown: true,
-		}
+		pg := p.trajProgressWith(f.id, r, nowMs, haveReports, recs[i], recOK[i], tally)
+		m := p.trajMemberOf(r, pg)
 		switch {
 		case pg.fromReport:
 			// Under --fluidserve-progress-source=report with a first-token
@@ -2262,9 +2350,7 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 			m.weight = m.promptKv + float64(m.j)
 			queued = append(queued, m)
 		case f.inflight[r.id]:
-			m.queued, m.exact = true, true
-			m.j = 0
-			m.tokens = math.Max(1, math.Ceil(r.chargedPrefill-1e-9))
+			trajMakeInFlight(m, r)
 			inflightPrompt += m.promptKv
 			queued = append(queued, m)
 		case r.waiting:
@@ -2352,6 +2438,38 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 		m.idx = i
 	}
 	return in
+}
+
+// trajMemberOf is the trajectory member of one registry request before
+// trajInputFor places it (decoding, queued, in flight, ...): identity, class,
+// prompt, progress j and slacks from pg, and the absolute quantities the
+// status-refresh mode recomputes the slacks from.
+func (p *fluidserveDispatchPolicy) trajMemberOf(r *liveRequest, pg trajProgress) *trajMember {
+	var prof *classProfile
+	if p.lengths != nil {
+		prof = p.lengths.forTier(r.tier)
+	}
+	return &trajMember{
+		id: r.id, tier: r.tier, nominalMs: r.nominalMs,
+		promptKv: float64(r.promptTokens), j: pg.j, count: 1, prof: prof,
+		oracle: r.oracleTokens, dispatchedMs: r.dispatchedMs,
+		slackFirstNow: pg.slackFirst, slackArrivalNow: pg.slackArrival,
+		privPrompt: r.chargedPrefill, privKnown: true,
+		hasLive: true, lvArrivalMs: r.arrivalMs, lvTtftMs: r.ttftMs, lvPerTokMs: r.perTokMs,
+		lvE2E: r.budgetE2E,
+	}
+}
+
+// trajMakeInFlight makes m an in-flight member (dispatched since the last
+// engine status): queued after everything the engine holds, at exact prefill
+// tokens, the prompt minus the predicted prefix hit its placement recorded.
+// trajInputFor's in-flight branch and the status-refresh promotion
+// (fluidserve_traj_status.go) both use it, so a promoted placement is the
+// member a rebuild would have made.
+func trajMakeInFlight(m *trajMember, r *liveRequest) {
+	m.queued, m.exact = true, true
+	m.j = 0
+	m.tokens = math.Max(1, math.Ceil(r.chargedPrefill-1e-9))
 }
 
 // Where a member with a first-token report goes (trajInputFor, report mode).
@@ -2514,14 +2632,18 @@ func trajRemoveMovedPending(in *trajInput, queued []*trajMember, movedWaiting, m
 //
 // scheduler_fluidserve_traj_base_age_ms_total / _base_uses_total{instance}
 // record, per use, how old the trajectory is at the decision.
+//
+// That is --fluidserve-traj-base-refresh=event (the default). Under status the
+// base is kept per instance rather than per flux, rebuilt only at a new engine
+// status or instance count, with placements appended and slacks re-read at
+// each decision (trajBaseStatus, fluidserve_traj_status.go); a decision there
+// goes through trajDecisionBase, which also returns the slack refresh.
 func (p *fluidserveDispatchPolicy) trajBaseOf(f *instanceFlux, nowMs int64) *trajectory {
-	trajSlotInit.Lock()
-	if f.traj == nil {
-		// A flux built outside buildFlux (tests).
-		f.traj = &trajSlot{}
+	if p.cfg.trajBaseRefresh == trajBaseRefreshStatus {
+		base, _ := p.trajBaseStatus(f, nowMs)
+		return base
 	}
-	slot := f.traj
-	trajSlotInit.Unlock()
+	slot := trajSlotOf(f)
 	slot.mu.Lock()
 	defer slot.mu.Unlock()
 	reportMode := p.cfg.progressSource == progressSourceReport
@@ -2533,42 +2655,61 @@ func (p *fluidserveDispatchPolicy) trajBaseOf(f *instanceFlux, nowMs int64) *tra
 		}
 	}
 	if slot.base != nil {
-		lbl := metrics.Labels{{Name: "instance", Value: f.id}}
-		metrics.Counter("scheduler_fluidserve_traj_base_uses_total", lbl).Inc()
-		if age := nowMs - slot.buildMs; age > 0 {
-			metrics.Counter("scheduler_fluidserve_traj_base_age_ms_total", lbl).Add(int(age))
-		}
+		p.trajNoteBaseUse(f.id, nowMs, slot.buildMs)
 	}
 	if slot.base == nil {
-		in := p.trajInputFor(f, nowMs)
-		slot.base = buildTrajectory(in, nil, trajDefaultGrid)
-		if p.cfg.trajFast == trajFastOn || p.cfg.trajFast == trajFastVerify {
-			slot.base.fast = newTrajFastBase(slot.base)
-		}
+		slot.base = p.trajBuildBase(f, nowMs, "event")
 		slot.buildMs, slot.progVer = nowMs, progVer
-		metrics.Counter("scheduler_fluidserve_traj_base_uses_total",
-			metrics.Labels{{Name: "instance", Value: f.id}}).Inc()
-		lbl := metrics.Labels{{Name: "instance", Value: f.id}}
-		nq, anon := 0, 0.0
-		for _, m := range in.members {
-			if m.queued {
-				nq++
-			}
-			if m.anon {
-				anon = m.count
-			}
-		}
-		metrics.Gauge("scheduler_fluidserve_traj_queued_members", lbl).Set(float64(nq))
-		metrics.Gauge("scheduler_fluidserve_traj_anon_requests", lbl).Set(anon)
-		metrics.Gauge("scheduler_fluidserve_traj_prefill_segment_ms", lbl).
-			Set(slot.base.timeTo(len(slot.base.steps)))
-		// f_now of the composition at this build (--fluidserve-traj-pace=now's
-		// step time without q), recorded under either pace for comparison with
-		// the forecast step times.
-		metrics.Gauge("scheduler_fluidserve_traj_step_now_ms", lbl).Set(slot.base.fNow())
-		p.trajForecastNote(f, slot.base)
 	}
 	return slot.base
+}
+
+// trajBuildBase builds the instance's trajectory without q from its current
+// flux (with the fast judgment's precomputation when that is on), counts the
+// build in scheduler_fluidserve_traj_base_builds_total{instance, cause}, and
+// publishes the per-build gauges and the forecast record.
+func (p *fluidserveDispatchPolicy) trajBuildBase(f *instanceFlux, nowMs int64, cause string) *trajectory {
+	base := p.trajBuildFrom(f, p.trajInputFor(f, nowMs), cause)
+	p.trajForecastNote(f, base)
+	return base
+}
+
+// trajBuildFrom is trajBuildBase from a given input, without the forecast
+// record (the status mode builds its core from the input without the
+// in-flight members and records the forecast of the base with them).
+func (p *fluidserveDispatchPolicy) trajBuildFrom(f *instanceFlux, in *trajInput, cause string) *trajectory {
+	base := buildTrajectory(in, nil, trajDefaultGrid)
+	if p.cfg.trajFast == trajFastOn || p.cfg.trajFast == trajFastVerify {
+		base.fast = newTrajFastBase(base)
+	}
+	metrics.Counter("scheduler_fluidserve_traj_base_builds_total",
+		metrics.Labels{{Name: "instance", Value: f.id}, {Name: "cause", Value: cause}}).Inc()
+	metrics.Counter("scheduler_fluidserve_traj_base_uses_total",
+		metrics.Labels{{Name: "instance", Value: f.id}}).Inc()
+	trajBuildGauges(f.id, base)
+	return base
+}
+
+// trajBuildGauges publishes the per-build gauges of a base trajectory.
+func trajBuildGauges(id string, base *trajectory) {
+	lbl := metrics.Labels{{Name: "instance", Value: id}}
+	nq, anon := 0, 0.0
+	for _, m := range base.members {
+		if m.queued {
+			nq++
+		}
+		if m.anon {
+			anon = m.count
+		}
+	}
+	metrics.Gauge("scheduler_fluidserve_traj_queued_members", lbl).Set(float64(nq))
+	metrics.Gauge("scheduler_fluidserve_traj_anon_requests", lbl).Set(anon)
+	metrics.Gauge("scheduler_fluidserve_traj_prefill_segment_ms", lbl).
+		Set(base.timeTo(len(base.steps)))
+	// f_now of the composition at this build (--fluidserve-traj-pace=now's
+	// step time without q), recorded under either pace for comparison with
+	// the forecast step times.
+	metrics.Gauge("scheduler_fluidserve_traj_step_now_ms", lbl).Set(base.fNow())
 }
 
 // trajForecastRec is one instance's trajectory as of one engine status.
@@ -2641,9 +2782,24 @@ type trajSlot struct {
 	// tracker's version then (report mode only).
 	buildMs int64
 	progVer uint64
+	// liveIdx maps a request id to its index in the flux's live view, built on
+	// first use by --fluidserve-traj-base-refresh=status under the estimate
+	// progress source (trajLiveFor).
+	liveIdx map[string]int
 }
 
 var trajSlotInit sync.Mutex
+
+// trajSlotOf returns the flux's trajectory slot, creating it for a flux built
+// outside buildFlux (tests).
+func trajSlotOf(f *instanceFlux) *trajSlot {
+	trajSlotInit.Lock()
+	defer trajSlotInit.Unlock()
+	if f.traj == nil {
+		f.traj = &trajSlot{}
+	}
+	return f.traj
+}
 
 // trajArrivalFor builds q for one candidate.
 func (p *fluidserveDispatchPolicy) trajArrivalFor(req *fluidserveRequest, c *candidate) *trajMember {
@@ -2714,7 +2870,10 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 	for i := range cands {
 		c := &cands[i]
 		f := c.flux
-		base := p.trajBaseOf(f, req.nowMs)
+		// lv is the decision's refresh of the residents' slacks and
+		// completions under --fluidserve-traj-base-refresh=status, nil
+		// otherwise (fluidserve_traj_status.go).
+		base, lv := p.trajDecisionBase(f, req.nowMs)
 		q := p.trajArrivalFor(req, c)
 		prm := prmBase
 		prm.delayBoundMs = p.trajDelayBound(f.id)
@@ -2732,22 +2891,25 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 				// trajBaseOf: precompute for this candidate only.
 				fb = newTrajFastBase(base)
 			}
-			if vf, inf, ok := judgeFast(fb, q, prm); ok {
+			if vf, inf, ok := judgeFastLive(fb, q, prm, lv); ok {
 				if fastMode == trajFastOn {
 					c.traj, info, judgedFast = vf, inf, true
 				} else {
-					tq = base.withArrival(q)
-					c.traj = judgeTrajectory(base, tq, prm)
+					view := base.withLive(lv)
+					tq = view.withArrival(q)
+					c.traj = judgeTrajectory(view, tq, prm)
 					info, judgedFast = trajInfoOf(tq), true
 					trajFastCompare(&c.traj, &vf, req.id, f.id)
 				}
 			}
 		}
 		if !judgedFast {
-			tq = base.withArrival(q)
-			c.traj = judgeTrajectory(base, tq, prm)
+			view := base.withLive(lv)
+			tq = view.withArrival(q)
+			c.traj = judgeTrajectory(view, tq, prm)
 			info = trajInfoOf(tq)
 		}
+		trajLiveRelease(lv)
 		c.trajOn = true
 		if prm.trace && tq != nil {
 			p.trajTraceNote(req, f.id, q, tq, prm, &c.traj)
@@ -2755,56 +2917,50 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 		if c.traj.feasible {
 			nFeasible++
 		}
-		lbl := metrics.Labels{{Name: "instance", Value: f.id}}
-		metrics.Gauge("scheduler_fluidserve_traj_late_residents", lbl).Set(float64(c.traj.lateExcluded))
+		// Per-candidate series through resolved handles (trajCounter,
+		// trajGauge): the same series as metrics.Counter / metrics.Gauge.
+		trajGauge("scheduler_fluidserve_traj_late_residents", "instance", f.id).Set(float64(c.traj.lateExcluded))
 		// Judgment D's two sides at this decision: the peak expected physical
 		// KV with q and the physical pool.
-		metrics.Gauge("scheduler_fluidserve_traj_peak_physical_kv", lbl).Set(c.traj.peakPhysKv)
+		trajGauge("scheduler_fluidserve_traj_peak_physical_kv", "instance", f.id).Set(c.traj.peakPhysKv)
 		if !math.IsInf(c.traj.poolKv, 0) {
-			metrics.Gauge("scheduler_fluidserve_traj_pool_physical_kv", lbl).Set(c.traj.poolKv)
+			trajGauge("scheduler_fluidserve_traj_pool_physical_kv", "instance", f.id).Set(c.traj.poolKv)
 		}
-		metrics.Gauge("scheduler_fluidserve_traj_shared_base_kv", lbl).Set(base.sharedBase)
+		trajGauge("scheduler_fluidserve_traj_shared_base_kv", "instance", f.id).Set(base.sharedBase)
 		if c.traj.lateExcluded > 0 {
-			metrics.Counter("scheduler_fluidserve_traj_late_excluded_total",
-				metrics.Labels{}).Add(c.traj.lateExcluded)
+			trajCounter("scheduler_fluidserve_traj_late_excluded_total").Add(c.traj.lateExcluded)
 		}
 		failed := c.traj.failed()
 		for _, r := range failed {
-			metrics.Counter("scheduler_fluidserve_traj_refusals_total",
-				metrics.Labels{{Name: "judgment", Value: r}, {Name: "tier", Value: tier}}).Inc()
+			trajCounter("scheduler_fluidserve_traj_refusals_total", "judgment", r, "tier", tier).Inc()
 		}
 		if len(failed) == 1 {
-			metrics.Counter("scheduler_fluidserve_traj_sole_refusals_total",
-				metrics.Labels{{Name: "judgment", Value: failed[0]}, {Name: "tier", Value: tier}}).Inc()
+			trajCounter("scheduler_fluidserve_traj_sole_refusals_total", "judgment", failed[0], "tier", tier).Inc()
 		}
 		if c.traj.failA {
-			metrics.Counter("scheduler_fluidserve_traj_a_bind_total",
-				metrics.Labels{{Name: "kind", Value: c.traj.bindAKind}, {Name: "tier", Value: tier}}).Inc()
+			trajCounter("scheduler_fluidserve_traj_a_bind_total", "kind", c.traj.bindAKind, "tier", tier).Inc()
 		}
 		if c.traj.failM {
 			pace := "on_or_ahead"
 			if c.traj.bindMBehind {
 				pace = "behind"
 			}
-			metrics.Counter("scheduler_fluidserve_traj_m_bind_total",
-				metrics.Labels{{Name: "kind", Value: c.traj.bindMKind}, {Name: "pace", Value: pace},
-					{Name: "tier", Value: tier}}).Inc()
+			trajCounter("scheduler_fluidserve_traj_m_bind_total", "kind", c.traj.bindMKind, "pace", pace,
+				"tier", tier).Inc()
 		}
 		if prm.slack == trajSlackMerged || prm.slack == trajSlackMergedCap || prm.slack == trajSlackNow {
-			metrics.Gauge("scheduler_fluidserve_traj_unachievable_residents", lbl).Set(float64(c.traj.unachievable))
+			trajGauge("scheduler_fluidserve_traj_unachievable_residents", "instance", f.id).
+				Set(float64(c.traj.unachievable))
 			for _, ut := range c.traj.unachievableTiers {
-				metrics.Counter("scheduler_fluidserve_traj_unachievable_total",
-					metrics.Labels{{Name: "tier", Value: strconv.Itoa(ut)}}).Inc()
+				trajCounter("scheduler_fluidserve_traj_unachievable_total", "tier", strconv.Itoa(ut)).Inc()
 			}
 		}
 		if c.traj.failN {
-			metrics.Counter("scheduler_fluidserve_traj_n_bind_total",
-				metrics.Labels{{Name: "kind", Value: c.traj.bindNKind}, {Name: "cond", Value: c.traj.bindNCond},
-					{Name: "tier", Value: tier}}).Inc()
+			trajCounter("scheduler_fluidserve_traj_n_bind_total", "kind", c.traj.bindNKind, "cond", c.traj.bindNCond,
+				"tier", tier).Inc()
 		}
 		if (c.traj.failB || c.traj.failM || c.traj.failN) && c.traj.bBaseFail {
-			metrics.Counter("scheduler_fluidserve_traj_b_base_fail_total",
-				metrics.Labels{{Name: "tier", Value: tier}}).Inc()
+			trajCounter("scheduler_fluidserve_traj_b_base_fail_total", "tier", tier).Inc()
 		}
 		if klog.V(5).Enabled() {
 			klog.V(5).Infof("FluidServe traj request %s (tier %d, prompt %d, charge %.0f, waited %.0fms) on %s: "+

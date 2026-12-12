@@ -357,6 +357,12 @@ type fluidserveConfig struct {
 	// (fluidserve_traj_fast.go), which gives the same verdict bit for bit, and
 	// under verify by both paths with the slow verdict used.
 	trajFast string
+	// trajBaseRefresh is event|status (--fluidserve-traj-base-refresh,
+	// research ticket C13): whether the trajectory without q is rebuilt on
+	// every placement and progress change (event) or once per engine status
+	// with placements appended and slacks re-read at each decision (status,
+	// fluidserve_traj_status.go).
+	trajBaseRefresh string
 	// progressSource is estimate|report (--fluidserve-progress-source,
 	// research ticket C4): whether the trajectory reads each resident's
 	// first-token time and token count from the registry's step-counter
@@ -534,6 +540,10 @@ type instanceFlux struct {
 	// version changes (flux()). A pointer, so that the copies of a flux the
 	// shadow variants make (fluidserve_variants.go) do not copy its lock.
 	traj *trajSlot
+	// instances is the instance count of the decision this flux was built
+	// for (flux()'s cache key); --fluidserve-traj-base-refresh=status rebuilds
+	// the trajectory when it changes.
+	instances int
 }
 
 type fluidserveDispatchPolicy struct {
@@ -607,6 +617,10 @@ type fluidserveDispatchPolicy struct {
 	// with what the next status reports. Telemetry only.
 	trajFcMu sync.Mutex
 	trajFc   map[string]trajForecastRec
+	// trajStMu guards trajSt, the per-instance trajectory bases of
+	// --fluidserve-traj-base-refresh=status (fluidserve_traj_status.go).
+	trajStMu sync.Mutex
+	trajSt   map[string]*trajBaseState
 }
 
 // cachedFlux is one instance's state as of a particular engine status and a
@@ -1306,6 +1320,7 @@ func (p *fluidserveDispatchPolicy) buildFlux(
 		stepID:     int64(st.StepId),
 		chunk:      8192,
 		blockSize:  trajDefaultBlockSize,
+		instances:  instances,
 	}
 	if view.cmsView.Metadata != nil && view.cmsView.Metadata.MaxNumBatchedTokens > 0 {
 		f.chunk = float64(view.cmsView.Metadata.MaxNumBatchedTokens)
@@ -3657,6 +3672,8 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		trajTraceFile: p.FluidserveTrajTraceFile,
 		trajFast:      p.FluidserveTrajFast,
 
+		trajBaseRefresh: p.FluidserveTrajBaseRefresh,
+
 		progressSource: p.FluidserveProgressSource,
 	}
 	if err := normaliseTrajConfig(&cfg); err != nil {
@@ -3773,8 +3790,10 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"trajpace=%s, "+
 		// --fluidserve-traj-trace-file (2026-12-10).
 		"trajtrace=%q, "+
-		// --fluidserve-traj-fast (2026-12-13, research ticket C13), appended last.
-		"trajfast=%s",
+		// --fluidserve-traj-fast (2026-12-13, research ticket C13).
+		"trajfast=%s, "+
+		// --fluidserve-traj-base-refresh (2026-12-13, research ticket C13), appended last.
+		"trajbaserefresh=%s",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3792,7 +3811,8 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
 		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice,
 		cfg.trajectory, cfg.trajShadow, cfg.trajSlack, cfg.trajDeadline, cfg.trajRouting,
-		cfg.progressSource, cfg.trajPace, cfg.trajTraceFile, cfg.trajFast)
+		cfg.progressSource, cfg.trajPace, cfg.trajTraceFile, cfg.trajFast,
+		cfg.trajBaseRefresh)
 
 	// Telemetry only, on a real ticker. The simulator host turns it off (see
 	// DisableBackgroundLoops): it feeds no decision, and under simulated time it

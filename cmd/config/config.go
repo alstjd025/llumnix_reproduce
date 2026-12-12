@@ -374,6 +374,14 @@ type FullModeSchedulingConfig struct {
 	// contribution, with the same verdict bit for bit; verify = both, the
 	// slow verdict used and every differing field counted.
 	FluidserveTrajFast string
+	// FluidserveTrajBaseRefresh (2026-12-13, research ticket C13): when the
+	// trajectory without the arriving request is rebuilt. event = after every
+	// placement on the instance and, under report progress, after every
+	// progress report anywhere (the behaviour before this flag); status =
+	// once per engine status of the instance, placements since appended to it
+	// exactly, slacks and completions re-read at each decision. status
+	// requires --fluidserve-traj-fast on|verify and slack-now.
+	FluidserveTrajBaseRefresh string
 	// FluidserveProgressSource (research ticket C4, 2026-12-08): where the
 	// trajectory reads each resident request's first-token time and output
 	// token count. estimate = the registry's step-counter inference; report =
@@ -1127,6 +1135,19 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"scheduler_fluidserve_traj_fast_mismatch_total{field} (the first few are logged as warnings). "+
 			"Other slack modes, and decisions with --fluidserve-traj-trace-file set, always take the off "+
 			"path.")
+	flags.StringVar(&c.FluidserveTrajBaseRefresh, "fluidserve-traj-base-refresh", "event",
+		"FluidServe v0.7-alpha, decision cost (2026-12-13, research ticket C13): when an instance's "+
+			"trajectory without the arriving request is rebuilt. event = after every placement on the "+
+			"instance and, under --fluidserve-progress-source=report, after every progress report that "+
+			"changed the tracker (the behaviour before this flag). status = only when the instance's "+
+			"engine status (step id or timestamp) or the instance count changes; a placement made since "+
+			"is appended to the cached trajectory as the in-flight member a rebuild would make, the "+
+			"requests dispatched since the status leave the prefill queue when their first token is "+
+			"reported and the trajectory when they complete, and each decision re-reads the residents' "+
+			"slacks from the progress reports (or the registry) and skips residents whose completion "+
+			"notice has arrived. Between statuses a request the status covers keeps its queued/decoding "+
+			"place, token count and KV from the last rebuild. Requires "+
+			"--fluidserve-traj-fast on or verify and --fluidserve-traj-slack slack-now.")
 	flags.StringVar(&c.FluidserveTrajDeadline, "fluidserve-traj-deadline", "arrival",
 		"FluidServe v0.7-alpha: the deadline ladder slack is measured on. first = first-token time + "+
 			"i x per-token budget (rule 2b); arrival = arrival + first-token budget + i x per-token "+

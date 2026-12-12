@@ -124,6 +124,16 @@ func (t *residencyTracker) Completed(requestID string) bool {
 	return ok
 }
 
+// CompletedMany is Completed for each of ids under one lock acquisition:
+// out[i] = Completed(ids[i]) (out must have len(ids)).
+func (t *residencyTracker) CompletedMany(ids []string, out []bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i, id := range ids {
+		_, out[i] = t.completed[id]
+	}
+}
+
 // MinTpotSloMs is the tightest per-token budget among the requests resident on
 // instanceID, in milliseconds, or 0 when none is resident or none carries one.
 // CompletedIDs returns the requests whose completion notice arrived in the

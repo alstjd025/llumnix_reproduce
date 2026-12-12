@@ -20,7 +20,7 @@ import (
 // The decision is a ladder and each rung is settled by one quantity, so the
 // tests are organised the same way.
 
-func fsPolicy(t *testing.T, budgets string, mutate func(*fluidserveConfig)) *fluidserveDispatchPolicy {
+func fsPolicy(t testing.TB, budgets string, mutate func(*fluidserveConfig)) *fluidserveDispatchPolicy {
 	t.Helper()
 	b, err := parseClassBudgets(budgets)
 	require.NoError(t, err)

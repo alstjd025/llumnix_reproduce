@@ -154,19 +154,25 @@ func newTrajFastBase(b *trajectory) *trajFastBase {
 		fb.r[i] = r
 	}
 	fb.fB = b.fNow()
+	fb.sufKv, fb.sufPhys = trajSuffixPeaks(b)
+	return fb
+}
+
+// trajSuffixPeaks is trajFastBase's sufKv and sufPhys of trajectory b.
+func trajSuffixPeaks(b *trajectory) (sufKv, sufPhys []float64) {
 	n := len(b.cells)
-	fb.sufKv = make([]float64, n+1)
-	fb.sufPhys = make([]float64, n+1)
+	sufKv = make([]float64, n+1)
+	sufPhys = make([]float64, n+1)
 	for i := n - 1; i >= 0; i-- {
-		fb.sufKv[i], fb.sufPhys[i] = fb.sufKv[i+1], fb.sufPhys[i+1]
-		if b.cells[i].kv > fb.sufKv[i] {
-			fb.sufKv[i] = b.cells[i].kv
+		sufKv[i], sufPhys[i] = sufKv[i+1], sufPhys[i+1]
+		if b.cells[i].kv > sufKv[i] {
+			sufKv[i] = b.cells[i].kv
 		}
-		if b.cells[i].phys > fb.sufPhys[i] {
-			fb.sufPhys[i] = b.cells[i].phys
+		if b.cells[i].phys > sufPhys[i] {
+			sufPhys[i] = b.cells[i].phys
 		}
 	}
-	return fb
+	return sufKv, sufPhys
 }
 
 // trajFastInfo carries the few facts about the trajectory with q that the
@@ -186,6 +192,17 @@ func trajInfoOf(tq *trajectory) trajFastInfo {
 // covers (trajFastApplies) or q's prefill is not a non-negative count; the
 // caller then takes the slow path.
 func judgeFast(fb *trajFastBase, q *trajMember, prm trajParams) (v trajVerdict, info trajFastInfo, ok bool) {
+	return judgeFastLive(fb, q, prm, nil)
+}
+
+// judgeFastLive is judgeFast with the residents' slacks and completions taken
+// from lv, the decision's refresh under --fluidserve-traj-base-refresh=status
+// (fluidserve_traj_status.go), when lv is not nil: a resident whose completion
+// notice has arrived is not judged, and the others are judged at the slacks
+// lv holds. It equals judgeTrajectory on b.withLive(lv) bit for bit. With lv
+// nil it is judgeFast.
+func judgeFastLive(fb *trajFastBase, q *trajMember, prm trajParams, lv *trajLive) (v trajVerdict,
+	info trajFastInfo, ok bool) {
 	if !trajFastApplies(prm) || !(q.tokens >= 0) || math.IsInf(q.tokens, 0) {
 		return trajVerdict{}, trajFastInfo{}, false
 	}
@@ -362,9 +379,16 @@ func judgeFast(fb *trajFastBase, q *trajMember, prm trajParams) (v trajVerdict, 
 		if !judged(m) {
 			continue
 		}
+		sFirst, sArrival := m.slackFirstNow, m.slackArrivalNow
+		if lv != nil {
+			if lv.done[i] {
+				continue
+			}
+			sFirst, sArrival = lv.first[i], lv.arrival[i]
+		}
 		v.judgedResidents++
 		entry := b.entry[i]
-		sQ := slackAtEntry(b, m, timeToQ(entry), prm.deadline)
+		sQ := slackAtEntryS(m, sFirst, sArrival, timeToQ(entry), prm.deadline)
 		r := fb.r[i]
 		dq, db := dQ(entry), b.D(entry)
 		res := slackNowJudge(r, sQ, dq, db, f, m.nominalMs, floor)
@@ -384,7 +408,7 @@ func judgeFast(fb *trajFastBase, q *trajMember, prm trajParams) (v trajVerdict, 
 			if entry > 0 {
 				tB = float64(entry)*fB + b.D(0) - b.D(entry)
 			}
-			sB := slackAtEntry(b, m, tB, prm.deadline)
+			sB := slackAtEntryS(m, sFirst, sArrival, tB, prm.deadline)
 			if rb := slackNowJudge(r, sB, db, db, fB, m.nominalMs, floor); rb.out == mergedFail {
 				v.bBaseFail = true
 			}

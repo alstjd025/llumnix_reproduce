@@ -218,7 +218,7 @@ func TestParseClassBudgets(t *testing.T) {
 // C3: capacity
 // ---------------------------------------------------------------------------
 
-func testCapacity(t *testing.T) *capacityModel {
+func testCapacity(t testing.TB) *capacityModel {
 	t.Helper()
 	return &capacityModel{
 		c0: 16.0, cKv: 1e-5, cN: 0.08,

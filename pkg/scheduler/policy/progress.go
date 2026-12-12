@@ -183,6 +183,18 @@ func (t *progressTracker) get(id string) (progressRecord, bool) {
 	return rec, ok
 }
 
+// getMany reads the records of ids under one lock acquisition: recs[i] and
+// oks[i] are what get(ids[i]) would return (both slices must have len(ids)).
+// n is the number of records held, size()'s value at the same instant.
+func (t *progressTracker) getMany(ids []string, recs []progressRecord, oks []bool) (n int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i, id := range ids {
+		recs[i], oks[i] = t.byID[id]
+	}
+	return len(t.byID)
+}
+
 // size is the number of requests with a record. The decision path uses it to
 // skip all report lookups on a scheduler that receives no reports.
 func (t *progressTracker) size() int {
