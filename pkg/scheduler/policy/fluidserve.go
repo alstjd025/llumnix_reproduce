@@ -352,6 +352,11 @@ type fluidserveConfig struct {
 	// decision trace of the trajectory path (fluidserve_traj_trace.go);
 	// empty = off. Observability only.
 	trajTraceFile string
+	// trajFast is off|on|verify (--fluidserve-traj-fast, research ticket
+	// C13): whether the slack-now judgment is computed by the fast path
+	// (fluidserve_traj_fast.go), which gives the same verdict bit for bit, and
+	// under verify by both paths with the slow verdict used.
+	trajFast string
 	// progressSource is estimate|report (--fluidserve-progress-source,
 	// research ticket C4): whether the trajectory reads each resident's
 	// first-token time and token count from the registry's step-counter
@@ -3650,6 +3655,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		trajPace:     p.FluidserveTrajPace,
 
 		trajTraceFile: p.FluidserveTrajTraceFile,
+		trajFast:      p.FluidserveTrajFast,
 
 		progressSource: p.FluidserveProgressSource,
 	}
@@ -3765,8 +3771,10 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		"progresssource=%s, "+
 		// --fluidserve-traj-pace (2026-12-10).
 		"trajpace=%s, "+
-		// --fluidserve-traj-trace-file (2026-12-10), appended last.
-		"trajtrace=%q",
+		// --fluidserve-traj-trace-file (2026-12-10).
+		"trajtrace=%q, "+
+		// --fluidserve-traj-fast (2026-12-13, research ticket C13), appended last.
+		"trajfast=%s",
 		cfg.horizonSteps, cfg.zSafety, p.FluidserveTtftSafetyMs, cfg.enablePend,
 		cfg.enableShed, cfg.enableAffinity, policy.affinityWeight(), cfg.affinityMetric,
 		cfg.perInstanceCorrection, cfg.memoryUsesPaceCap,
@@ -3784,7 +3792,7 @@ func newFluidserveDispatchFullMode(p *options.SchedulerConfig) *fluidserveDispat
 		cfg.prefillFullIteration, cfg.prefillResidentQueue, cfg.arrivalHorizons, cfg.chargeHorizon,
 		p.ExactResidency, p.ExactProgress, cfg.shadowHorizon, cfg.paceHorizon, cfg.shadowLedger, cfg.chargePromptOnly, cfg.latencyCorrection, cfg.peakForecast, cfg.arrivalHalfLifeMs, cfg.forecastZ, cfg.slackProtect, cfg.ladderGate, cfg.shadowVariants, policy.gateUtil(), cfg.kvPrice,
 		cfg.trajectory, cfg.trajShadow, cfg.trajSlack, cfg.trajDeadline, cfg.trajRouting,
-		cfg.progressSource, cfg.trajPace, cfg.trajTraceFile)
+		cfg.progressSource, cfg.trajPace, cfg.trajTraceFile, cfg.trajFast)
 
 	// Telemetry only, on a real ticker. The simulator host turns it off (see
 	// DisableBackgroundLoops): it feeds no decision, and under simulated time it

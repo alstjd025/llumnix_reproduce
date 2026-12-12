@@ -6,6 +6,7 @@ import (
 	"os"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"k8s.io/klog/v2"
 )
@@ -50,6 +51,12 @@ type classProfile struct {
 	expectedRemainingCache []float64
 	// halfSecondMomentCache is E[L^2]/2, set by precompute (fluidserve_price.go).
 	halfSecondMomentCache float64
+
+	// halfTab[i] is survivalAtF(c, i/2) for i/2 in [0, last grid point],
+	// built on first use by survivalAtHalf (fluidserve_traj_fast.go): the
+	// trajectory evaluates the survival at cell midpoints, which are always
+	// whole or half-integer lengths.
+	halfTab atomic.Pointer[[]float64]
 }
 
 // survivalAt returns P(output length > j), linearly interpolated between grid

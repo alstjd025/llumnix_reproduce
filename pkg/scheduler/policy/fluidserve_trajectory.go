@@ -271,6 +271,14 @@ func normaliseTrajConfig(cfg *fluidserveConfig) error {
 	default:
 		return fmt.Errorf("--fluidserve-progress-source must be estimate or report, got %q", cfg.progressSource)
 	}
+	if cfg.trajFast == "" {
+		cfg.trajFast = trajFastOff
+	}
+	switch cfg.trajFast {
+	case trajFastOff, trajFastOn, trajFastVerify:
+	default:
+		return fmt.Errorf("--fluidserve-traj-fast must be off, on or verify, got %q", cfg.trajFast)
+	}
 	if cfg.trajectory && cfg.trajShadow {
 		return fmt.Errorf("--fluidserve-trajectory and --fluidserve-traj-shadow cannot both be set: " +
 			"the shadow mode records what the trajectory path would do while v0.62 decides")
@@ -495,7 +503,7 @@ func (m *trajMember) cond(t float64) float64 {
 	if m.j >= last || sj <= 1e-9 {
 		return 1
 	}
-	v := survivalAtF(m.prof, float64(m.j)+t) / sj
+	v := survivalAtHalf(m.prof, float64(m.j)+t) / sj
 	if v > 1 {
 		return 1
 	}
@@ -654,6 +662,11 @@ type trajectory struct {
 	// data race once two decisions read the same cached trajectory (review
 	// 2026-12-07; latent while --allow-concurrent-scheduling is off).
 	suffix []float64
+
+	// fast is the fast judgment's precomputation on a trajectory without q
+	// (fluidserve_traj_fast.go), filled by trajBaseOf before the trajectory
+	// is shared when --fluidserve-traj-fast is on or verify; nil otherwise.
+	fast *trajFastBase
 }
 
 // finishSuffix fills the suffix sums of the prefill extras.
@@ -684,12 +697,22 @@ func (t *trajectory) stepsFor(tokens float64) int {
 // which it reads as "cannot answer" and the candidate would be refused as
 // unpredictable (review 2026-12-07).
 func (t *trajectory) extraFor(tokens float64) float64 {
-	pre := t.in.preMs(math.Max(1, math.Ceil(tokens-1e-9)))
-	if math.IsInf(pre, 0) || math.IsNaN(pre) {
+	ex, ok := trajExtraOf(t.in, tokens)
+	if !ok {
 		t.unpredictable = true
-		return 0
 	}
-	return t.in.corr * math.Max(0, pre-t.in.c0)
+	return ex
+}
+
+// trajExtraOf is extraFor without the trajectory: the extra and whether the
+// prefill table could answer. The fast judgment (fluidserve_traj_fast.go)
+// reads it too, so both paths evaluate the same expression.
+func trajExtraOf(in *trajInput, tokens float64) (float64, bool) {
+	pre := in.preMs(math.Max(1, math.Ceil(tokens-1e-9)))
+	if math.IsInf(pre, 0) || math.IsNaN(pre) {
+		return 0, false
+	}
+	return in.corr * math.Max(0, pre-in.c0), true
 }
 
 func (t *trajectory) ensureCells(endStep int) {
@@ -2146,6 +2169,11 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 	// (fluidserve_progress.go). The lookup is skipped entirely on a scheduler
 	// that holds no report and decides on the estimate.
 	haveReports := Progress().size() > 0
+	// Per-member telemetry counters are summed here and published once per
+	// build (research ticket C13): the same totals, one registry lookup per
+	// counter instead of one per member.
+	tally := &trajTally{}
+	defer tally.flush()
 	for i := range f.live {
 		r := &f.live[i]
 		if Residency().Completed(r.id) {
@@ -2163,15 +2191,14 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 			// the status still counted it in the running batch, that share
 			// stays in the anonymous remainder below until the next status,
 			// as for any record the registry has already retired.
-			metrics.Counter("scheduler_fluidserve_traj_completed_skipped_total",
-				metrics.Labels{{Name: "instance", Value: f.id}}).Inc()
+			tally.add("scheduler_fluidserve_traj_completed_skipped_total", f.id, 1)
 			continue
 		}
 		var prof *classProfile
 		if p.lengths != nil {
 			prof = p.lengths.forTier(r.tier)
 		}
-		pg := p.trajProgressOf(f.id, r, nowMs, haveReports)
+		pg := p.trajProgressTally(f.id, r, nowMs, haveReports, tally)
 		m := &trajMember{
 			id: r.id, tier: r.tier, nominalMs: r.nominalMs,
 			promptKv: float64(r.promptTokens), j: pg.j, count: 1, prof: prof,
@@ -2198,7 +2225,7 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 				decoding = append(decoding, m)
 				m.kvAfterStatus = true
 				inflightPrompt += m.promptKv
-				trajNoteAfterStatus(f.id, "in_flight")
+				trajNoteAfterStatus(tally, f.id, "in_flight")
 			case trajReportedWasWaiting:
 				// Waiting at the status, decoding since: its prompt is in the
 				// engine's waiting-prefill figure, and it is not in the
@@ -2206,7 +2233,7 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 				decoding = append(decoding, m)
 				m.kvAfterStatus = true
 				movedWaiting += m.promptKv
-				trajNoteAfterStatus(f.id, "waiting")
+				trajNoteAfterStatus(tally, f.id, "waiting")
 			case trajReportedWasPrefilling:
 				// In the running list at the status, still computing its
 				// prompt: in the running counters (subtracted as before),
@@ -2215,7 +2242,7 @@ func (p *fluidserveDispatchPolicy) trajInputFor(f *instanceFlux, nowMs int64) *t
 				kvReg += m.promptKv + float64(m.j)
 				nReg++
 				movedRunning += m.promptKv
-				trajNoteAfterStatus(f.id, "running_prefill")
+				trajNoteAfterStatus(tally, f.id, "running_prefill")
 			default:
 				decoding = append(decoding, m)
 				kvReg += m.promptKv + float64(m.j)
@@ -2379,9 +2406,8 @@ func trajReportedPlacement(f *instanceFlux, r *liveRequest, pg trajProgress) int
 // trajNoteAfterStatus counts, per trajectory build, the members a first-token
 // report moved into the decode batch against the status:
 // scheduler_fluidserve_traj_progress_after_status_total{instance, at_status}.
-func trajNoteAfterStatus(instance, atStatus string) {
-	metrics.Counter("scheduler_fluidserve_traj_progress_after_status_total",
-		metrics.Labels{{Name: "instance", Value: instance}, {Name: "at_status", Value: atStatus}}).Inc()
+func trajNoteAfterStatus(tally *trajTally, instance, atStatus string) {
+	tally.add2("scheduler_fluidserve_traj_progress_after_status_total", instance, "at_status", atStatus, 1)
 }
 
 // trajHiddenBatches is how many scheduled batches can be in flight at an engine
@@ -2516,6 +2542,9 @@ func (p *fluidserveDispatchPolicy) trajBaseOf(f *instanceFlux, nowMs int64) *tra
 	if slot.base == nil {
 		in := p.trajInputFor(f, nowMs)
 		slot.base = buildTrajectory(in, nil, trajDefaultGrid)
+		if p.cfg.trajFast == trajFastOn || p.cfg.trajFast == trajFastVerify {
+			slot.base.fast = newTrajFastBase(slot.base)
+		}
 		slot.buildMs, slot.progVer = nowMs, progVer
 		metrics.Counter("scheduler_fluidserve_traj_base_uses_total",
 			metrics.Labels{{Name: "instance", Value: f.id}}).Inc()
@@ -2680,18 +2709,47 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 	}
 	tier := strconv.Itoa(req.tier)
 	nFeasible := 0
+	fastMode := p.cfg.trajFast
+	useFast := (fastMode == trajFastOn || fastMode == trajFastVerify) && trajFastApplies(prmBase)
 	for i := range cands {
 		c := &cands[i]
 		f := c.flux
 		base := p.trajBaseOf(f, req.nowMs)
 		q := p.trajArrivalFor(req, c)
-		tq := base.withArrival(q)
 		prm := prmBase
 		prm.delayBoundMs = p.trajDelayBound(f.id)
 		prm.prefillRaw = c.prefillRaw
-		c.traj = judgeTrajectory(base, tq, prm)
+		// --fluidserve-traj-fast: on = the fast judgment replaces withArrival +
+		// judgeTrajectory where it applies; verify = both, the slow verdict
+		// used and every differing field counted.
+		var tq *trajectory
+		var info trajFastInfo
+		judgedFast := false
+		if useFast {
+			fb := base.fast
+			if fb == nil {
+				// A base built before the flag took effect, or outside
+				// trajBaseOf: precompute for this candidate only.
+				fb = newTrajFastBase(base)
+			}
+			if vf, inf, ok := judgeFast(fb, q, prm); ok {
+				if fastMode == trajFastOn {
+					c.traj, info, judgedFast = vf, inf, true
+				} else {
+					tq = base.withArrival(q)
+					c.traj = judgeTrajectory(base, tq, prm)
+					info, judgedFast = trajInfoOf(tq), true
+					trajFastCompare(&c.traj, &vf, req.id, f.id)
+				}
+			}
+		}
+		if !judgedFast {
+			tq = base.withArrival(q)
+			c.traj = judgeTrajectory(base, tq, prm)
+			info = trajInfoOf(tq)
+		}
 		c.trajOn = true
-		if prm.trace {
+		if prm.trace && tq != nil {
 			p.trajTraceNote(req, f.id, q, tq, prm, &c.traj)
 		}
 		if c.traj.feasible {
@@ -2755,12 +2813,12 @@ func (p *fluidserveDispatchPolicy) trajJudgeCandidates(cands []candidate, req *f
 				"bindA=%s(%s) bindB=%s bindM=%s(%s, behind=%v) bindN=%s(%s, %s) unachievable=%d members=%d steps=%d cells=%d mode=%s/%s",
 				req.id, req.tier, req.promptTokens, q.tokens, prm.waitedMs, f.id,
 				c.traj.feasible, failed, c.traj.lateExcluded, c.traj.firstTokenMs, prm.delayBoundMs,
-				prm.ttftMs, tq.prefillTotal(), base.prefillTotal(), c.traj.peakPhysKv, c.traj.poolKv,
-				tq.sharedBase, c.traj.peakKv,
+				prm.ttftMs, info.prefillTotal, base.prefillTotal(), c.traj.peakPhysKv, c.traj.poolKv,
+				base.sharedBase, c.traj.peakKv,
 				c.traj.loss, c.traj.kvUse, c.traj.gpuUse, c.traj.prefillUse, c.traj.decodeUse,
 				c.traj.gateUse, c.traj.bindA, c.traj.bindAKind, c.traj.bindB, c.traj.bindM, c.traj.bindMKind,
-				c.traj.bindMBehind, c.traj.bindN, c.traj.bindNKind, c.traj.bindNCond, c.traj.unachievable, len(tq.members), len(tq.steps),
-				len(tq.cells), prm.slack, prm.deadline)
+				c.traj.bindMBehind, c.traj.bindN, c.traj.bindNKind, c.traj.bindNCond, c.traj.unachievable, len(base.members), info.steps,
+				info.cells, prm.slack, prm.deadline)
 		}
 	}
 	mode := "decide"

@@ -67,6 +67,14 @@ type trajProgress struct {
 // run deciding on the estimate measures the estimate's error).
 func (p *fluidserveDispatchPolicy) trajProgressOf(instance string, r *liveRequest,
 	nowMs int64, haveReports bool) trajProgress {
+	return p.trajProgressTally(instance, r, nowMs, haveReports, nil)
+}
+
+// trajProgressTally is trajProgressOf with its counters added to tally (one
+// trajectory build's local counts, published once by trajInputFor) instead of
+// to the metrics registry one member at a time; nil publishes directly.
+func (p *fluidserveDispatchPolicy) trajProgressTally(instance string, r *liveRequest,
+	nowMs int64, haveReports bool, tally *trajTally) trajProgress {
 	out := trajProgress{decoding: r.decoding, j: r.j,
 		slackFirst: r.slackDecodeMs, slackArrival: r.slackLadderMs}
 	reportMode := p.cfg.progressSource == progressSourceReport
@@ -79,7 +87,7 @@ func (p *fluidserveDispatchPolicy) trajProgressOf(instance string, r *liveReques
 		rec, ok = Progress().get(r.id)
 	}
 	hasFirst := ok && rec.firstTokenMs > 0
-	trajCompareProgress(instance, r, rec, hasFirst, nowMs)
+	trajCompareProgress(instance, r, rec, hasFirst, nowMs, tally)
 	if !reportMode {
 		return out
 	}
@@ -95,8 +103,7 @@ func (p *fluidserveDispatchPolicy) trajProgressOf(instance string, r *liveReques
 			if r.decoding {
 				warnReportModeWithoutReports()
 			}
-			metrics.Counter("scheduler_fluidserve_traj_progress_fallback_total",
-				metrics.Labels{{Name: "instance", Value: instance}, {Name: "estimate", Value: est}}).Inc()
+			tally.add2("scheduler_fluidserve_traj_progress_fallback_total", instance, "estimate", est, 1)
 			out.fallbackEstim = true
 			return out
 		}
@@ -113,8 +120,7 @@ func (p *fluidserveDispatchPolicy) trajProgressOf(instance string, r *liveReques
 			}
 			ProgressDebug("unstarted_est_"+est, r.id, nowMs, had, rec.firstTokenMs)
 		}
-		metrics.Counter("scheduler_fluidserve_traj_progress_unstarted_total",
-			metrics.Labels{{Name: "instance", Value: instance}, {Name: "estimate", Value: est}}).Inc()
+		tally.add2("scheduler_fluidserve_traj_progress_unstarted_total", instance, "estimate", est, 1)
 		out.decoding, out.j = false, 0
 		out.slackFirst, out.slackArrival = 0, math.Inf(1)
 		if !r.budgetE2E && r.ttftMs > 0 {
@@ -186,7 +192,8 @@ func reportedSlacks(r *liveRequest, firstTokenMs int64, j int, nowMs int64) (fir
 //
 // Counters are per member and per trajectory build (one build per engine
 // status and dispatch version), not per request.
-func trajCompareProgress(instance string, r *liveRequest, rec progressRecord, hasFirst bool, nowMs int64) {
+func trajCompareProgress(instance string, r *liveRequest, rec progressRecord, hasFirst bool, nowMs int64,
+	tally *trajTally) {
 	est, rep := "queued", "none"
 	if r.decoding {
 		est = "decoding"
@@ -194,23 +201,83 @@ func trajCompareProgress(instance string, r *liveRequest, rec progressRecord, ha
 	if hasFirst {
 		rep = "decoding"
 	}
-	lbl := metrics.Labels{{Name: "instance", Value: instance}}
-	metrics.Counter("scheduler_fluidserve_traj_progress_class_total",
-		metrics.Labels{{Name: "instance", Value: instance}, {Name: "estimate", Value: est},
-			{Name: "report", Value: rep}}).Inc()
+	tally.add3("scheduler_fluidserve_traj_progress_class_total", instance, "estimate", est, "report", rep, 1)
 	if !r.decoding || !hasFirst {
 		return
 	}
 	d := trajEstimateJDiff(r.j, rec.tokens)
-	metrics.Counter("scheduler_fluidserve_traj_progress_j_samples_total", lbl).Inc()
+	tally.add("scheduler_fluidserve_traj_progress_j_samples_total", instance, 1)
 	if d > 0 {
-		metrics.Counter("scheduler_fluidserve_traj_progress_j_over_total", lbl).Add(int(d))
+		tally.add("scheduler_fluidserve_traj_progress_j_over_total", instance, int(d))
 	} else if d < 0 {
-		metrics.Counter("scheduler_fluidserve_traj_progress_j_under_total", lbl).Add(int(-d))
+		tally.add("scheduler_fluidserve_traj_progress_j_under_total", instance, int(-d))
 	}
 	if age := nowMs - rec.reportedAtMs; age > 0 {
-		metrics.Counter("scheduler_fluidserve_traj_progress_report_age_ms_total", lbl).Add(int(age))
+		tally.add("scheduler_fluidserve_traj_progress_report_age_ms_total", instance, int(age))
 	}
+}
+
+// trajTally accumulates one trajectory build's per-member counters locally
+// and publishes each total once (flush), instead of one metrics-registry
+// lookup (a read lock and a label flatten) per member and counter. The totals
+// published are the same. A nil tally publishes each addition directly.
+type trajTally struct {
+	order []trajTallyKey
+	n     map[trajTallyKey]int
+}
+
+// trajTallyKey is a counter name with up to three labels; the first label is
+// always the instance.
+type trajTallyKey struct {
+	name, instance, l2n, l2v, l3n, l3v string
+}
+
+func (k trajTallyKey) labels() metrics.Labels {
+	lbl := metrics.Labels{{Name: "instance", Value: k.instance}}
+	if k.l2n != "" {
+		lbl = append(lbl, metrics.Label{Name: k.l2n, Value: k.l2v})
+	}
+	if k.l3n != "" {
+		lbl = append(lbl, metrics.Label{Name: k.l3n, Value: k.l3v})
+	}
+	return lbl
+}
+
+func (t *trajTally) addKey(k trajTallyKey, n int) {
+	if t == nil {
+		metrics.Counter(k.name, k.labels()).Add(n)
+		return
+	}
+	if t.n == nil {
+		t.n = map[trajTallyKey]int{}
+	}
+	if _, ok := t.n[k]; !ok {
+		t.order = append(t.order, k)
+	}
+	t.n[k] += n
+}
+
+func (t *trajTally) add(name, instance string, n int) {
+	t.addKey(trajTallyKey{name: name, instance: instance}, n)
+}
+
+func (t *trajTally) add2(name, instance, l2n, l2v string, n int) {
+	t.addKey(trajTallyKey{name: name, instance: instance, l2n: l2n, l2v: l2v}, n)
+}
+
+func (t *trajTally) add3(name, instance, l2n, l2v, l3n, l3v string, n int) {
+	t.addKey(trajTallyKey{name: name, instance: instance, l2n: l2n, l2v: l2v, l3n: l3n, l3v: l3v}, n)
+}
+
+// flush publishes the accumulated totals, in first-seen order.
+func (t *trajTally) flush() {
+	if t == nil {
+		return
+	}
+	for _, k := range t.order {
+		metrics.Counter(k.name, k.labels()).Add(t.n[k])
+	}
+	t.order, t.n = nil, nil
 }
 
 // trajEstimateJDiff is estimated count - reported count for a member both call

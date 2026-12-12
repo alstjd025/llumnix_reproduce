@@ -367,6 +367,13 @@ type FullModeSchedulingConfig struct {
 	// trajectory path appends one JSON line per candidate instance it judges
 	// (deciding or shadow) to this file. Decisions are unchanged.
 	FluidserveTrajTraceFile string
+	// FluidserveTrajFast (2026-12-13, research ticket C13, speed only): off =
+	// the slack-now judgment derives the trajectory with the arriving request
+	// for every candidate (withArrival + judgeTrajectory); on = it is computed
+	// from the trajectory without the request plus the request's own
+	// contribution, with the same verdict bit for bit; verify = both, the
+	// slow verdict used and every differing field counted.
+	FluidserveTrajFast string
 	// FluidserveProgressSource (research ticket C4, 2026-12-08): where the
 	// trajectory reads each resident request's first-token time and output
 	// token count. estimate = the registry's step-counter inference; report =
@@ -1109,6 +1116,17 @@ func (c *FullModeSchedulingConfig) AddFullModeSchedulingConfigFlags(flags *pflag
 			"the judged request with the smallest margin under the active slack mode (and of the "+
 			"request that bound the refusal when different). Empty = off. Changes no decision; an I/O "+
 			"error is logged once and stops the trace.")
+	flags.StringVar(&c.FluidserveTrajFast, "fluidserve-traj-fast", "off",
+		"FluidServe v0.7-alpha, speed only (2026-12-13, research ticket C13): how judgment N "+
+			"(--fluidserve-traj-slack slack-now) is computed for each candidate instance. off = derive "+
+			"the trajectory with the arriving request from the cached one without it and judge the "+
+			"pair (O(residents x cells) per candidate). on = compute the same verdict and routing loss "+
+			"from the trajectory without the request plus the request's own contribution (O(residents "+
+			"+ the request's cells) per candidate), bit-identical to off. verify = compute both, decide "+
+			"on off's verdict, and count every field on which they differ in "+
+			"scheduler_fluidserve_traj_fast_mismatch_total{field} (the first few are logged as warnings). "+
+			"Other slack modes, and decisions with --fluidserve-traj-trace-file set, always take the off "+
+			"path.")
 	flags.StringVar(&c.FluidserveTrajDeadline, "fluidserve-traj-deadline", "arrival",
 		"FluidServe v0.7-alpha: the deadline ladder slack is measured on. first = first-token time + "+
 			"i x per-token budget (rule 2b); arrival = arrival + first-token budget + i x per-token "+
