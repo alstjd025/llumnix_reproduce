@@ -90,6 +90,8 @@ td.tid{white-space:nowrap;font-family:var(--f-mono)}
 td.tid a{color:var(--tag);font-weight:600}
 td.tst{white-space:nowrap}
 tr:target td{background:var(--tag-soft)}
+details{margin:14px 0;border:1px solid var(--line);background:var(--surface);padding:8px 12px}
+summary{cursor:pointer;color:var(--muted);font-size:14.5px}
 html{scroll-behavior:smooth}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
@@ -98,8 +100,9 @@ html{scroll-behavior:smooth}
 <nav class="toc" aria-label="목차">
   <div class="tt">목차</div>
   <ol>
-    <li><a href="#howto">0. 이 페이지를 읽는 법</a></li>
+    <li><a href="#howto">0. 이 페이지를 읽는 법, 지금 상태</a></li>
     <li><a href="#changed">1. v0.62에서 무엇이 왜 바뀌었나</a></li>
+    <li class="sub"><a href="#since1209">1.4 2026-12-09 이후 바뀐 것</a></li>
     <li><a href="#slo">2. SLO 규칙: ②a</a></li>
     <li class="sub"><a href="#slo-rules">2.1 문헌의 네 규칙</a></li>
     <li class="sub"><a href="#slo-why">2.2 왜 ②b가 아니라 ②a인가</a></li>
@@ -113,53 +116,105 @@ html{scroll-behavior:smooth}
     <li class="sub"><a href="#t-dec">5.5 decode 구간</a></li>
     <li class="sub"><a href="#t-grid">5.6 격자, 캐시, q 더하기</a></li>
     <li class="sub"><a href="#t-ex">5.7 숫자 예시</a></li>
-    <li><a href="#late">6. 늦은 요청 제외</a></li>
-    <li><a href="#ja">7. 판정 A: prefill 간섭</a></li>
-    <li><a href="#jb">8. 판정 B: decode 속도</a></li>
+    <li class="sub"><a href="#t-b8">5.8 끝난 요청이 남는 문제 (B8)</a></li>
+    <li class="sub"><a href="#t-phys">5.9 논리 KV와 물리 KV</a></li>
+    <li><a href="#late">6. 늦은 요청 제외 (이전 구성)</a></li>
+    <li><a href="#ja">7. 판정 A (이전 구성)</a></li>
+    <li><a href="#jb">8. 판정 B (이전 구성)</a></li>
     <li><a href="#jc">9. 판정 C: 첫 토큰</a></li>
     <li><a href="#jd">10. 판정 D와 stock 판정</a></li>
-    <li><a href="#modes">11. 여유 사용 모드와 마감 기준</a></li>
+    <li class="sub"><a href="#jd-phys">10.1 물리 KV 판정 D</a></li>
+    <li class="sub"><a href="#jd-c6">10.2 여유 없는 판정 D (C6)</a></li>
+    <li class="sub"><a href="#jd-why">10.3 메모리는 끝나는 몫을 세는 이유</a></li>
+    <li><a href="#modes">11. 여유 사용 모드: 판정 N과 이전 변형</a></li>
+    <li class="sub"><a href="#n-def">11.1 판정 N의 정의</a></li>
+    <li class="sub"><a href="#n-ex">11.2 판정 N 숫자 예시</a></li>
+    <li class="sub"><a href="#n-imp">11.3 판정 N이 뜻하는 것 (C22)</a></li>
+    <li class="sub"><a href="#n-prev">11.4 판정 M, 속도 고정: 이전 변형</a></li>
+    <li class="sub"><a href="#n-old">11.5 2026-12-08의 세 모드, 마감 기준</a></li>
     <li><a href="#route">12. routing: capacity 손실</a></li>
+    <li class="sub"><a href="#r-c20">12.1 손실이 클래스를 나누지 못하는 이유</a></li>
+    <li class="sub"><a href="#r-sim16">12.2 v0.62 정렬로 바꾼 실험</a></li>
     <li><a href="#code">13. 플래그와 코드 위치</a></li>
     <li><a href="#metrics">14. 관측 지표 traj_*</a></li>
     <li><a href="#remain">15. v0.62에서 남은 것, 남은 파라미터</a></li>
     <li><a href="#history">16. 개발 경과</a></li>
-    <li><a href="#results">17. SIM-10 결과</a></li>
+    <li><a href="#results">17. 실험 결과</a></li>
+    <li class="sub"><a href="#r-d0">17.1 SIM-10 첫 run (기록)</a></li>
+    <li class="sub"><a href="#r-d1">17.2 SIM-10 B7 수정 뒤 (기록)</a></li>
+    <li class="sub"><a href="#r-m">17.3 SIM-11·12: 판정 M</a></li>
+    <li class="sub"><a href="#r-n">17.4 SIM-13: 판정 N</a></li>
+    <li class="sub"><a href="#r-six">17.5 SIM-14·15: 일곱 조건, B8</a></li>
+    <li class="sub"><a href="#r-route">17.6 SIM-16: routing</a></li>
+    <li class="sub"><a href="#r-cost">17.7 SIM-17: 결정 비용</a></li>
+    <li class="sub"><a href="#r-real">17.8 실측 EXP-181·182</a></li>
+    <li class="sub"><a href="#r-now">17.9 지금 구성 요약</a></li>
     <li><a href="#concerns">18. 열린 우려 목록</a></li>
-    <li><a href="#todo">19. 계획에서 아직 하지 않은 것</a></li>
+    <li><a href="#todo">19. 할 일</a></li>
     <li><a href="#diagnosis">20. SIM-10의 문제와 원인</a></li>
     <li class="sub"><a href="#dg-obs">20.1 관측</a></li>
     <li class="sub"><a href="#dg-cause">20.2 원인 (순위순)</a></li>
     <li class="sub"><a href="#dg-concerns">20.3 나타난 우려</a></li>
     <li class="sub"><a href="#dg-surprise">20.4 예상하지 못한 동작</a></li>
     <li class="sub"><a href="#dg-fix">20.5 수정 후보와 실험</a></li>
-    <li><a href="#refs">21. 참조</a></li>
+    <li class="sub"><a href="#dg-after">20.6 그 뒤 후보들은 어떻게 됐나</a></li>
+    <li><a href="#cost">21. 결정 비용 (C13)</a></li>
+    <li class="sub"><a href="#c-cycle">21.1 정보가 오는 주기</a></li>
+    <li class="sub"><a href="#c-cause">21.2 원인</a></li>
+    <li class="sub"><a href="#c-fix">21.3 두 단계 수정</a></li>
+    <li class="sub"><a href="#c-res">21.4 결과</a></li>
+    <li class="sub"><a href="#c-left">21.5 남은 문제</a></li>
+    <li><a href="#refs">22. 참조</a></li>
   </ol>
 </nav>
 
 <main>
 <header class="top">
-  <div class="eyebrow">FluidServe · v0.7-alpha (2026-12-08 기준, 개발 중) · Llumnix 위의 cluster scheduler</div>
+  <div class="eyebrow">FluidServe · v0.7-alpha (2026-12-13 기준, 개발 중; 2026-12-08판을 고침) · Llumnix 위의 cluster scheduler</div>
   <h1>FluidServe v0.7-alpha: 받아들인 요청들의 앞으로의 궤적으로 admission을 정하는 방법</h1>
-  <p class="lede">v0.62는 "지금부터 100 step(h) 동안의 평균"과 사용량 문턱(판정 5)으로 요청을 받을지 정했습니다. v0.7-alpha는 h와 판정 5를 빼고, 한 인스턴스에서 이미 받아들인 요청들이 앞으로 어떻게 진행될지를 출력 길이 분포로 계산한 <b>궤적(trajectory)</b> 위에서 판정 넷(A~D)을 하고, 통과한 인스턴스 가운데 capacity 손실이 가장 작은 곳으로 보냅니다. 이 페이지는 그 과정을 코드 기준(파일:행)으로 처음부터 설명하고, 개발 중에 찾은 문제와 SIM-10(시뮬레이터 실험)의 지금까지 결과를 함께 적습니다.</p>
-  <div class="chips"><span class="chip">branch v07-alpha 4ed328e</span><span class="chip">simhost-v07a-r7 3f163a8f</span><span class="chip">BLIS blis-v07a-progress-r2 6fe372b9</span><span class="chip">실측 바이너리 없음</span></div>
+  <p class="lede">v0.62는 "지금부터 100 step(h) 동안의 평균"과 사용량 문턱(판정 5)으로 요청을 받을지 정했습니다. v0.7-alpha는 h와 판정 5를 빼고, 한 인스턴스에서 이미 받아들인 요청들이 앞으로 어떻게 진행될지를 출력 길이 분포로 계산한 <b>궤적(trajectory)</b> 위에서 판정을 하고, 통과한 인스턴스 가운데 capacity 손실이 가장 작은 곳으로 보냅니다. 처음 구현(2026-12-07~08)은 판정 넷(A~D)이었고, 2026-12-09~10에 토큰 간격 판정 A·B를 요청마다 하나로 합친 <b>판정 N(slack-now)</b>으로 바꾼 비교 구성이 지금 주로 쓰는 구성입니다. 이 페이지는 그 과정을 코드 기준(파일:행)으로 처음부터 설명하고, 개발 중에 찾은 문제, 시뮬레이터 실험 SIM-10~17과 실측 실험 EXP-181·182의 결과, 결정 비용 문제를 함께 적습니다.</p>
+  <div class="chips"><span class="chip">branch v07-alpha 1c622b1</span><span class="chip">simhost-v07a-r14 49dcbf4d</span><span class="chip">scheduler-v07a-r14 71705aea</span><span class="chip">gateway-v07a-41665e7 3b906d25</span><span class="chip">BLIS blis-v07a-progress-r2 6fe372b9</span><span class="chip">실측: EXP-181, EXP-182</span></div>
 </header>
 
 <section id="howto">
-<h2>0. 이 페이지를 읽는 법</h2>
+<h2>0. 이 페이지를 읽는 법, 지금 상태</h2>
+
+<div class="tagrule" id="status"><b>지금 상태 (2026-12-13)</b>
+<p>지금 비교에 쓰는 v0.7-alpha 구성은 아래 표의 조합입니다. 이 구성은 <b>비교 모드</b>이고, 사용자가 v0.7-alpha의 정식 구성으로 채택한 것은 아닙니다(채택 결정 전, <code>project/revision.md</code>의 지금 상태 절). 코드의 플래그 기본값은 여전히 2026-12-08의 구성(판정 A·B, 진행 정보 추정)이므로, 이 구성은 인자로 하나씩 켜야 합니다.</p>
+<div class="tbl"><table>
+<tr><th>무엇</th><th>지금 비교 구성</th><th>플래그와 값</th><th>이 페이지</th></tr>
+<tr><td>토큰 간격 판정</td><td>판정 N(slack-now): 처리 중 요청마다 "q가 더하는 prefill 지연을 그 요청의 지금 여유가 덮는가"와 "지금 step 시간이 그 요청이 마감 안에 끝나려면 필요한 속도 이하인가"를 함께 봄</td><td class="m">--fluidserve-traj-slack slack-now</td><td><a href="#n-def">11.1절</a></td></tr>
+<tr><td>판정이 읽는 step 시간</td><td>지금 구성 + q로 고정(앞으로 끝날 요청이 빠지며 빨라지는 몫을 세지 않음)</td><td class="m">--fluidserve-traj-pace now</td><td><a href="#n-prev">11.4절</a></td></tr>
+<tr><td>마감 기준</td><td>규칙 ②a(도착 + TTFT + i × TBT)</td><td class="m">--fluidserve-traj-deadline arrival</td><td>2절</td></tr>
+<tr><td>routing</td><td>capacity 손실 최소</td><td class="m">--fluidserve-traj-routing loss</td><td>12절</td></tr>
+<tr><td>진행 정보</td><td>gateway의 진행 보고(첫 토큰 시각, 누적 토큰 수)</td><td class="m">--fluidserve-progress-source report, gateway --notify-progress</td><td>5.2절</td></tr>
+<tr><td>메모리</td><td>물리 KV 궤적의 기대 최댓값 ≤ 물리 용량(판정 D), 그리고 지금 쥔 양(stock) 판정</td><td>(플래그 없음, 2026-12-09부터 항상)</td><td><a href="#jd-phys">10.1절</a></td></tr>
+<tr><td>후보 판정 계산 방식</td><td>q를 넣은 궤적을 만들지 않고 q의 몫만 더해 같은 결과를 계산</td><td class="m">--fluidserve-traj-fast on</td><td><a href="#c-fix">21.3절</a></td></tr>
+<tr><td>q 없는 궤적을 다시 만드는 시점</td><td>그 인스턴스의 엔진 상태가 올 때만</td><td class="m">--fluidserve-traj-base-refresh status</td><td><a href="#c-fix">21.3절</a></td></tr>
+</table></div>
+<p><b>2026-12-09 이후 바뀐 것</b>(자세한 것은 <a href="#since1209">1.4절</a>):</p>
+<ul>
+<li>2026-12-09: 판정 D와 routing 손실의 KV를 물리 단위로 통일(연구 티켓 C10 해결). 판정 A·B를 요청마다 하나로 합친 판정 M을 비교 모드로 추가(SIM-11).</li>
+<li>2026-12-10: step 시간을 지금 구성으로 고정하는 변형(SIM-12), 판정 N(slack-now)과 결정 trace(SIM-13).</li>
+<li>2026-12-11~12: 판정 N을 나머지 여섯 조건에서 시험(SIM-14). 끝난 요청이 다음 엔진 상태까지 "시작하지 않은 대기 요청"으로 읽히던 결함 B8을 찾아 고침(SIM-15). routing만 v0.62 정렬로 바꾼 비교(SIM-16). 실측에서 v0.62와 판정 N을 처음 잼(EXP-181).</li>
+<li>2026-12-13: 결정 비용(연구 티켓 C13)의 원인을 재고 두 단계로 고침(SIM-17), 실측 확인(EXP-182).</li>
+</ul>
+<p><b>결과 요약</b>(<a href="#r-now">17.9절</a>): 판정 N(B8 수정 뒤)은 시뮬레이터 일곱 조건 모두에서 받은 요청의 성공률(admitted)이 v0.62보다 1점 넘게 낮지 않습니다. 모든 도착 기준 점수는 70B 네 조건과 8B 더 빡빡한 budget에서 v0.62와 차이가 없고, 8B 표준·절반 budget에서는 v0.62보다 낮습니다. 70B 섞인 trace의 실측(EXP-181)도 시뮬레이터와 지표마다 1점 안으로 맞습니다. 결정 비용은 70B 실측에서 해결됐고(스케줄러 결정 시간 평균 30.1 ms에서 1.08 ms), 8B 표준 실측에서는 부하가 높은 구간에 gateway의 재질문이 몰려 아직 사전 기준(평균 50 ms 미만)을 넘습니다(평균 304.7 ms, <a href="#c-left">21.5절</a>).</p>
+</div>
+
 <p>처음 읽으실 때는 다음 순서를 권합니다.</p>
 <ol>
-<li><b>1절</b>에서 v0.62와 무엇이 다르고, 어떤 성질을 지키려고 바꿨는지 봅니다.</li>
-<li><b>2절</b>에서 "요청이 SLO를 지켰다"를 무엇으로 정의하는지(규칙 ②a) 봅니다. 판정 A·B·C가 모두 이 정의에서 나옵니다.</li>
+<li><b>1절</b>에서 v0.62와 무엇이 다르고, 어떤 성질을 지키려고 바꿨는지 봅니다. 1.4절이 2026-12-09 이후 바뀐 것입니다.</li>
+<li><b>2절</b>에서 "요청이 SLO를 지켰다"를 무엇으로 정의하는지(규칙 ②a) 봅니다. 모든 토큰 간격 판정이 이 정의에서 나옵니다.</li>
 <li><b>4절 그림</b>으로 한 요청의 결정 경로를 잡고, <b>5절</b>에서 궤적이 어떻게 만들어지는지 봅니다. 5.7절의 숫자 예시는 6~10절에서 계속 씁니다.</li>
-<li><b>6~10절</b>은 판정 하나씩입니다. 판정마다 "묻는 것 → 식 → 코드 위치 → 왜 이 모양인가 → 숫자 예시" 순서로 썼습니다.</li>
-<li><b>12절</b>은 판정을 통과한 인스턴스 가운데 어디로 보내는지(routing)입니다.</li>
-<li>개발 중에 찾은 문제와 고친 것은 <b>16절</b>, 실험 결과는 <b>17절</b>, 아직 열린 우려는 <b>18절</b>입니다.</li>
+<li><b>지금 비교 구성의 판정</b>은 <b>11.1~11.3절</b>(판정 N), <b>9절</b>(판정 C), <b>10절</b>(판정 D와 stock 판정)입니다. <b>6~8절</b>(늦은 요청 제외, 판정 A, 판정 B)은 2026-12-08까지의 구성이고, 판정 N이 왜 그 구성을 대신하게 됐는지 이해하는 데 필요해 그대로 둡니다.</li>
+<li><b>12절</b>은 판정을 통과한 인스턴스 가운데 어디로 보내는지(routing)이고, 12.1절이 손실 routing이 클래스를 나누지 못하는 이유입니다.</li>
+<li>실험 결과는 <b>17절</b>(17.3절부터가 2026-12-09 이후), 결정 비용은 <b>21절</b>, 아직 열린 우려와 할 일은 <b>18·19절</b>입니다. <b>20절</b>은 2026-12-08의 SIM-10 진단 기록입니다.</li>
 </ol>
 <p>v0.62의 판정 1~5, 생존함수, residual life, 1.65σ 같은 배경은 v0.62 해설 페이지(<code>project/guide/fluidserve-v0.62-guide.html</code>)의 2절에 있으므로 여기서는 필요한 만큼만 다시 적습니다.</p>
-<p>숫자 예시(파란 상자) 가운데 "설명용"이라고 적힌 것은 계산 과정을 보여 드리려고 고른 상태이고, 계수는 70B 프로파일(<code>deploy/profiling/llama31-70b-b200-tp2/fluidserve.json</code>)의 값을 씁니다. 실험 값은 17절에 모았고, 그 값은 SIM-10 기록(<code>Agent_applications/agent_motivation_experiment/experiments/SIM-10_v07a-shadow-and-decide.md</code>)에서 그대로 옮겼습니다. <b>v0.7-alpha의 수치는 아직 <code>project/evidence.md</code>에 옮겨지지 않았습니다</b>(SIM-10이 진행 중이라서입니다).</p>
-<p>코드 행 번호는 Llumnix worktree <code>/home/nxclab/tools/wt-v07a</code>(브랜치 <code>v07-alpha</code>, 커밋 <code>4ed328e</code>)의 <code>pkg/scheduler/policy/</code> 기준입니다. 파일 이름만 적은 곳은 그 디렉토리의 파일입니다. 이 브랜치는 원격 저장소에 올라가 있지 않습니다.</p>
-<div class="note"><b>상태</b>: v0.7-alpha는 시뮬레이터(BLIS + 정책 host <code>simhost</code>)에서만 돌려 봤습니다. GPU와 실측 클러스터에서 돈 적은 없습니다(사용자 지시 2026-12-07). 지금 결과는 70B × 4대, 섞인 한 시간 trace 한 조건뿐이고, 그 조건에서 받은 요청의 성공률(admitted)이 v0.62의 99.97보다 낮은 81.46입니다(17절). 원인 분석은 <a href="#diagnosis">20절</a>에 있습니다.</div>
+<p>숫자 예시(파란 상자) 가운데 "설명용"이라고 적힌 것은 계산 과정을 보여 드리려고 고른 상태이고, 계수는 70B 프로파일(<code>deploy/profiling/llama31-70b-b200-tp2/fluidserve.json</code>)의 값을 씁니다. 실험 값은 17절과 21절에 모았고, 그 값은 실험 기록(<code>Agent_applications/agent_motivation_experiment/experiments/</code>의 SIM-10~17, EXP-181·182)에서 그대로 옮겼습니다. <b>v0.7-alpha의 수치는 아직 <code>project/evidence.md</code>에 옮겨지지 않았습니다</b>(비교 모드이고 채택 전이라서입니다).</p>
+<p>코드 행 번호: <b>3~16절과 20절의 행 번호는 2026-12-08판 그대로 커밋 <code>4ed328e</code> 기준</b>이고, 그 뒤 코드가 늘어 지금 커밋에서는 위치가 다릅니다. <b>2026-12-13에 새로 쓴 곳(1.4, 5.8, 5.9, 10.1~10.3, 11.1~11.4, 12.1~12.2, 13절에 더한 행, 21절)은 커밋 <code>1c622b1</code> 기준</b>입니다. 둘 다 Llumnix worktree <code>/home/nxclab/tools/wt-v07a</code>(브랜치 <code>v07-alpha</code>)의 <code>pkg/scheduler/policy/</code>이고, 파일 이름만 적은 곳은 그 디렉토리의 파일입니다. 이 브랜치는 원격 저장소에 올라가 있지 않습니다.</p>
+<div class="note"><b>2026-12-08판의 상태 문장 (기록)</b>: "v0.7-alpha는 시뮬레이터(BLIS + 정책 host <code>simhost</code>)에서만 돌려 봤습니다. GPU와 실측 클러스터에서 돈 적은 없습니다(사용자 지시 2026-12-07). 지금 결과는 70B × 4대, 섞인 한 시간 trace 한 조건뿐이고, 그 조건에서 받은 요청의 성공률(admitted)이 v0.62의 99.97보다 낮은 81.46입니다(17절)." 그 뒤 GPU 사용은 2026-12-10부터 허락됐고, 실측은 EXP-181·182에서 했습니다.</div>
 </section>
 
 <section id="changed">
@@ -169,6 +224,7 @@ html{scroll-behavior:smooth}
 <p>새 요청 q를 받을지는 "q를 더해도 이 성질이 유지되는가" 하나로 정합니다. 앞으로 도착할 요청은 예측하지 않습니다. 그 요청들은 도착할 때 자기 admission 판정에서 같은 검사를 받기 때문입니다. 출력 길이는 미리 모르므로 이 성질은 <b>클래스별 출력 길이 분포에 대한 기댓값 기준</b>이고, 완전한 보장이 아닙니다. 한 번 받은 요청은 다른 인스턴스로 옮기거나 버리지 않습니다(사용자: 이 원칙은 고수한다). 이 원칙은 연구 티켓 D3(궤적 판정과 capacity 손실 최소 routing의 구현 명세, <code>project/issues/D3_d-trajectory-judgment.md</code>)의 "배경" 절에 적혀 있고, 코드 머리말 주석(<code>fluidserve_trajectory.go</code> 19~25행)이 같은 문장을 씁니다.</p>
 
 <h3>1.2 무엇이 빠지고 무엇이 들어왔나</h3>
+<p class="cap">이 표는 2026-12-08의 구성(판정 A·B, 판정 D는 논리 KV)입니다. 지금 비교 구성에서는 토큰 간격 행이 판정 N(11.1절)으로, 메모리 행이 물리 KV 판정 D(10.1절)로 바뀌었습니다. 바뀐 것 전체는 1.4절입니다.</p>
 <div class="tbl"><table>
 <tr><th>항목</th><th>v0.62</th><th>v0.7-alpha (<code>--fluidserve-trajectory=true</code>)</th></tr>
 <tr><td>무엇을 보고 판정하나</td><td>지금 상태 하나와 "h = 100 step 뒤"의 KV 예측, 그리고 h step 평균 step 시간</td><td>받아들인 요청들의 앞으로의 궤적 전체(prefill 대기열이 끝날 때까지 step 하나씩, 그 뒤 요청들이 끝날 때까지)</td></tr>
@@ -187,6 +243,20 @@ html{scroll-behavior:smooth}
 <li><b>v0.62의 토큰 간격 판정은 "가장 빡빡한 budget을 h step 동안 모두에게" 적용했습니다.</b> chat(50 ms) 요청이 곧 끝날 예정이어도 인스턴스 전체가 50 ms로 묶였습니다. 판정 B는 요청마다 자기 수명 동안만 자기 budget을 요구하므로, chat 요청이 끝날 것으로 기대되는 시점 뒤로는 50 ms 조건도 함께 사라집니다.</li>
 </ol>
 <div class="note"><b>과거의 비슷한 시도</b>: v0.6-후보1·2(<code>project/versions/</code>)도 미래 궤적과 여유를 썼지만 채택되지 않았습니다. 후보2의 실패 모습은 "명목보다 느린 속도를 허용하면 모든 요청의 여유가 0으로 줄어 prefill을 하나도 받지 못한다"였습니다. D3는 차이를 이렇게 적습니다: 판정선 1.0, 지금 쥔 양 메모리 판정, 미래 도착 예측 없음, 생존 확률 궤적, 늦은 요청 제외, 여유를 prefill에만 씀(D3 "8. 위험").</div>
+
+<h3 id="since1209">1.4 2026-12-09 이후 바뀐 것</h3>
+<p>2026-12-08 SIM-10(v0.7-alpha가 직접 결정한 첫 시뮬레이션)에서 받은 요청의 성공률(admitted, ladder95)이 v0.62의 99.97보다 낮은 81.46이었고, 진단(20절)은 그 주원인을 "판정 A가 각 요청의 여유를 한 번 다 쓰게 두고 다 쓴 요청을 판정에서 빼며, 그 뒤 prefill이 들어오는 빈도를 제한하는 판정이 없다"로 정했습니다. 그 뒤의 변경은 모두 이 진단에서 이어집니다. 아래 표의 커밋은 따로 적지 않으면 Llumnix 브랜치 <code>v07-alpha</code>의 것이고, 결과는 17절입니다.</p>
+<div class="tbl"><table>
+<tr><th>날짜</th><th>커밋</th><th>무엇을 바꿨나</th><th>왜</th><th>결과</th></tr>
+<tr><td>12-09</td><td><code>c73346c</code></td><td>판정 D와 routing 손실의 KV 항을 물리 KV(엔진이 실제로 할당한 block)로 바꿈. 대기 요청과 q의 prompt block은 그 요청의 prefill chunk가 처리되는 step부터 셈. step 시간은 논리 KV 그대로(5.9절, 10.1절)</td><td>SIM-10에서 판정 D가 "물리 용량 ÷ 공유 비율"이라는 더 큰 pool과 비교해 결정을 거의 바꾸지 않았음(연구 티켓 C10). 사용자 지시 "정확한 방법으로 해"</td><td>SIM-11의 preemption이 1,546회에서 187회와 214회로 줄었음(17.3절)</td></tr>
+<tr><td>12-09</td><td><code>995ca38</code></td><td>판정 A·B를 요청마다 하나로 합친 판정 M(<code>merged</code>, <code>merged-cap</code>)을 비교 모드로 추가(11.4절)</td><td>prefill 간섭과 decode 속도를 나눈 결과 prefill 유입 속도를 제한하는 판정이 없었음(연구 티켓 C18), 뒤처진 요청이 따라잡는 데 필요한 속도가 판정선에 없었음(C19). 사용자 지시: 두 판정을 하나로, 앞선 여유를 쓰는 변형과 쓰지 않는 변형을 둘 다</td><td>swe admitted는 회복, chat admitted는 더 낮아짐(17.3절)</td></tr>
+<tr><td>12-10</td><td><code>5c0c75c</code></td><td><code>--fluidserve-traj-pace now</code>: 판정이 읽는 step 시간을 "지금 구성 + q"로 고정(11.4절)</td><td>SIM-11에서 새 요청이 배치된 구간의 step 시간 예측 ÷ 실제가 0.855. 판정 M이 앞으로 끝날 요청이 빠지며 빨라질 몫을 여유로 쳐 주었다는 해석. 사용자: "지금으로 고정한 걸로 한번 돌려봐. 이걸 채택한건 아니야"</td><td>chat admitted가 74.29에서 85.87로 올랐지만 v0.62보다 여전히 낮음(17.3절)</td></tr>
+<tr><td>12-10</td><td><code>502b0f1</code></td><td>결정 trace(<code>--fluidserve-traj-trace-file</code>)와 판정 N(<code>--fluidserve-traj-slack slack-now</code>)(11.1절)</td><td>판정 M은 남은 수명 전체의 평균으로 판정하므로 이미 몇 초 늦은 요청이 있는 인스턴스에도 계속 받았음(trace로 확인). 사용자: "진단 run 하자. 2번도 해보자"</td><td>70B 섞인 trace에서 모든 도착이 v0.62와 같은 84.84(17.4절)</td></tr>
+<tr><td>12-11</td><td><code>41665e7</code></td><td>완료 통지가 온 요청을 궤적 구성원에서 뺌(결함 B8, 5.8절)</td><td>두 엔진 상태 사이에 끝난 요청이 다음 상태까지 "시작하지 않았고 이미 늦은 대기 요청"으로 읽혀 인스턴스를 닫았음. 사용자: "결함 정확히 분석해서 고치고 실험해봐"</td><td>그런 거절 0건, 일곱 조건 모두 모든 도착이 오름(17.5절)</td></tr>
+<tr><td>12-12</td><td>이 저장소의 <code>3e362b9</code></td><td>실측 arm 검증 스크립트 <code>set_scheduler_profiling.py</code>에 v0.7-alpha 플래그와 기동 줄 검사, gateway <code>--notify-progress</code>(연구 티켓 C14 해결)</td><td>실측 전에 필요했음(사용자: "GPU써서 70B 섞인거랑 8B표준 한번 돌려봐")</td><td>실측 EXP-181(17.8절)</td></tr>
+<tr><td>12-13</td><td><code>37522a5</code>, <code>d7f3caf</code>, <code>1c622b1</code>; 이 저장소의 <code>6b5aecd</code></td><td>simhost CPU 프로파일 옵션, 후보 판정을 q의 몫만으로 계산(<code>--fluidserve-traj-fast</code>), q 없는 궤적을 엔진 상태가 올 때만 다시 만듦(<code>--fluidserve-traj-base-refresh</code>)(21절)</td><td>실측 8B 표준에서 스케줄러가 결정을 따라가지 못해 측정이 무효였음(EXP-181, 연구 티켓 C13). 사용자: "스케줄링 오버헤드부터 해결해봐 … scalable해야해"</td><td>70B 실측 결정 시간 평균 30.1 ms에서 1.08 ms, 8B 표준은 고부하 구간이 남음(17.7절, 17.8절, 21.4절)</td></tr>
+</table></div>
+<p>판정 M, step 시간 고정 변형, 판정 N은 모두 <b>비교 모드</b>로 들어갔고, 기본값(판정 A·B, <code>--fluidserve-traj-pace forecast</code>)은 바뀌지 않았습니다. 지금까지의 실험은 판정 N을 다른 구성과 비교하는 데 썼고, 어느 구성을 v0.7-alpha로 채택할지는 사용자가 정합니다(19절의 "비교 모드 정리").</p>
 </section>
 
 <section id="slo">
@@ -247,6 +317,12 @@ s_x = t_1,x + j_x × TBT_x − 지금                 (규칙 ②b, t_1,x는 x�
 <tr><td class="m">pendingRunning</td><td>그 가운데 running 목록의 chunked prefill 몫</td><td><code>f.engineRunningPending</code></td></tr>
 <tr><td class="m">pool</td><td>판정 D의 KV 한계 = 물리 KV 용량 ÷ 공유 비율(kvPhysical ÷ kvLogical, 0.01~1로 자름)</td><td><code>v.poolKv</code>(1214~1223행), <code>f.sharing</code>(<code>fluidserve.go</code> 1527~1539행)</td></tr>
 <tr><td class="m">loss</td><td>routing에 쓰는 capacity 손실(인스턴스·ms) = max(kvUse, gpuUse)</td><td><code>trajLoss</code>(1251~1278행)</td></tr>
+<tr><td colspan="3"><b>2026-12-09 이후 더한 기호</b>(행 번호는 커밋 <code>1c622b1</code>)</td></tr>
+<tr><td class="m">f_now</td><td>decode만 하는 step의 시간을 "지금 구성 + q"로 고정한 값. 모든 구성원과 q를 가중치 1, 지금의 논리 KV로 셈(11.1절)</td><td><code>fNow</code>(1022~1052행), <code>--fluidserve-traj-pace now</code></td></tr>
+<tr><td class="m">D_x(q), D_x(base)</td><td>x의 첫 decode step부터 prefill 구간 끝까지의 prefill 추가 시간의 합을 q 있는 궤적과 q 없는 궤적에서 잰 값. 2026-12-08판의 D_x는 D_x(q)</td><td><code>tq.D(entry)</code>, <code>base.D(entry)</code></td></tr>
+<tr><td class="m">R_x</td><td>x의 남은 토큰의 기댓값</td><td><code>mergedSumsPace</code>의 r(1723~1736행)</td></tr>
+<tr><td class="m">p_x</td><td>x의 필요 속도 = TBT_x + min(s_x − D_x(q), 0) ÷ R_x(판정 N). 판정 M에서는 B_x ÷ R_x</td><td><code>slackNowJudge</code>(1786~1819행), <code>mergedJudge</code>(1754~1773행)</td></tr>
+<tr><td class="m">물리 KV, 공유 기반</td><td>엔진이 실제로 할당한 block의 양, 그 가운데 여러 요청이 공유하는 prefix block(궤적에서 상수, 5.9절)</td><td><code>buildPhysical</code>(938~994행), <code>sharedBase</code></td></tr>
 </table></div>
 <p><b>"인스턴스·ms"의 뜻</b>: 인스턴스 하나의 자원(KV 전체, 또는 GPU 시간 전체)을 통째로 1 ms 동안 쓴 양이 1입니다. KV의 20 %를 10 ms 쓰면 2 인스턴스·ms입니다. KV와 GPU 시간을 같은 단위로 세므로 가중치 없이 max로 비교할 수 있습니다(12절).</p>
 </section>
@@ -298,6 +374,7 @@ s_x = t_1,x + j_x × TBT_x − 지금                 (규칙 ②b, t_1,x는 x�
 </figure>
 <p><b>그림자 모드(shadow)</b>: <code>--fluidserve-traj-shadow=true</code>이면 2단계의 계산을 똑같이 하지만 결과로 "가능" 여부를 덮어쓰지 않고, 결정은 v0.62가 합니다. 그 대신 궤적 경로가 골랐을 인스턴스를 class pin과 instance cap 뒤의 같은 후보 목록에서 계산해(<code>trajShadowChoice</code>, 1940~1956행) v0.62의 결정과 비교한 결과를 지표 <code>scheduler_fluidserve_traj_shadow_agreement_total{outcome}</code>로 셉니다(<code>trajShadowNote</code>, 2017~2038행). 두 플래그를 함께 켜면 기동할 때 거절됩니다(<code>normaliseTrajConfig</code>, 159~162행). 그림자 run의 정책 결정 기록은 v0.62 run과 바이트 단위로 같아야 하고, SIM-10에서 그렇게 확인했습니다(17절의 <code>sim10sr2</code>).</p>
 <p><b>궤적 경로가 켜져 있어야 하는 조건</b>: 궤적은 엔진의 대기 목록으로 "대기 중 / preemption됨 / decode 중"을 가르므로 <code>--exact-progress=true</code>가 필요합니다. 없으면 기동 중 오류로 거절합니다(<code>trajNeedsExactProgress</code>, 172~178행; 검토 지적 5 (d)).</p>
+<div class="note"><b>지금 비교 구성에서 이 경로가 달라지는 곳 (2026-12-13, 커밋 <code>1c622b1</code>)</b>: 그림의 2단계 상자 가운데 "0 늦은 요청 표시 → A"와 "B" 두 줄이 판정 N 한 줄로 바뀝니다(11.1절). 판정 D는 물리 KV로 계산합니다(10.1절). <code>--fluidserve-traj-fast on</code>이면 "q를 더한 궤적"을 만들지 않고 q 없는 궤적에 q의 몫만 더해 같은 판정과 손실을 계산하고, <code>--fluidserve-traj-base-refresh status</code>이면 그림 아래 왼쪽 상자의 "q 없는 궤적을 다시 만드는 일"이 진행 보고나 배치마다가 아니라 그 인스턴스의 엔진 상태가 올 때만 일어납니다(21.3절). 가능한 곳이 없을 때의 pend / reject 경로는 여전히 v0.62의 것입니다(우려 C17).</div>
 </section>
 
 <section id="traj">
@@ -415,6 +492,7 @@ step k의 시간 = f(k) + extra(k)        (extra는 prefill 구간에서만 0이
 <h3 id="t-grid">5.6 계산 격자, 캐시, q를 더하는 방법</h3>
 <p><b>격자</b>(201~251행): step 하나하나를 다 계산하지 않고 칸으로 묶습니다. 결정 시점부터 처음 256 step은 한 칸에 한 step(<code>trajFineSteps = 256</code>), 그 뒤는 한 칸에 16 step(<code>trajGridSteps = 16</code>)입니다. 칸 안에서는 각 구성원의 생존 확률을 그 구성원이 살아 있는 step들의 중앙에서 한 번 읽습니다(중점 규칙). 16 step은 측정한 길이 프로파일의 격자 간격(처음 2,000 토큰까지 16 토큰)이라 더 촘촘히 해도 입력보다 정밀해지지 않습니다. 처음 256 step은 chunk 8,192 기준 약 210만 prompt 토큰을 담으므로 prefill 구간은 거의 항상 step 단위로 계산됩니다. 이 값들은 정책 파라미터가 아니라 수치 정밀도 설정이고, 간격을 반으로 줄여도 판정이 바뀌지 않음을 시험(<code>TestTrajectoryGridHalvingKeepsDecisions</code>, 경계 ±2 %에 둔 <code>TestTrajectoryGridNearTheBoundaries</code>)으로 확인했습니다. 궤적 하나는 최대 65,536 step입니다(<code>trajMaxSteps</code>).</p>
 <p><b>캐시</b>(<code>trajBaseOf</code>, 1676~1724행): q가 없는 궤적은 인스턴스마다 flux(엔진 상태 하나 + 이 scheduler의 dispatch 버전 하나) 하나에 한 번 만들고, 그 사이의 모든 결정과 모든 q가 같이 씁니다. report 모드에서는 진행 기록이 바뀌어도 다시 만듭니다(5.2절). 만드는 비용은 그 상태 뒤 첫 결정이 전역 lock 안에서 부담합니다(우려 C13). SIM-10에서 정책 결정 시간 중앙값이 v0.62의 0.080 ms에서 3.923 ms로 늘었습니다(17절).</p>
+<p class="cap">2026-12-13 덧붙임: 위 문단은 <code>--fluidserve-traj-base-refresh event</code>(기본값)의 동작입니다. 진행 기록의 버전이 프로세스 전체에 하나라서, report 모드에서는 어느 요청의 보고든 오면 모든 인스턴스의 캐시가 버려졌고, 배치가 일어나면 그 인스턴스의 flux가 새로 만들어져 다시 만들었습니다. 이것이 결정 시간의 대부분이었고(SIM-17 프로파일, 결정 경로 CPU의 87 %), <code>status</code> 모드는 엔진 상태가 올 때만 다시 만듭니다. 21절에 원인과 수정을 적었습니다.</p>
 <p><b>q 더하기</b>(<code>withArrival</code>, 805~846행): q는 FCFS 대기열의 맨 뒤이므로 q가 와도 어느 resident의 entry도, 전역 step k에서의 토큰 수도 바뀌지 않습니다. 즉 S_x를 k의 함수로 보면 q가 있든 없든 같습니다. q가 바꾸는 것은 셋뿐입니다. (1) 대기열의 마지막 부분 chunk와 q의 첫 토큰들이 같이 실리는 step과 그 뒤 step들의 extra, (2) q 자신의 decode 부하(q의 entry부터), (3) 그에 따라 달라지는 step 시간들과 모든 구성원의 첫 토큰까지 시간. 이 셋만 다시 계산하고 resident의 행(row)은 다시 씁니다. 그래서 근사가 아니라 다시 만든 궤적과 정확히 같습니다(<code>TestTrajectoryIncrementalEqualsRebuild</code>).</p>
 
 <h3 id="t-ex">5.7 숫자 예시 (70B 계수, 설명용 상태)</h3>
@@ -433,10 +511,33 @@ step 0의 시간 ≈ 20.55 + 503.33 ≈ 523.9 ms
 step 1의 시간 ≈ 20.68 + 247.88 ≈ 268.6 ms   (d가 decode에 들어와 n = 41, KV ≈ 92,136)
 q의 첫 토큰까지 ≈ 523.9 + 268.6 ≈ 792.4 ms</div>
 q를 더하면 d와 q 자신의 prompt가 step 두 개로 처리되고, decode 중인 chat 40개는 모두 그 동안 D(0) = 751.21 ms만큼 decode-only보다 늦어집니다. q가 없었다면 247.88 ms였으므로 q가 더한 prefill 간섭은 503.33 ms입니다. 이 값이 판정 A(7절)에 쓰이고, 첫 토큰까지 792.4 ms가 판정 C(9절)에 쓰입니다. 실제 계산에서는 chat 요청들의 생존 확률이 step마다 조금씩 줄어 n과 KV가 이보다 약간 작습니다.</div>
+
+<h3 id="t-b8">5.8 끝난 요청이 다음 엔진 상태까지 "시작하지 않은 대기 요청"으로 읽히던 문제 (결함 B8, 2026-12-11 발견, 해결)</h3>
+<p><b>무엇이 일어났나</b>: scheduler가 인스턴스마다 들고 있는 요청 목록(<code>f.live</code>)은 그 인스턴스의 엔진 상태가 올 때마다 다시 만들어지고(<code>reconcile</code>), 그때 완료 통지가 온 요청을 뺍니다. 엔진 상태는 500 ms마다 당겨 오므로, 두 상태 사이에 완료 통지가 온 요청은 다음 상태까지 목록에 남습니다. 그런데 완료 통지는 그 요청의 진행 기록도 지웁니다(<code>CompleteRequest</code> → <code>forget</code>). report 모드의 궤적 입력(<code>trajInputFor</code>)은 진행 기록이 없는 요청을 "아직 첫 토큰을 내지 않은 요청"으로 읽으므로(5.2절 표의 둘째 줄), 방금 끝난 요청이 j = 0, 여유 = 도착 + TTFT − 지금(요청의 수명만큼, 수 초에서 수십 초 음수)인 대기 요청이 됐습니다. 판정 N은 이 요청을 구할 수 있는 늦은 요청으로 판정해(11.3절), 다음 상태가 올 때까지 그 인스턴스로 오는 모든 새 요청을 거절했습니다. 이 요청은 엔진에 있는 대기 요청으로 분류되어 숨은 마지막 prefill chunk(5.3절의 B7 수정)도 하나 더해졌습니다.</p>
+<p><b>어떻게 찾았나</b>(SIM-14 결과 뒤 분석, SIM-15 기록): 사용자가 "slack-now가 의도대로 동작했나"를 물어, 판정 N의 거절을 정한 요청을 시뮬레이션의 실제 토큰 시각과 대조했습니다. 판정 N을 처음 돌린 70B 섞인 trace run(SIM-13의 slack-now run)에서 판정 N 거절의 24.1 %를 "아직 시작하지 않았고 첫 decode 시점에 이미 늦을 대기 요청"이 정했고, 그 거절 216,834건 가운데 216,385건(99.8 %)에서 그 요청은 결정 시점에 이미 완료된 요청이었습니다. 완료 뒤 결정까지 걸린 시간은 10분위 36 ms, 중앙값 149 ms, 90분위 331 ms, 최댓값 492 ms로 모두 엔진 상태를 당겨 오는 간격(500 ms) 안이었습니다. 처음 서술(B8 티켓의 첫 판)은 "decode 중인 요청이 시작하지 않은 것으로 읽힌다"였는데 틀렸고, 정확히는 "이미 끝난 요청"입니다. 처음 본 "실제 첫 토큰 뒤 경과 시간 중앙값 약 17초"는 그 요청이 이미 수명을 다 쓴 시간이었습니다.</p>
+<p><b>수정</b>(커밋 <code>41665e7</code>, <code>fluidserve_trajectory.go</code> 2261~2293행): <code>trajInputFor</code>가 완료 통지가 온 요청(<code>Residency().Completed</code>)을 궤적 구성원에서 빼고 <code>scheduler_fluidserve_traj_completed_skipped_total{instance}</code>로 셉니다. 엔진 상태가 그 요청을 아직 running batch에 세고 있으면 그 몫은 다음 상태까지 익명 구성원(판정하지 않는 나머지, 5.1절)으로 남습니다. 진행 기록이 있던 요청의 완료는 진행 기록의 버전을 올려 저장해 둔 q 없는 궤적을 다시 만들게 합니다. 단위 시험 <code>TestTrajectorySkipsACompletedRequestStillInTheLiveView</code>는 수정 전 코드에서 완료된 요청이 여유 −95,000 ms의 대기 구성원이 되어 실패하고 수정 뒤 통과합니다. v0.62 경로는 <code>trajInputFor</code>를 읽지 않으므로 바뀌지 않습니다.</p>
+<p><b>확인</b>(SIM-15): 수정 뒤 70B 섞인 trace run에서 판정 N 거절을 정한 "시작하지 않았고 늦은 대기 요청"은 463건이고, 그 가운데 결정 시점에 이미 완료된 요청은 0건입니다. 완료 통지로 궤적에서 뺀 횟수(결정마다 센 값)는 219,005입니다. 시뮬레이터 일곱 조건 모두 모든 도착 기준 점수가 올랐고(2.09~4.26점), 4점 문턱을 넘은 것은 8B 표준 budget과 70B coding agent만 trace 둘(둘 다 "다르다(잠정)")이며 admitted는 일곱 조건 모두 차이가 없습니다(17.5절). 실측(EXP-181, 70B 섞인 trace)에서도 이 경로가 쓰였습니다(완료 통지로 궤적에서 뺀 횟수 225,543).</p>
+<p class="cap">이 결함은 report 모드에서만 생깁니다. estimate 모드는 진행 기록을 읽지 않고 장부의 추정을 쓰기 때문입니다. <code>--fluidserve-traj-base-refresh status</code>(21.3절)는 결정 때마다 완료 통지를 다시 확인해 같은 요청을 판정에서 뺍니다.</p>
+
+<h3 id="t-phys">5.9 논리 KV와 물리 KV (2026-12-09, 연구 티켓 C10 해결)</h3>
+<p>궤적은 KV를 두 단위로 셉니다. 둘은 쓰는 곳이 다릅니다.</p>
+<dl class="vars">
+<dt>논리 KV</dt><dd>요청마다 자기 context 전체(prompt + 낸 토큰 j)를 따로 센 합입니다. 공유 prefix block도 그 block을 쓰는 요청마다 셉니다. <b>step 시간 식</b>(c0 + c_kv × KV + c_n × n)이 이 단위를 씁니다. decode 중인 요청 하나하나의 attention이 공유 여부와 관계없이 자기 context 전체를 읽기 때문입니다(<code>fNow</code> 주석, 1022~1037행).</dd>
+<dt>물리 KV</dt><dd>엔진이 실제로 할당한 block의 양입니다. 공유 prefix block은 한 번만 셉니다. <b>메모리 판정</b>(판정 D, stock 판정)과 <b>routing 손실의 KV 항</b>이 이 단위를 씁니다(2026-12-09부터, 커밋 <code>c73346c</code>).</dd>
+</dl>
+<p><b>물리 KV 궤적을 만드는 방법</b>(<code>buildPhysical</code> 938~994행, <code>physPrefill</code> 866~892행, <code>privatePrompt</code> 902~913행):</p>
+<ol>
+<li><b>공유 기반(shared base)</b>: 지금 엔진이 보고한 물리 KV에서, 그 상태 시점에 KV를 쥐고 있던 구성원들의 자기 몫 block(decode 중 요청은 "자기 prompt − prefix hit + j", 엔진이 prefill 중인 요청은 이미 schedule된 chunk가 할당한 몫)을 뺀 나머지입니다(0 아래로는 자름). 이 값은 궤적 전체에서 상수로 둡니다. 즉 끝나는 요청이 공유 block을 풀어 주지도 않고, 새로 오는 요청이 더하지도 않는다고 가정합니다(코드 주석의 ASSUMPTION).</li>
+<li><b>요청마다 자기 몫(private) block</b>: 자기 prompt − 배치 때의 예측 prefix hit(그 값을 모르는 요청은 prompt 전체, preemption된 요청도 prompt 전체: vLLM V1의 recompute preemption이 block을 풀었고 다른 요청이 그 prompt를 얼마나 공유하는지 장부가 모르기 때문) + 낸 토큰을 block 단위로 올린 값입니다. block 크기는 인스턴스 metadata의 값이고 없으면 16 토큰입니다(<code>blk</code>, 604~618행). decode step마다 한 토큰씩 자라고, 그 요청의 생존 확률만큼 빠집니다.</li>
+<li><b>대기 요청과 q의 prompt block</b>: 그 요청의 prefill chunk가 schedule되는 step부터 셉니다. 대기열 안 자기 구간 가운데 그 step까지 처리된 비율만큼 할당되고, 마지막 chunk가 schedule되면 전부가 됩니다. 칸 하나 안에서는 그 칸의 마지막 prefill step의 값을 읽으므로(prefill 동안 할당은 늘기만 하므로 칸 안의 최댓값) 메모리 판정은 큰 쪽으로 틀립니다. 첫 토큰 전에는 끝날 수 없으므로 생존 확률 가중이 없습니다.</li>
+</ol>
+<p><b>2026-12-08까지의 방식과 두 결함</b>(<code>judgeTrajectory</code>의 판정 D 주석, 2079~2090행): 판정 D는 기대 <b>논리</b> KV의 최댓값을 "물리 용량 ÷ 공유 비율(지금 잰 물리 ÷ 논리)"과 비교했습니다. (1) 이 나눗셈은 앞으로 자랄 KV 전부가 1 ÷ 공유 비율만큼 부풀린 여유를 쓰게 했는데, 새로 만든 토큰은 prefix 공유가 되지 않으므로 물리 토큰 하나를 그대로 씁니다. (2) 대기 요청의 KV를 첫 decode step부터 셌는데, 엔진은 prompt block을 chunk가 schedule될 때 할당합니다. 둘 다 판정 D를 느슨하게 만들었고, SIM-10에서 판정 D 단독 거절은 1,417건으로 stock 판정 단독 거절 41,367건보다 훨씬 적었습니다(20.2절 원인 4).</p>
+<p><b>예측이 맞는가</b>: SIM-11의 판정 M run에서 그 사이 배치가 없던 구간의 물리 KV 예측 ÷ 관측은 1.004였고, SIM-14 분석의 8B 표준 budget run에서 짧은 구간 물리 KV 예측 ÷ 실제의 평균은 0.98이었습니다. 평균은 맞습니다. 판정 D의 문제는 평균이 아니라 여유가 없다는 데 있습니다(10.2절, 우려 C6).</p>
 </section>
 
 <section id="late">
-<h2>6. 늦은 요청 제외 (판정 A에서만 빼고 판정 B에는 남김)</h2>
+<h2>6. 늦은 요청 제외 (판정 A에서만 빼고 판정 B에는 남김) — 2026-12-08까지의 구성</h2>
+<div class="note"><b>이전 구성</b>: 6~8절은 기본값 <code>--fluidserve-traj-slack prefill</code>(2026-12-08까지 쓴 구성)의 판정입니다. 지금 비교 구성(판정 N, 11.1절)에서는 이 늦은 요청 제외, 판정 A, 판정 B를 쓰지 않고, 대신 "필요한 속도가 빈 인스턴스 step보다 빨라야 하는 요청만 뺀다"는 기준을 씁니다. SIM-10에서 이 세 절의 구성이 받은 요청의 성공률을 떨어뜨린 이유는 20절에 있고, 판정 N으로 바뀐 경과는 11.4절에 있습니다.</div>
 <p><b>묻는 것</b>: q가 없어도 이미 마감을 놓칠 요청이 판정을 막게 둘 것인가?</p>
 <div class="eq">x가 "늦은 요청"  ⇔  s_x(q 없는 궤적) &lt; D(entry_x)(q 없는 궤적)</div>
 <p>q 없이 지금 대기열만으로도 x가 겪을 prefill 간섭이 x의 쌓인 여유보다 크면, 무엇을 정하든 x는 ②a 마감을 놓칩니다. 그런 x가 판정 A를 정하게 두면 x가 끝날 때까지 그 인스턴스가 prefill을 하나도 받지 못하는데, 그래도 x는 구해지지 않습니다(D3 2절 0단계). 그래서 판정 A에서 뺍니다. 코드는 <code>judgeTrajectory</code>의 1100~1123행입니다.</p>
@@ -455,7 +556,8 @@ chat c가 14,800 ms 전에 도착해 200 토큰을 냈다면 s_c = 5,000 + 200 �
 </section>
 
 <section id="ja">
-<h2>7. 판정 A: prefill 간섭 ≤ 쌓인 여유</h2>
+<h2>7. 판정 A: prefill 간섭 ≤ 쌓인 여유 — 2026-12-08까지의 구성</h2>
+<p class="cap">지금 비교 구성에서는 판정 N의 조건 1(11.1절)이 이 판정의 자리를 차지합니다. 차이는 "늦은 요청"을 빼지 않고, 지금 여유가 음수인 요청에게는 q가 지연을 하나도 더하지 못하게 한다는 데 있습니다.</p>
 <p><b>묻는 것</b>: q의 prompt를 대기열 뒤에 붙였을 때, 이미 받은 요청 각각이 prefill이 실린 step 때문에 늦어지는 시간을 자기 쌓인 여유로 감당할 수 있는가?</p>
 <div class="eq">늦은 요청이 아닌 모든 resident x에 대해:   s_x ≥ D_x
 D_x = D(entry_x) = Σ_{k ≥ entry_x, k가 prefill 구간} extra(k)       (q 있는 궤적)</div>
@@ -483,7 +585,8 @@ chat b 하나 때문에 이 인스턴스는 q를 받지 못합니다. 같은 q�
 </section>
 
 <section id="jb">
-<h2>8. 판정 B: 자기 수명 동안의 평균 decode step ≤ 자기 명목 TBT</h2>
+<h2>8. 판정 B: 자기 수명 동안의 평균 decode step ≤ 자기 명목 TBT — 2026-12-08까지의 구성</h2>
+<p class="cap">지금 비교 구성에서는 판정 N의 조건 2(지금 step 시간 ≤ 필요한 속도, 11.1절)가 이 판정의 자리를 차지합니다. 차이는 수명 평균의 예측 step 시간이 아니라 지금 구성의 step 시간 하나를 보고, 상한이 명목 TBT가 아니라 뒤처진 정도를 반영한 필요 속도라는 데 있습니다.</p>
 <p><b>묻는 것</b>: q를 넣은 뒤, q와 resident 각각이 앞으로 자기가 살아 있을 동안 겪을 decode step 시간의 (생존 확률 가중) 평균이 자기 명목 토큰당 budget 이하인가?</p>
 <div class="eq">모든 resident x(늦은 요청 포함)와 q에 대해:
   Σ_k S_x(k − entry_x) × f(k)  ≤  TBT_x × Σ_k S_x(k − entry_x)
@@ -518,6 +621,7 @@ decode 구간의 f(k)는 약 20.5~21 ms이고 chat 40개가 끝나 감에 따라
 </ul>
 <div class="ex"><span class="lab">예시 (5.7절 상태)</span>
 q(swe, TTFT 7,000 ms)가 1,500 ms 기다렸고, 표본이 아직 모자라 보정이 300 ms이면 1,500 + 792.4 + 300 = 2,592.4 ms ≤ 7,000 ms로 통과합니다.</div>
+<p><b>지금 비교 구성에서 (2026-12-13, 커밋 <code>1c622b1</code>)</b>: 판정 C의 식은 같고, "q의 prompt가 끝나는 step의 끝까지 궤적 시간"을 <code>--fluidserve-traj-pace now</code>에 따라 읽습니다. step 하나의 decode 부분을 예측 f(k)가 아니라 지금 구성의 f_now 하나로 보므로, q의 entry step을 k_q라 하면 그 시간은 k_q × f_now + (k_q 앞 step들의 prefill 추가 시간의 합) = k_q × f_now + D(0) − D(k_q)입니다(<code>timeToPace</code>, 1081~1089행). 판정 N이 q 자신을 볼 때 쓰는 q의 여유도 같은 시간에서 나옵니다(11.1절).</p>
 <p><b>판정 C가 보호하지 않는 것</b>: 이미 그 인스턴스의 대기열에 있는 요청들의 첫 토큰입니다. q는 FCFS상 그 요청들 뒤에 붙으므로 그 요청들의 prefill 순서를 밀지 않습니다. 다만 q의 prompt가 대기열의 마지막 부분 chunk를 같이 쓰면 그 step이 길어져 앞 요청의 첫 토큰이 조금 늦어질 수 있는데, ②a에서는 이것이 그 요청의 여유(남은 첫 토큰 budget)로 판정 A에 들어갑니다(7절의 표).</p>
 <p><b>pend / reject 경로와의 관계</b>: 판정 C는 "가능" 여부만 정합니다. 가능한 인스턴스가 하나도 없을 때 기다릴지 거절할지는 v0.62의 canWait가 v0.62의 첫 토큰 추정(h 비례 도착 항이 들어간 prefillMs)으로 정합니다. 그래서 같은 요청에 대해 "판정 C는 통과할 수 있다고 보는데 canWait는 기다릴 수 없다고 보는" 경우와 그 반대가 생길 수 있습니다(우려 C17, 15절).</p>
 </section>
@@ -525,7 +629,8 @@ q(swe, TTFT 7,000 ms)가 1,500 ms 기다렸고, 표본이 아직 모자라 보�
 <section id="jd">
 <h2>10. 판정 D: 기대 KV의 최댓값 ≤ pool, 그리고 v0.62의 stock 판정</h2>
 <p><b>묻는 것</b>: q를 넣은 궤적에서, 받아들인 요청들이 앞으로 자라며 쥘 KV의 기댓값이 어느 시점에도 pool을 넘지 않는가? 그리고 지금 쥔 양 기준으로도 넘지 않는가?</p>
-<div class="eq">판정 D:     max_k KV(k)  ≤  pool = kvCapacity ÷ sharing
+<p class="cap">아래 식과 다음 두 문단은 2026-12-08까지의 판정 D(논리 KV를 "물리 용량 ÷ 공유 비율"과 비교)입니다. 2026-12-09부터는 물리 KV로 계산하며 10.1절에 적었습니다. stock 판정은 그대로입니다.</p>
+<div class="eq">판정 D (2026-12-08까지):     max_k KV(k)  ≤  pool = kvCapacity ÷ sharing
             sharing = kvPhysical ÷ kvLogical  (0.01~1로 자름; prefix 공유로 논리 KV가 물리 KV보다 큰 정도)
 stock 판정: kvPhysical + (q 없는 궤적의 대기 prefill 토큰) + (q의 prompt − 예측 hit)  ≤  kvCapacity</div>
 <p>코드는 1206~1230행입니다. KV(k)는 decode batch에 있는 구성원(decode 중인 요청과 entry가 지난 대기열 요청, 익명 구성원)의 기대 KV이고, 논리 KV(공유 prefix를 요청마다 따로 센 값) 단위라 pool도 논리 단위로 바꿉니다. stock 판정은 v0.62의 판정 4 첫 부분(<code>--fluidserve-kv-price=stock</code>와 같은 식)을 이 경로 안에 다시 둔 것이고, 대기 prefill로 CMS local account의 prompt 전체 대신 궤적이 쓰는 값(엔진 수치 + in flight 요청의 정확한 토큰)을 씁니다.</p>
@@ -535,15 +640,137 @@ stock 판정: kvPhysical + (q 없는 궤적의 대기 prefill 토큰) + (q의 pr
 <p class="cap">SIM-10에서 KV 쪽 문제가 어떻게 나타났는지(C1, C6, C10)는 <a href="#dg-c4">20.2절 원인 4</a>에 있습니다.</p>
 <ul>
 <li><b>기댓값의 최댓값은 최댓값의 기댓값보다 작거나 같습니다</b>(E[max KV] ≥ max E[KV]). 실제로 요청들이 평균보다 길게 가는 경우가 한쪽으로 몰리면 실제 정점은 기대 정점보다 높습니다. 안전 계수가 없습니다.</li>
-<li>대기열 요청의 KV는 decode를 시작한 뒤부터 셉니다. 첫 prefill chunk부터 KV를 쥐는 실제와 다릅니다(D-4 둘째 항목).</li>
+<li>대기열 요청의 KV는 decode를 시작한 뒤부터 셉니다. 첫 prefill chunk부터 KV를 쥐는 실제와 다릅니다(D-4 둘째 항목). <b>2026-12-09 물리 KV 판정에서 고침</b>(prefill chunk가 schedule되는 step부터 셈, 5.9절).</li>
 <li>분포의 마지막 격자점을 넘은 요청은 다음 step에 끝나는 것으로 봅니다(C9).</li>
-<li>공유 비율이 지금과 같다고 가정합니다(S11). 공유가 줄면 허용적입니다.</li>
+<li>공유 비율이 지금과 같다고 가정합니다(S11). 공유가 줄면 허용적입니다. <b>2026-12-09부터는 공유 비율로 나누지 않습니다</b>. 대신 공유 기반(공유 prefix block)을 궤적 전체에서 상수로 가정합니다(5.9절).</li>
 </ul>
 <p>vLLM은 실행 중 요청이 block을 얻지 못하면 가장 나중에 받은 실행 중 요청부터 preemption합니다(v0.62 해설 태그 8-2의 확인). SIM-10의 v0.7-alpha run에서 preemption은 1,546회(v0.62 16회)였고, 판정 D의 기댓값 기준은 원인 후보의 하나로 기록돼 있습니다(17절).</p>
+
+<h3 id="jd-phys">10.1 물리 KV 판정 D (2026-12-09부터, 커밋 <code>c73346c</code>)</h3>
+<div class="eq">판정 D:     max_k [ 공유 기반 + Σ_x (x의 자기 몫 block의 기대값, step k) ]  ≤  kvCapacity   (모두 물리 토큰)
+stock 판정: kvPhysical + (q 없는 궤적의 대기 prefill 토큰) + (q의 prompt − 예측 hit)  ≤  kvCapacity   (바뀌지 않음)</div>
+<p>코드는 <code>judgeTrajectory</code>의 2076~2110행, 최댓값은 <code>physPeak</code>(998~1006행)입니다. 공유 기반과 자기 몫 block을 만드는 방법은 5.9절에 있습니다. 비교 대상은 엔진의 물리 용량 그대로이고 안전 계수는 없습니다(코드 주석: "No safety factor: the capacity is the engine's pool"). routing 손실의 KV 항도 같은 물리 단위와 같은 용량으로 나눕니다(12절). 그래서 연구 티켓 C10(routing 손실과 판정 D가 서로 다른 KV pool로 나눔)은 해결로 닫혔습니다.</p>
+<p><b>step 시간과 판정 D가 서로 다른 궤적을 읽습니다.</b> <code>--fluidserve-traj-pace now</code>에서 판정 N, 판정 C, routing 손실은 지금 구성의 step 시간 f_now 하나를 쓰지만(11.4절), 판정 D와 stock 판정, 예측 정확도 지표는 끝날 확률로 가중한 예측 궤적(요청이 끝나는 만큼 KV가 빠지고 남은 요청은 자람)을 그대로 씁니다(<code>fluidserve_trajectory.go</code> 196~204행 주석). 왜 이렇게 나눴는지는 10.3절입니다.</p>
+
+<h3 id="jd-c6">10.2 판정 D는 여유 없이 받는다 (우려 C6, 열림)</h3>
+<p>판정 D는 "기대 물리 KV의 최댓값 ≤ 용량"이므로, 기대 최댓값이 용량에 닿을 때까지 받습니다. 그런데 어떤 경로에서도 실제 KV 최댓값의 기댓값은 기대 KV의 최댓값보다 크거나 같으므로(우려 C6의 원래 지적), 실제로 실현되는 KV가 기댓값보다 큰 구간에서는 용량을 넘고, vLLM은 그때 preemption합니다. 물리 KV로 바꿔 판정 D가 실제로 결정을 정하게 되자(10.1절) 이 문제가 KV가 먼저 한계인 8B 조건에서 드러났습니다.</p>
+<p class="cap">근거 1: SIM-14 결과 뒤 분석. 8B × 8대 표준 budget, 시뮬레이션 분 20~25, 인스턴스 0. 판정 N은 B8 수정 전 run.</p>
+<div class="tbl"><table>
+<tr><th>관측</th><th>v0.62</th><th>v0.62 판정 5 끔</th><th>판정 N</th></tr>
+<tr><td>KV 사용률이 99 % 이상인 엔진 상태 기록의 비율</td><td class="n">12.8 %</td><td class="n">24.7 %</td><td class="n">31.4 %</td></tr>
+<tr><td>10초 구간마다의 KV 사용률 범위 (30구간)</td><td>75~100 %, 대부분 80~93 %</td><td>(기록에 없음)</td><td>30구간 모두 96~100 %</td></tr>
+</table></div>
+<p>같은 구간에 판정 D가 본 인스턴스 0의 기대 물리 KV 최댓값은 1,033,652~1,043,725 토큰이었고, 물리 용량은 1,037,648 토큰입니다. 즉 판정 D는 기대 최댓값이 용량과 같아질 때까지 받았습니다. 짧은 구간의 물리 KV 예측 ÷ 실제는 평균 0.98로 평균은 맞습니다. 평균 사용률은 판정 N이 0.651로 셋 가운데 가장 낮습니다(부하가 낮은 구간에서는 비어 있고 포화 구간에서는 가득 찹니다). 같은 run에서 그 판정 하나만 실패해 후보 인스턴스를 거절한 횟수는 판정 N 2,008,770, 판정 D 1,847,135, stock 판정 398,476으로, KV 판정이 실제로 거절을 정했습니다. "실제 KV가 기댓값을 넘는 순간에 preemption이 난다"는 가설은 이 관측으로 지지되지만, 넘는 순간을 직접 잰 것은 아닙니다.</p>
+<p class="cap">근거 2: preemption 횟수(엔진 전체 합). SIM-09(v0.62와 판정 5 끔), SIM-14(B8 수정 전), SIM-15(B8 수정 뒤), SIM-17(결정 비용 2단계 수정 뒤, 8B 표준만), EXP-182(실측, 8B 표준만). 시뮬레이터는 결정론 1회씩입니다.</p>
+<div class="tbl"><table>
+<tr><th>조건</th><th>v0.62</th><th>v0.62 판정 5 끔</th><th>판정 N, B8 수정 전</th><th>판정 N, B8 수정 뒤</th><th>판정 N, 결정 비용 수정 뒤</th><th>판정 N, 실측</th></tr>
+<tr><td>8B 표준 budget</td><td class="n">6,236</td><td class="n">3,750</td><td class="n">19,775</td><td class="n">22,334</td><td class="n">21,241</td><td class="n">23,516</td></tr>
+<tr><td>70B 자료 조사만</td><td class="n">6,133</td><td class="n">6,978</td><td class="n">8,863</td><td class="n">9,133</td><td>돌리지 않음</td><td>돌리지 않음</td></tr>
+<tr><td>8B 절반 budget</td><td class="n">748</td><td class="n">984</td><td class="n">189</td><td class="n">343</td><td>(기록에 없음)</td><td>돌리지 않음</td></tr>
+<tr><td>8B 더 빡빡한 budget</td><td class="n">33</td><td class="n">254</td><td class="n">225</td><td class="n">288</td><td>(기록에 없음)</td><td>돌리지 않음</td></tr>
+</table></div>
+<p>8B 절반·더 빡빡한 budget에서는 거절의 거의 전부를 판정 N이 정하고 판정 D 단독 거절은 2,371회와 1,692회뿐이라, 이 문제가 거의 드러나지 않습니다(SIM-14). preemption 횟수는 세션을 넘어 비교하지 않는다는 규칙(CLAUDE.md)이 실측에 적용되므로, 실측 23,516회는 같은 조건의 시뮬레이터 값과 나란히 적기만 합니다.</p>
+<p><b>다음 할 일</b>(C6 티켓): 기댓값 대신 분위수를 쓰거나 여유 비율을 두는 방법을 사용자에게 제안하고 정합니다. 어느 쪽이든 새 매개변수라 사용자 결정이 필요합니다. 8B에서 v0.62와 남은 차이(17.9절) 가운데 이 몫이 얼마인지는 아직 따로 재지 않았습니다.</p>
+
+<h3 id="jd-why">10.3 왜 속도 판정은 끝나는 몫을 세지 않고 메모리 판정은 세는가 (지금 설계의 근거)</h3>
+<p>지금 비교 구성은 같은 궤적에서 두 가지 다른 가정을 씁니다. 토큰 간격 판정(판정 N)과 판정 C, routing 손실은 step 시간을 "지금 구성 + q"로 고정해, 앞으로 끝날 요청이 빠지며 step이 빨라지는 몫을 세지 않습니다. 메모리 판정(판정 D)은 끝날 확률만큼 KV가 빠지는 예측 궤적을 그대로 씁니다. 근거는 두 조건이 시간에 따라 쌓이는 방식이 다르다는 것입니다(<code>fluidserve_trajectory.go</code> 196~204행 주석, SIM-12 기록).</p>
+<ol>
+<li><b>토큰 간격의 늦음은 쌓이고 되돌릴 수 없습니다.</b> 규칙 ②a는 토큰마다 마감이 있으므로, 한 번 늦게 나온 토큰은 뒤에 아무리 빨라져도 늦은 토큰으로 남습니다. 판정이 "앞으로 다른 요청이 끝나면 빨라진다"를 여유로 쳐 주면, 실제로는 그 자리를 새로 도착한 요청이 채워 빨라짐이 오지 않고(SIM-11에서 새 요청을 배치한 구간의 step 시간 예측 ÷ 실제 0.855), 받을 때마다 처리 중 요청들의 여유가 조금씩 줄어듭니다. 다음 결정이 그것을 알아차려도 이미 늦은 토큰을 되돌릴 방법은 없습니다. 빨라짐을 세지 않게 바꾼 SIM-12에서 chat admitted가 74.29에서 85.87로 올랐습니다(17.3절).</li>
+<li><b>메모리는 수준(level) 조건이라 결정마다 측정값에서 다시 시작합니다.</b> 판정 D가 예측한 KV 감소가 오지 않으면 다음 엔진 상태의 물리 KV(측정값)가 높게 보고되고, 다음 결정은 그 값에서 다시 궤적을 만들어 받지 않습니다. 예측이 틀린 몫이 결정에서 결정으로 넘어가 쌓이지 않습니다. 반대로 끝나는 몫을 세지 않으면 "지금 쥔 KV + 모두가 끝까지 자람"을 보게 되어, 거의 모든 요청이 곧 끝나는 상황에서도 받지 않게 됩니다(이 문장은 설계 의도를 풀어 쓴 것이고, 끝나는 몫을 세지 않는 판정 D를 돌려 잰 실험은 없습니다).</li>
+</ol>
+<p><b>이 근거의 한계</b>: 메모리 예측이 틀린 대가는 늦음의 누적이 아니라 preemption이고, preemption된 요청은 prompt와 낸 토큰을 다시 계산하므로 그 요청과 같은 인스턴스의 다른 요청을 늦춥니다. 판정 D가 여유 없이 기대 최댓값까지 받는 지금 구성에서는 이 대가가 8B에서 크게 나타났습니다(10.2절). 따라서 "끝나는 몫을 센다"는 설계는 유지하되, 기댓값 대신 무엇과 비교할지는 C6에서 정해야 합니다.</p>
 </section>
 
 <section id="modes">
-<h2>11. 여유 사용 모드와 마감 기준</h2>
+<h2>11. 여유 사용 모드: 판정 N(slack-now)과 그 이전 변형, 마감 기준</h2>
+<p>플래그 <code>--fluidserve-traj-slack</code>은 처리 중 요청의 여유(2절의 s_x)를 토큰 간격 판정에서 어떻게 쓸지 정합니다. 값은 <code>prefill</code>(기본값, 판정 A·B, 6~8절), <code>all</code>, <code>none</code>(2026-12-07), <code>merged</code>, <code>merged-cap</code>(판정 M, 2026-12-09), <code>slack-now</code>(판정 N, 2026-12-10) 여섯입니다(<code>fluidserve_trajectory.go</code> 104~170행 상수와 주석, 커밋 <code>1c622b1</code>). 지금 비교 구성은 <code>slack-now</code>이고, 11.1~11.3절이 그 판정입니다. 11.4절은 판정 M과 step 시간 고정 변형이 왜 판정 N으로 바뀌었는지, 11.5절은 2026-12-08의 세 모드입니다.</p>
+
+<h3 id="n-def">11.1 판정 N(slack-now)의 정의</h3>
+<p><b>묻는 것</b>: q를 이 인스턴스에 넣었을 때, 이미 받은 요청 각각과 q 자신이 남은 토큰을 규칙 ②a의 마감 안에 낼 수 있는가. 단 <b>요청이 지금 가진 여유만 쓰고</b>, 앞으로 빨라져서 생길 여유는 미리 쓰지 않습니다. 판정 A(prefill 간섭)와 판정 B(decode 속도)를 요청 하나에 대한 두 조건으로 합친 것입니다(연구 티켓 C18, C19).</p>
+<p><b>판정 대상</b>: q를 넣은 궤적의 구성원 가운데 decode 중, 대기 중(시작 안 함), preemption된 요청과 q입니다. 익명 구성원(5.1절)과 토큰당 budget이 없는 요청은 판정하지 않습니다(<code>judged</code>, 1821~1823행). 판정 N은 <code>--fluidserve-traj-pace now</code>를 요구하고, 다른 값이면 기동할 때 거절됩니다(<code>normaliseTrajConfig</code>, 260~265행).</p>
+<p><b>요청 x 하나에 대해 쓰는 양</b>(<code>fluidserve_trajectory.go</code> 140~169행 주석):</p>
+<dl class="vars">
+<dt>s_x</dt><dd>x가 첫 decode step에 들어갈 때의 여유(규칙 ②a, <code>slackAtEntryS</code> 1620~1644행). decode 중인 요청은 지금 여유 s_x = a_x + TTFT_x + j_x × TBT_x − 지금. 아직 시작하지 않은 대기 요청은 (a_x + TTFT_x − 지금) − (q를 넣은 궤적에서 x의 첫 decode step까지 시간), 즉 첫 토큰이 나올 때 남는 첫 토큰 budget. preemption된 요청은 (a_x + TTFT_x + j_x × TBT_x − 지금) − (첫 decode step까지 시간). 첫 decode step까지 시간은 f_now로 읽습니다(9절의 <code>timeToPace</code>).</dd>
+<dt>D_x(q)</dt><dd>q를 넣은 궤적에서 x의 첫 decode step부터 prefill 구간 끝까지, prefill이 실린 step들이 decode만 하는 step보다 더 걸리는 시간(extra)의 합 = D(entry_x). x가 앞으로 겪을 prefill 지연 전체이고, 이미 대기열에 있는 prefill의 몫과 q의 몫을 함께 담습니다.</dd>
+<dt>D_x(base)</dt><dd>같은 양을 q 없는 궤적에서 잰 값. q는 FCFS 대기열의 맨 뒤라 entry_x는 두 궤적에서 같습니다. D_x(q) − D_x(base)가 q가 x에게 더하는 지연입니다.</dd>
+<dt>R_x</dt><dd>x의 남은 토큰의 기댓값 = x의 decode 행(row)에서 칸마다 (살아 있을 확률 × 그 칸의 step 수)의 합(<code>mergedSumsPace</code>의 r).</dd>
+<dt>f_now</dt><dd>decode만 하는 step의 시간을 "지금 구성 + q"로 고정한 값(<code>fNow</code>, 1022~1052행). decode 중, 대기 중, preemption된, 전송 중인 요청, 익명 나머지, q를 모두 가중치 1로 세고, 각자 지금의 논리 KV(prompt + 낸 토큰)로 셉니다. 끝나는 요청도 자라는 KV도 넣지 않습니다.</dd>
+<dt>p_x</dt><dd>= TBT_x + min(s_x − D_x(q), 0) ÷ R_x. prefill 지연을 받은 뒤 x가 남은 토큰 동안 평균으로 내야 하는 속도(필요 속도). 여유가 지연을 덮으면(s_x ≥ D_x(q)) 명목 TBT_x이고, 덮지 못하면 그 부족분을 남은 토큰에 나눠 그만큼 빨라야 합니다.</dd>
+</dl>
+<div class="eq">p_x = TBT_x + min(s_x − D_x(q), 0) / R_x
+
+제외:     p_x &lt; corr × c0 (빈 인스턴스의 step 시간, 70B 약 16.4 ms)이면 구할 수 없는 요청으로 보고 판정에서 뺌
+조건 1:   q가 x에게 지연을 더하면 (D_x(q) − D_x(base) &gt; eps)   D_x(q) ≤ max(s_x, 0)
+          q가 지연을 더하지 않으면                                통과
+조건 2:   f_now ≤ p_x          (s_x ≥ D_x(q)이면 p_x = TBT_x)
+제외되지 않은 모든 x가 조건 1과 2를 둘 다 만족해야 함
+
+q 자신:   조건 2만. s_q = q의 첫 decode step에서의 여유 = TTFT_q − 기다린 시간 − (q의 첫 토큰까지 궤적 시간), D = 0</div>
+<p>코드는 <code>slackNowJudge</code>(1786~1819행)와 <code>judgeTrajectory</code>의 slack-now 분기(resident 1860~1888행, q 1998~2020행)입니다. 판정 N은 판정 C, 판정 D, stock 판정과 함께 돕니다. 하나라도 실패하면 그 인스턴스는 불가입니다(2112~2113행).</p>
+<ul>
+<li><b>제외 기준</b>은 v0.62 판정 2(남은 허용치가 빈 인스턴스 step보다 작으면 그 요청을 뺌)의 기준을 필요 속도에 적용한 것입니다. 2026-12-08 구성의 "늦은 요청 제외"(여유 &lt; q 없는 대기열의 지연이면 뺌, 6절)는 쓰지 않습니다. 그래서 조금 늦은 요청은 빠지지 않고 판정에 남습니다.</li>
+<li><b>조건 1</b>이 판정 A를 대신합니다. 차이는 둘입니다. (1) 여유가 음수인 요청, 즉 이미 마감보다 뒤처진 요청에게는 q가 지연을 조금도 더할 수 없습니다. (2) 비교하는 것은 q가 더하는 몫이 아니라 x 앞에 놓인 prefill 지연 전체입니다(11.3절, 우려 C22).</li>
+<li><b>조건 2</b>가 판정 B를 대신합니다. 수명 동안의 예측 평균이 아니라 지금 구성의 step 시간 하나를 보고, 상한이 명목 TBT가 아니라 뒤처진 정도를 반영한 필요 속도입니다. 뒤처진 요청은 명목보다 빠른 속도를 요구받습니다(연구 티켓 C19의 사용자 제안: 엔진이 낼 수 있는 속도보다 빨라야 할 만큼 뒤처진 것이 아니면 그 요청의 필요 속도가 판정선이 된다).</li>
+<li><b>q 자신</b>은 조건 2만 받습니다. q의 prefill이 q의 첫 토큰에 주는 지연은 판정 C가 봅니다. q가 제외 기준에 걸리면 판정 N은 q를 거절하지 않지만, 그때는 s_q가 음수이고 s_q = TTFT_q − 기다린 시간 − 첫 토큰까지 시간이므로, 같은 결정에서 판정 C(기다린 시간 + 첫 토큰까지 시간 + 지연 보정 ≤ TTFT_q, 지연 보정 ≥ 0)가 거절합니다(<code>trajArrivalFor</code> 2805~2834행이 q의 여유를 scheduler가 q를 처음 본 시각에서 계산하고, 판정 C의 기다린 시간도 같은 시각에서 계산합니다).</li>
+<li><b>잴 수 없는 여유</b>(첫 토큰 budget이 없거나 end-to-end budget이라 +Inf)는 0으로 봅니다. 그런 요청은 명목 TBT를 요구받습니다.</li>
+<li><b>기록</b>: 거절은 <code>traj_refusals_total{judgment="N"}</code>으로 셉니다. 처음 실패한 구성원의 종류(decoding / queued_unstarted / preempted / q)와 실패한 조건(조건 1이 실패했으면 조건 2와 관계없이 prefill, 아니면 pace)을 <code>traj_n_bind_total{kind, cond}</code>로 셉니다. 실패한 x에 대해 q 없는 궤적에서(지연 추가 없이, q 없는 구성의 f_now로) 조건 2를 다시 봐서 그것도 실패하면 "q 없이도 이미 닫힌 인스턴스"로 <code>traj_b_base_fail_total</code>에 셉니다(1880~1886행).</li>
+</ul>
+
+<h3 id="n-ex">11.2 판정 N 숫자 예시 (70B 계수, 설명용)</h3>
+<div class="ex"><span class="lab">상태 (설명용, corr = 1)</span>
+판정 대상 x는 chat(TBT 50 ms, TTFT 5 s)이고 남은 토큰의 기댓값 R_x는 300입니다. 빈 인스턴스 step은 corr × c0 = 16.36 ms입니다. <b>prefill 지연 값(D_x)은 설명을 위해 고른 값</b>이고, 경우 1·4·5의 247.88 ms와 751.21 ms는 5.7절 예시의 값(대기열 4,096 토큰, q 8,192 토큰)을 그대로 쓴 것입니다. f_now는 5.7절의 decode-only step 시간에 가까운 21 ms로 두고, 경우 4만 batch가 커서 52 ms인 상태로 둡니다.</div>
+<div class="tbl"><table>
+<tr><th>경우</th><th>s_x (ms)</th><th>D_x(base) (ms)</th><th>D_x(q) (ms)</th><th>q가 더하는 지연 (ms)</th><th>f_now (ms)</th><th>p_x (ms)</th><th>제외?</th><th>조건 1</th><th>조건 2</th><th>결과</th></tr>
+<tr><td>1. 여유가 넉넉함</td><td class="n">3,000</td><td class="n">247.88</td><td class="n">751.21</td><td class="n">503.33</td><td class="n">21</td><td class="n">50.00</td><td>아니오</td><td>통과</td><td>통과</td><td>통과</td></tr>
+<tr><td>2. 이미 늦음, 아주 작은 q</td><td class="n">−200</td><td class="n">0</td><td class="n">10</td><td class="n">10</td><td class="n">21</td><td class="n">49.30</td><td>아니오</td><td>실패</td><td>통과</td><td>거절 (조건 1)</td></tr>
+<tr><td>3. 대기열이 여유를 이미 거의 씀</td><td class="n">800</td><td class="n">600</td><td class="n">1,100</td><td class="n">500</td><td class="n">21</td><td class="n">49.00</td><td>아니오</td><td>실패</td><td>통과</td><td>거절 (조건 1)</td></tr>
+<tr><td>4. 지금 step이 명목보다 느림</td><td class="n">3,000</td><td class="n">247.88</td><td class="n">751.21</td><td class="n">503.33</td><td class="n">52</td><td class="n">50.00</td><td>아니오</td><td>통과</td><td>실패</td><td>거절 (조건 2)</td></tr>
+<tr><td>5. 구할 수 없을 만큼 늦음</td><td class="n">−12,000</td><td class="n">247.88</td><td class="n">751.21</td><td class="n">503.33</td><td class="n">21</td><td class="n">7.50</td><td>예</td><td>보지 않음</td><td>보지 않음</td><td>x는 판정에서 빠짐, q를 막지 않음</td></tr>
+</table></div>
+<div class="ex"><span class="lab">계산</span>
+<div class="eq">경우 1: p = 50 + min(3,000 − 751.21, 0) / 300 = 50.00.   조건 1: 751.21 ≤ max(3,000, 0) = 3,000.   조건 2: 21 ≤ 50.
+경우 2: p = 50 + (−200 − 10) / 300 = 50 − 0.70 = 49.30 ≥ 16.36이라 제외되지 않음.
+        조건 1: q가 10 ms를 더하므로 D_x(q) = 10 ≤ max(−200, 0) = 0 이어야 하는데 아님 → 거절.
+경우 3: p = 50 + (800 − 1,100) / 300 = 49.00.   조건 1: 1,100 ≤ 800 이 아님 → 거절.
+        q 자신의 몫 500 ms는 여유 800 ms보다 작지만, 이미 대기열에 있는 600 ms와 합친 1,100 ms를 비교함.
+경우 4: p = 50.00.   조건 1 통과.   조건 2: 52 ≤ 50 이 아님 → 거절.
+경우 5: p = 50 + (−12,000 − 751.21) / 300 = 50 − 42.50 = 7.50 &lt; 16.36 → 제외.
+        빈 인스턴스에서도 마감 안에 끝낼 수 없으므로 이 요청 때문에 q를 막지 않음.</div>
+경우 2에서 x가 decode를 계속하면, 지금 step이 21 ms라 토큰 하나마다 50 − 21 = 29 ms씩 여유가 다시 쌓입니다. 약 7 토큰 뒤(0.15초쯤)에 여유가 0을 넘고, 그 뒤 여유가 q가 더할 지연까지 덮을 만큼 쌓이면 같은 q가 통과합니다. 그동안 이 인스턴스는 지연을 조금이라도 더하는 모든 q를 거절합니다(11.3절).</div>
+
+<h3 id="n-imp">11.3 판정 N이 뜻하는 것: 늦은 요청 하나가 인스턴스를 닫음, 대기열 지연 전체를 q가 책임짐 (우려 C22)</h3>
+<p><b>구할 수 있는 늦은 요청 하나가 그 인스턴스를 모든 새 요청에 닫습니다.</b> q는 FCFS 대기열의 맨 뒤에 붙으므로, prefill 구간이 끝나기 전에 decode를 시작하는 모든 구성원(decode 중인 요청 전부와 q 앞의 대기 요청)에게 q의 prefill이 지연을 더합니다. 그래서 여유가 음수이지만 제외 기준(p_x &lt; 빈 인스턴스 step)에는 걸리지 않는 요청이 하나라도 있으면, 조건 1이 그 인스턴스의 모든 q를 거절합니다. 그 인스턴스가 다시 열리는 것은 그 요청이 decode를 계속해 여유를 다시 쌓았을 때(지금 step 시간이 TBT보다 짧으면 토큰마다 그 차이만큼), 그 요청이 끝났을 때, 또는 더 늦어져 제외 기준에 걸렸을 때입니다. 이것은 의도한 동작입니다. "뒤처진 요청에게는 지연을 더하지 않는다"가 판정 N이 판정 M을 대신한 이유이기 때문입니다(11.4절).</p>
+<p>그 효과를 실제 토큰 시각으로 잰 값(SIM-14 결과 뒤 분석, 70B 섞인 trace): 새 요청을 보낸 시점에 그 인스턴스에 "ladder보다 뒤처졌지만 실제 남은 토큰으로 계산한 필요 속도가 빈 인스턴스 step 이상인 요청"이 있었던 비율은 v0.62 0.04 %(82,494건 가운데 36건), 판정 M + step 시간 고정 55.76 %(77,906건 가운데 43,443건), 판정 N 0.97 %(82,876건 가운데 808건)였고, B8 수정 뒤 판정 N은 0.67 %입니다(SIM-15). 남은 몫은 지연이 작고(90분위 712 ms) 진행 보고가 100 ms 간격이라 정책이 아직 보지 못한 지연으로 읽었지만 확인하지 않았습니다.</p>
+<p><b>q가 이미 쌓인 대기열의 지연까지 책임집니다(우려 C22, 열림).</b> 조건 1은 q가 더하는 몫(D_x(q) − D_x(base))이 아니라 x 앞의 prefill 지연 전체(D_x(q))를 x의 여유와 비교합니다(11.2절 경우 3). 그래서 이미 대기 중인 prefill이 x의 여유를 대부분 썼으면, q가 작은 지연만 더해도 거절됩니다. B8 수정 뒤 70B 섞인 trace run(SIM-15)에서 판정 N 거절 754,894건(후보 인스턴스 평가 단위)을 정한 요청은 다음과 같습니다.</p>
+<div class="tbl"><table>
+<tr><th>판정 N 거절을 정한 요청의 상태</th><th>B8 수정 전 (SIM-13의 판정 N run)</th><th>B8 수정 뒤 (SIM-15)</th></tr>
+<tr><td>decode 중이고 늦지 않았지만, 지금 여유 &lt; 앞에 쌓인 prefill 지연(q 포함)</td><td class="n">55.9 %</td><td class="n">69.2 %</td></tr>
+<tr><td>decode 중이고 이미 늦음</td><td class="n">19.8 %</td><td class="n">30.5 %</td></tr>
+<tr><td>아직 시작하지 않은 대기 요청(첫 decode 시점에 이미 늦을 요청)</td><td class="n">24.1 %</td><td class="n">0.3 %</td></tr>
+</table></div>
+<p class="cap">B8 수정 전의 대기 요청 24.1 %는 거의 전부 이미 끝난 요청이었습니다(5.8절). 수정 전 분모는 897,394건입니다.</p>
+<p>69.2 %가 C22의 경우입니다. 이것이 의도한 보수성(대기열이 이미 여유를 넘었으면 더 받지 않는 것이 맞다)인지, 과한 거절인지는 아직 판단하지 않았습니다. C22 티켓은 선택지를 (a) 지금처럼 대기열 전체, (b) q가 더하는 몫만 x의 남은 여유(여유 − 이미 쌓인 지연)와 비교, (c) 다른 기준으로 적고, (b)는 부등식으로는 (a)와 같으므로 차이는 "이미 쌓인 대기열이 x의 여유를 넘은 경우를 어떻게 다루나"에 있다고 적습니다. 사용자가 정합니다.</p>
+<p><b>관련해 남은 질문</b>:</p>
+<ul>
+<li><b>열림·닫힘 반복(우려 C15, 다시 적음)</b>: 판정 B는 판정 N에서 쓰이지 않지만, 늦은 요청 하나 또는 여유가 쌓인 지연보다 작은 요청 하나가 인스턴스를 닫으므로 인스턴스가 짧은 간격으로 열리고 닫힐 수 있습니다. 측정하지 않았습니다(SIM-15의 70B trace에 자료가 있음).</li>
+<li><b>제외 기준의 모양(우려 C5, 다시 적음)</b>: 기준 근처에서 결정이 불연속입니다(빠지는 순간 그 요청은 인스턴스를 더 이상 막지 않음). D_x가 필요 속도에 들어가므로 대기열이 길수록 제외되기 쉬운 성질도 남습니다. 측정하지 않았습니다.</li>
+<li><b>budget 가까이에서 도는 decode</b>: 조건 2는 지금 step 시간을 필요 속도까지 허용합니다. 실측 70B 섞인 trace(EXP-181)에서 평균 토큰 간격이 chat budget 50 ms를 넘은 chat 요청의 비율은 v0.62 5.3 %, 판정 N 26.7 %였고, chat의 평균 토큰 간격 중앙값은 46.4 ms와 49.6 ms였습니다. ladder95로는 대부분 성공했지만 마감을 어긴 chat은 8건과 513건입니다.</li>
+</ul>
+
+<h3 id="n-prev">11.4 판정 M과 step 시간 고정: 판정 N 이전의 변형 (2026-12-09~10)</h3>
+<p><b>판정 M</b>(<code>merged</code>, <code>merged-cap</code>, 커밋 <code>995ca38</code>, 2026-12-09): 판정 A·B를 요청마다 하나로 합친 첫 판입니다. q를 넣은 궤적에서 처리 중 요청 x와 q마다(115~139행 주석, <code>mergedJudge</code> 1754~1773행):</p>
+<div class="eq">R_x = Σ_{k ≥ entry_x} S_x(k − entry_x)                       남은 토큰의 기댓값
+T_x = Σ_{k ≥ entry_x} S_x(k − entry_x) × (f(k) + extra(k))   그 토큰을 내는 데 걸리는 기대 시간 (prefill 추가 시간 포함)
+B_x = R_x × TBT_x + s_x            (merged: 앞선 여유를 씀)
+B_x = R_x × TBT_x + min(s_x, 0)    (merged-cap: 앞선 여유는 쓰지 않고 뒤처짐은 반영)
+p_x = B_x / R_x &lt; corr × c0 이면 제외,  아니면 T_x ≤ B_x 이어야 함</div>
+<p><b>왜 바꿨나 (SIM-11)</b>: 70B 섞인 trace에서 swe admitted는 69.39(SIM-10의 판정 A·B 구성)에서 97.45와 97.28로 회복했고 preemption도 1,546회에서 187회와 214회로 줄었지만(물리 KV 판정 D와 함께 들어간 결과), chat admitted는 79.24에서 74.62와 74.29로 더 내려갔습니다. 두 변형(앞선 여유를 쓰는가)은 모든 지표에서 차이가 없었습니다. 놓친 chat은 긴 요청이었고(출력 0~99토큰의 실패율 1.3 %, 1,000토큰 이상 49.2 %), 새 요청을 배치한 구간에서 궤적의 step 시간 예측 ÷ 실제가 0.855(배치가 없던 구간 0.989)였습니다. 해석: 궤적은 처리 중 요청이 끝날 확률만큼 부하가 줄어 step이 빨라진다고 예측하지만 새로 들어올 요청은 예측하지 않으므로, 판정 M이 결정마다 "앞으로 빨라질 몫"을 여유로 쳐 주고 그 빨라짐은 오지 않습니다.</p>
+<p><b>step 시간 고정</b>(<code>--fluidserve-traj-pace now</code>, 커밋 <code>5c0c75c</code>, 2026-12-10, 사용자: "이걸 채택한건 아니야"): 판정 M, 판정 C, routing 손실이 읽는 decode-only step 시간을 예측 f(k) 대신 f_now 하나로 둡니다(183~206행 주석). 판정 D와 stock 판정은 예측 궤적을 그대로 씁니다(10.3절). <b>SIM-12 결과</b>: chat admitted가 74.29에서 85.87로, admitted가 80.82에서 89.41로 올랐지만 v0.62(chat admitted 99.98, admitted 99.97)보다 여전히 낮았습니다. 그래서 "빨라질 몫을 여유로 쳐 준 것"은 원인의 일부로 지지됐지만 전부는 아니었습니다. 출력 길이에 따라 chat 실패율이 오르는 모양(0~299토큰 2.9 %, 300~599 14.7 %, 600~999 30.9 %, 1,000 이상 39.6 %)도 남았습니다.</p>
+<p><b>판정 M이 남긴 문제와 판정 N (SIM-13)</b>: 판정 M + step 시간 고정 run과 결정이 바이트 단위로 같은 진단 run에서, 결정마다 판정 M이 본 값을 trace로 남겼습니다. 판정 M이 받을 수 있다고 본 후보 199,752건 가운데 83,871건(42.0 %)에서 가장 빡빡한 처리 중 요청이 이미 늦어 있었고(여유 &lt; 0), 그 요청은 거의 전부 chat이며 판정 대상이었습니다. 표본(7개 가운데 1개)의 중앙값은 여유 −3,950 ms, 남은 토큰 예측 342, 필요 속도 38.4 ms, 지금 step 시간 37.3 ms, q가 더하는 prefill 지연 21.3 ms, 여분 103 ms였습니다. 즉 판정 M은 <b>뒤처짐을 남은 수명 전체에 평균으로 나눠</b> "지금 속도가 필요 속도 이하이면 마지막 토큰까지 따라잡는다"고 보고, 이미 4초 늦은 요청이 있는 인스턴스에 계속 받았습니다. 그동안 그 요청의 토큰은 모두 마감을 넘기고, 새 요청마다 더하는 작은 지연이 여분을 다시 줄여 SIM-12에서 실패한 chat의 92 %는 마지막 토큰도 놓쳤습니다. 판정 N은 늦은 요청에게 지연을 더하지 못하게 해(조건 1) 이 경로를 막았고, 같은 조건에서 chat admitted가 85.87에서 99.30으로 올랐습니다(17.4절).</p>
+<p class="cap">판정 M에 대한 지표 <code>traj_m_bind_total{kind, pace}</code>(pace = behind / on_or_ahead: 거절을 정한 요청의 필요 속도가 명목보다 빨랐는지)와 <code>traj_unachievable_*</code>는 14절에 있습니다.</p>
+
+<h3 id="n-old">11.5 2026-12-08의 세 모드, 그리고 마감 기준·routing·진행 정보 플래그</h3>
+<p class="cap">이 절의 행 번호는 커밋 <code>4ed328e</code> 기준입니다(2026-12-08판 그대로).</p>
 <p>판정 A·B는 D3가 추천한 한 가지 방식이고, 비교를 위해 두 방식이 더 있습니다. 플래그 <code>--fluidserve-traj-slack</code>(<code>fluidserve_trajectory.go</code> 94~104행 상수, 판정은 1126~1172행)입니다.</p>
 <div class="tbl"><table>
 <tr><th>모드</th><th>resident x에 대한 판정</th><th>q에 대한 판정</th><th>뜻</th></tr>
@@ -551,10 +778,10 @@ stock 판정: kvPhysical + (q 없는 궤적의 대기 prefill 토큰) + (q의 pr
 <tr><td><b>all</b></td><td>누적 검사 하나: 모든 칸 경계 k에서 s_x + Σ_{칸 ≤ k} S_x × (w × TBT_x − (w × f + extra)) ≥ 0 (<code>cumulativeOK</code>, 1059~1078행)</td><td>같은 누적 검사</td><td>②a를 궤적 위에서 그대로 검사. prefill step도 포함하고 A·B를 대신함. 여유를 decode 속도에도 쓸 수 있음</td></tr>
 <tr><td><b>none</b></td><td>B만, prefill step 포함, 상한 = min(TBT_x, TBT_x + s_x ÷ 남은 기대 토큰)</td><td>같은 방식</td><td>요청별 평균 규칙(③)에 가까움. 판정 A 없음. 상한이 명목보다 낮아지는 것(음의 여유)은 decode 중 요청에게는 일어나지 않음: 음의 여유는 늦은 요청 제외에서 먼저 빠지기 때문(검토 지적 23)</td></tr>
 </table></div>
-<p>세 모드 모두 늦은 요청은 판정 A(또는 누적·평균 검사의 prefill 부분)에서 빠지고, decode-only step 평균 ≤ 명목 TBT 판정은 받습니다(1112~1122행).</p>
+<p>세 모드 모두 늦은 요청은 판정 A(또는 누적·평균 검사의 prefill 부분)에서 빠지고, decode-only step 평균 ≤ 명목 TBT 판정은 받습니다(1112~1122행). 2026-12-09 이후 더한 <code>merged</code>, <code>merged-cap</code>, <code>slack-now</code>는 늦은 요청 제외를 쓰지 않고 "필요 속도 &lt; 빈 인스턴스 step"인 요청만 뺍니다(11.1절, 11.4절). 이 세 모드에서 SIM-10 계획의 <code>all</code>, <code>none</code> run(20.5절 후보 1a)은 돌리지 않았습니다.</p>
 <p><b>마감 기준</b> <code>--fluidserve-traj-deadline</code>: <code>arrival</code>(규칙 ②a, 기본값, 2026-12-08부터)과 <code>first</code>(규칙 ②b). 차이는 <code>slackAtEntry</code>(995~1019행)에서만 생깁니다(7절의 표). 주의: 정책 구조체의 <code>trajDeadlineMode()</code>(187~192행)는 설정값이 비어 있을 때 <code>first</code>를 돌려주지만, 기동할 때 <code>normaliseTrajConfig</code>(130~132행)가 빈 값을 <code>arrival</code>로 채우므로 실제 실행에서는 <code>arrival</code>입니다. 시험에서 설정 구조체를 직접 만들면 <code>first</code>가 될 수 있습니다.</p>
-<p><b>routing 방식</b> <code>--fluidserve-traj-routing</code>: <code>loss</code>(기본, 12절)와 <code>v062</code>(v0.62 정렬: 같은 클래스 수 → room → id. priceCharge는 0이므로 그 기준만 빠짐). SIM-10 계획의 <code>sim10dv</code> arm이 routing만 v0.62로 바꿔 routing의 몫을 잴 예정입니다(아직 돌리지 않음).</p>
-<p><b>진행 정보 출처</b> <code>--fluidserve-progress-source</code>: <code>estimate</code>(플래그 기본값)와 <code>report</code>(5.2절). SIM-10 2단계는 1단계 결과(추정이 토큰 수를 평균 3~4개 많게 셈)를 근거로 <code>report</code>로 돌렸습니다.</p>
+<p><b>routing 방식</b> <code>--fluidserve-traj-routing</code>: <code>loss</code>(기본, 12절)와 <code>v062</code>(v0.62 정렬: 같은 클래스 수 → room → id. priceCharge는 0이므로 그 기준만 빠짐). SIM-10 계획의 <code>sim10dv</code> arm이 routing만 v0.62로 바꿔 routing의 몫을 잴 예정이었습니다. 그 arm(판정 A·B 구성)은 돌리지 않았고, 대신 판정 N 구성에서 routing만 v0.62 정렬로 바꾼 비교를 SIM-16에서 했습니다(12.2절).</p>
+<p><b>진행 정보 출처</b> <code>--fluidserve-progress-source</code>: <code>estimate</code>(플래그 기본값)와 <code>report</code>(5.2절). SIM-10 2단계는 1단계 결과(추정이 토큰 수를 평균 3~4개 많게 셈)를 근거로 <code>report</code>로 돌렸고, 그 뒤 모든 v0.7-alpha 시뮬레이션과 실측(EXP-181·182)이 <code>report</code>입니다. 실측에서 gateway <code>--notify-progress</code>로 보고가 흘렀고 보고 없이 추정으로 돌아간 경우는 0~1건이었습니다(연구 티켓 C4 해결, 2026-12-13). 코드 기본값은 여전히 <code>estimate</code>이고, report를 채택할지는 v0.7-alpha 채택 때 정합니다.</p>
 </section>
 
 <section id="route">
@@ -569,6 +796,7 @@ GPU 시간 사용량 = (가) prefillUse + (나) decodeUse + (다) gateUse
  (다) gateUse    = Σ_t S_q(t) × gateCost(t) × f(t)
 raw_q = q의 prompt − 이 인스턴스의 예측 prefix hit,   f(t) = q 있는 궤적에서 그 칸의 평균 step 시간</div>
 <p>코드는 <code>trajLoss</code>(1251~1278행)와 <code>gateTerms</code>(871~914행), 정렬은 <code>trajRankAlways</code>(1967~1985행)입니다. 가중치도 측정 창도 없습니다. 두 사용량 모두 "q가 인스턴스의 두 자원 가운데 하나를 통째로 차지하는 시간"이라 같은 단위이고, 그래서 max로 비교할 수 있습니다(1248~1250행 주석).</p>
+<p class="cap">2026-12-09부터(커밋 <code>c73346c</code>) KV 사용량은 q의 자기 몫 <b>물리</b> KV(prefill chunk가 schedule되는 step부터의 prompt block, 그 뒤 "prompt − hit + t"를 block 단위로 올린 값을 생존 확률로 가중)를 물리 용량으로 나눈 값입니다(<code>trajLoss</code> 2122~2178행 주석, 커밋 <code>1c622b1</code>). 판정 D와 같은 단위·같은 용량입니다(5.9절). 위 식의 "(raw_q + t) × f(t)"는 2026-12-08까지의 형태입니다. <code>--fluidserve-traj-pace now</code>에서는 f(t) 자리에 "f_now + 그 칸의 prefill 추가 시간"(<code>cellTime</code>)을 씁니다.</p>
 <dl class="vars">
 <dt>KV 사용량</dt><dd>q가 살아 있는 동안 쥐는 KV(prompt − hit + 낸 토큰)가 pool의 몇 분의 몇인지를 step 시간만큼 쌓은 값입니다. prefix hit가 큰 인스턴스일수록 작습니다. 여기서 pool은 물리 용량(<code>kvCapacity</code>)이고, 판정 D의 pool(물리 ÷ 공유 비율)과 다릅니다(검토 지적 29, 우려 C10).</dd>
 <dt>gate(t)</dt><dd>그 step에 살아 있는 요청들 가운데 가장 빡빡한 명목 budget. step 하나를 이 값 안에 맞춰야 하므로, 고정 비용 c0을 뺀 (gate − c0)이 그 step에 요청들의 일에 쓸 수 있는 시간입니다. q보다 빡빡한 클래스가 살아 있으면 그 클래스의 budget, 아니면 q의 budget입니다. 클래스마다 "살아 있을 확률 = 1 − Π_{그 클래스 resident y}(1 − S_y(t))"로 계산하고, 요청들은 서로 독립이라고 봅니다(<code>buildClasses</code>, 740~791행: 대기열 resident는 decode 전에도 그 인스턴스에 있으므로 결정 시점부터 살아 있는 것으로 셉니다).</dd>
@@ -591,11 +819,48 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <p><b>빈 인스턴스</b>: resident가 하나도 없으면 클래스 목록이 비어 gateCost가 0이고, step 시간 f도 가장 작으므로 KV·decode 사용량도 작습니다. 그래서 빈 인스턴스가 있으면 모든 클래스의 요청이 먼저 그곳으로 가서 클래스가 섞일 수 있습니다(검토 지적 19, 우려 C16: 빈 인스턴스에서는 판정선 비용이 0이라 모든 클래스가 먼저 몰려 클래스가 섞일 수 있다는 우려). SIM-10 계획은 70B 섞인 trace에서 인스턴스별 클래스 순도가 v0.62보다 낮으면 이 우려가 실제로 일어난 것으로 보기로 했습니다. 결과는 처음 1초의 배치에만 영향을 줬고, 15분 이후의 섞임은 과부하에서 왔습니다(<a href="#dg-sep">20.2절 클래스 분리 상실의 원인</a>).</p>
 <p><b>동점</b>: 손실이 정확히 같을 때만 인스턴스 번호 순("inst-2"가 "inst-10"보다 앞, <code>trajIDLess</code> 1991~1998행). D3는 동점이면 같은 세션의 이전 요청이 간 인스턴스를 먼저 고르라고 했지만, scheduling 요청에 세션 id가 없어 구현하지 못했습니다(검토 지적 30, 우려 C11). prefix 공유는 prefix hit를 통해 이미 손실 안에 들어 있습니다. 손실이 실수 값이라 정확한 동점은 드뭅니다.</p>
 <p><b>정렬 범위</b>: 손실로 다시 줄 세우는 것은 가능한 후보뿐이고(<code>trajRankAlways</code>는 앞에서부터 feasible인 후보만 셈), 불가 후보는 v0.62의 harm 순서를 유지합니다. 그래서 가능한 곳이 없을 때 pend / reject 경로가 읽는 best는 v0.62와 같은 방식으로 정해집니다(<code>fluidserve.go</code> 1853~1856행 주석).</p>
+
+<h3 id="r-c20">12.1 손실 routing이 클래스를 나누지 못하는 이유 (우려 C20, 코드로 설명)</h3>
+<p>12절의 설계 의도는 "같은 클래스 요청이 많은 인스턴스를 고르는 이유가 판정선 비용으로 손실 안에 들어간다"였습니다. 그런데 SIM-14의 8B 표준 budget run(판정 N, 손실 routing)에서 시뮬레이션 분 20~25 동안 deepresearch가 여덟 인스턴스 모두에 679~1,385건씩 갔고, v0.62는 같은 구간에 인스턴스 0에 chat 15,926건·deepresearch 95건·swe 380건, 인스턴스 3에 chat 0건·deepresearch 0건·swe 4,946건처럼 클래스를 나눴습니다(SIM-14 결과 뒤 분석). 코드(<code>trajLoss</code> 2122~2178행, <code>gateTerms</code> 1428~1484행, 커밋 <code>1c622b1</code>)로 보면 이유는 넷입니다.</p>
+<ol>
+<li><b>손실의 큰 두 항은 q 자신의 양이라 어느 인스턴스로 가도 거의 같습니다.</b> KV 사용량은 q의 자기 몫 KV × 시간 ÷ 용량이고, prefill 항(가)은 q의 prompt가 더하는 prefill 시간입니다. 둘이 인스턴스에 따라 달라지는 것은 예측 prefix hit와 step 시간뿐입니다. SIM-10 결정 다시 계산의 예에서 decode 항(나)은 20~50 인스턴스·ms, prefill 항은 수백 인스턴스·ms였습니다(C20 티켓; 다시 계산한 36건은 검증자가 다시 하지 않은 값).</li>
+<li><b>클래스를 섞는 비용은 판정선(gate) 항에만 있고, max() 아래에 가려집니다.</b> 판정선은 두 곳에 들어갑니다. (나) decodeUse의 E[1 ÷ (판정선 − corr × c0)]는 판정선이 75 ms냐 50 ms냐에 따라 약 1.7배 다르고, (다) gateCost는 q가 판정선을 끌어내리는 비용입니다. 둘 다 GPU 시간 사용량 안에서 prefill 항과 더해지고, 손실은 KV 사용량과의 max이므로, 이 차이는 더 큰 항에 가려져 순위를 거의 바꾸지 않습니다.</li>
+<li><b>gateCost는 한 방향으로만, 그리고 처음에만 생깁니다.</b> gateCost = pNone × g에서 pNone은 "q와 같거나 더 빡빡한 budget의 resident가 하나도 살아 있지 않을 확률"이고, g는 q보다 느슨한 클래스가 살아 있을 때만 0보다 큽니다(1457~1483행). 따라서 (가) 가장 느슨한 deepresearch(100 ms) 요청에게는 더 느슨한 클래스가 없어 gateCost가 항상 0이고, 느슨한 요청은 자기 클래스 쪽으로 끌리는 항이 없습니다(C20의 제목: 빡빡한 요청이 느슨한 인스턴스로 가는 방향만 막음). (나) chat(50 ms) 요청에게는 chat이 하나라도 살아 있는 인스턴스에서 pNone이 0에 가까워지므로, 시작할 때 chat이 빈 인스턴스들에 퍼진 뒤로는 모든 인스턴스에서 gateCost가 0에 가깝습니다.</li>
+<li><b>그래서 남는 차이는 부하입니다.</b> KV 사용량과 decodeUse는 모두 그 인스턴스의 step 시간 f를 곱하므로, step이 짧은(부하가 적은) 인스턴스에서 작습니다. KV를 많이 쓰는 deepresearch는 부하가 가장 적은 인스턴스로 가고, 그 결과 모든 인스턴스가 deepresearch를 나눠 받습니다. 8B처럼 KV가 먼저 한계인 조건에서는 긴 prompt의 deepresearch가 모든 인스턴스의 KV를 차지해 KV를 적게 쓰는 chat을 몰아 받을 인스턴스가 없어집니다(SIM-14 분석).</li>
+</ol>
+<p class="cap">8B 프로파일과 클래스 평균 크기로 손으로 계산한 예는 2026-12-11 사용자 보고에 있고, 결정마다 잰 값은 아닙니다(C20 티켓). C20의 다음 할 일은 "측정한 도착 구성으로 기회 비용(앞으로 올 빡빡한 요청이 쓸 자리를 차지하는 손해)을 넣는 안"과 "같은 클래스 수를 정렬 첫 기준으로 되돌리는 안"의 비교입니다. 손실에 그 인스턴스가 얼마나 밀려 있는지(대기 prefill, 처리 중 요청의 여유)가 없다는 우려 C21도 열려 있습니다.</p>
+
+<h3 id="r-sim16">12.2 정렬만 v0.62 방식으로 바꾼 실험 (SIM-16, 2026-12-12~13)</h3>
+<p><b>물음</b>(사용자: "배치 몫 봐봐"): B8 수정 뒤 판정 N은 8B 표준·절반 budget에서 v0.62보다 모든 도착 점수가 낮습니다(17.9절). 그 차이 가운데 배치(routing)의 몫은 얼마인가. <b>바꾼 것</b>: B8 수정 뒤 판정 N 구성과 같고 <code>--fluidserve-traj-routing v062</code> 한 줄만 다릅니다. 판정(판정 N, C, D, stock)은 그대로이고, 받을 수 있는 인스턴스 가운데 고르는 순서만 v0.62의 정렬(같은 클래스 요청 수가 많은 순, 그다음 KV 여유; 사용량 문턱 값은 정렬에 쓰지 않음)입니다.</p>
+<p><b>전제(실행 전에 정함)</b>: 8B 표준의 분 20~25에 deepresearch를 가장 적게 받은 인스턴스 넷의 몫이 전체의 10 % 미만이어야 "정렬이 배치를 바꿨다"고 봅니다. 결과: 8B 절반 26 %, 8B 더 빡빡 34 %, 8B 표준 41 %로 <b>세 조건 모두 성립하지 않았습니다</b>. 정렬만 바꾸면 chat을 받지 않는 인스턴스는 생기지만(8B 더 빡빡, 분 20~25의 인스턴스 4와 5) deepresearch는 여전히 여덟 인스턴스 모두에 갑니다. 참고로 8B 표준의 분 40~45에는 그 몫이 5.8 %로, 부하 구성이 바뀌는 뒤쪽 구간에서는 정렬만으로도 일부 분리가 생겼습니다.</p>
+<p class="cap">점수(ladder95, 결정론 1회). 열: v0.62(SIM-09), 판정 N + 손실 routing(B8 수정 뒤, SIM-15), 판정 N + v0.62 정렬(SIM-16).</p>
+<div class="tbl"><table>
+<tr><th>조건</th><th>지표</th><th>v0.62</th><th>판정 N, 손실 routing</th><th>판정 N, v0.62 정렬</th><th>v0.62 정렬 대 손실 routing</th></tr>
+<tr><td>70B 섞인 trace</td><td>모든 도착</td><td class="n">84.84</td><td class="n">86.93</td><td class="n">86.36</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.97</td><td class="n">99.31</td><td class="n">99.34</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">15.03</td><td class="n">12.35</td><td class="n">12.92</td><td>차이 없음</td></tr>
+<tr><td></td><td>preemption</td><td class="n">16</td><td class="n">109</td><td class="n">96</td><td>(판정하지 않음)</td></tr>
+<tr><td>8B 표준 budget</td><td>모든 도착</td><td class="n">89.95</td><td class="n">81.89</td><td class="n">80.75</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.93</td><td class="n">99.98</td><td class="n">99.95</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">9.83</td><td class="n">18.05</td><td class="n">19.09</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe 모든 도착</td><td class="n">95.83</td><td class="n">86.01</td><td class="n">83.87</td><td>차이 없음</td></tr>
+<tr><td></td><td>preemption</td><td class="n">6,236</td><td class="n">22,334</td><td class="n">23,023</td><td>(판정하지 않음)</td></tr>
+<tr><td>8B 절반 budget</td><td>모든 도착</td><td class="n">87.59</td><td class="n">80.51</td><td class="n">79.31</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.91</td><td class="n">99.68</td><td class="n">99.60</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">12.25</td><td class="n">19.20</td><td class="n">20.30</td><td>차이 없음</td></tr>
+<tr><td></td><td>preemption</td><td class="n">748</td><td class="n">343</td><td class="n">850</td><td>(판정하지 않음)</td></tr>
+<tr><td>8B 더 빡빡한 budget</td><td>모든 도착</td><td class="n">77.82</td><td class="n">76.21</td><td class="n">74.35</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.92</td><td class="n">99.56</td><td class="n">99.54</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">22.11</td><td class="n">23.40</td><td class="n">25.24</td><td>차이 없음</td></tr>
+<tr><td></td><td>preemption</td><td class="n">33</td><td class="n">288</td><td class="n">585</td><td>(판정하지 않음)</td></tr>
+</table></div>
+<p class="cap">"v0.62 정렬 대 손실 routing" 열은 SIM-16 기록의 판정입니다(문턱: 모든 도착·거절률·클래스별 4점, admitted 1점, token goodput 5 %). SIM-16 기록에 있는 나머지 클래스별 지표와 token goodput도 네 조건 모두 차이 없음입니다.</p>
+<p><b>결론</b>: 네 조건 모두 v0.62 정렬로 바꿔도 점수가 달라지지 않았고, 사전에 정한 구간에서 deepresearch는 여전히 모든 인스턴스로 갔습니다. 따라서 8B에서 v0.62와 남은 차이(8B 표준 모든 도착 89.95 대 81.89)는 정렬 순서로 설명되지 않습니다. SIM-16 기록은 v0.62에서는 정렬이 아니라 판정 5(사용량 문턱)가 KV가 모자란 인스턴스에서 deepresearch를 거절해 결과적으로 클래스를 갈랐던 것으로 보고(잠정, 확인하지 않음), 남은 후보를 판정 5의 몫(질문 Q4)과 판정 D의 여유 없음(C6)으로 적었습니다.</p>
 </section>
 
 <section id="code">
 <h2>13. 플래그와 코드 위치</h2>
-<p>행 번호는 <code>/home/nxclab/tools/wt-v07a</code>(브랜치 <code>v07-alpha</code>, 커밋 <code>4ed328e</code>) 기준입니다. 이 브랜치의 기반은 <code>simhost-v062</code>의 <code>a32c2b5</code>(v0.62 정책 + 시뮬레이터 host <code>cmd/simhost</code>)입니다.</p>
+<p>첫 표의 위쪽 행들(2026-12-08판)의 행 번호는 <code>/home/nxclab/tools/wt-v07a</code>(브랜치 <code>v07-alpha</code>, 커밋 <code>4ed328e</code>) 기준이고, "2026-12-13 더함"이라고 적은 행과 플래그 표는 커밋 <code>1c622b1</code> 기준입니다. 이 브랜치의 기반은 <code>simhost-v062</code>의 <code>a32c2b5</code>(v0.62 정책 + 시뮬레이터 host <code>cmd/simhost</code>)입니다.</p>
 <h4>궤적 경로의 코드</h4>
 <div class="tbl"><table>
 <tr><th>무엇</th><th>파일 : 함수 (행)</th></tr>
@@ -617,25 +882,42 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <tr><td>진행 정보</td><td><code>fluidserve_progress.go : trajProgressOf</code> (68~127), <code>reportedSlacks</code> (149~159), <code>trajCompareProgress</code> (182), <code>noteReportedFirstTokenLocked</code> (236); <code>progress.go</code> (89~228); 추정은 <code>fluidserve_registry.go : reconcile</code> (674~745), <code>liveViewLocked</code> (980~1050)</td></tr>
 <tr><td>/progress 수신</td><td><code>pkg/scheduler/service/scheduler_service.go : handleProgress</code> (303)</td></tr>
 <tr><td>gateway 보고</td><td><code>pkg/gateway/load-balancer/progress_reporter.go</code>; 옵션 <code>cmd/gateway/app/options/config.go</code> 93~98</td></tr>
+<tr><td>(2026-12-13 더함) 모드 상수와 주석: 판정 M, 판정 N, step 시간 모드, 진행 정보 출처</td><td><code>fluidserve_trajectory.go</code> 104~213; 플래그 검사 <code>normaliseTrajConfig</code> 217~309</td></tr>
+<tr><td>(2026-12-13 더함) step 시간 고정</td><td><code>fNow</code> 1022~1052, <code>paceFor</code> 1062, <code>cellTime</code> 1071, <code>timeToPace</code> 1081~1089</td></tr>
+<tr><td>(2026-12-13 더함) 물리 KV 궤적</td><td><code>physPrefill</code> 866~892, <code>privatePrompt</code> 902~913, <code>buildPhysical</code> 938~994, <code>physPeak</code> 998~1006, <code>blk</code> 610~618</td></tr>
+<tr><td>(2026-12-13 더함) 판정 M, 판정 N</td><td><code>mergedSumsPace</code> 1723~1736, <code>mergedJudge</code> 1754~1773, <code>slackNowJudge</code> 1786~1819, <code>judgeTrajectory</code> 1828~2120(slack-now 분기 1860~1888, q 1998~2020, 판정 C 2069~2074, 판정 D와 stock 2076~2110)</td></tr>
+<tr><td>(2026-12-13 더함) routing 손실, 판정선 항</td><td><code>trajLoss</code> 2122~2178, <code>gateTerms</code> 1428~1484</td></tr>
+<tr><td>(2026-12-13 더함) 끝난 요청을 구성원에서 뺌(B8)</td><td><code>trajInputFor</code> 2230~(완료 확인 2261~2293)</td></tr>
+<tr><td>(2026-12-13 더함) q 없는 궤적의 캐시와 만들기</td><td><code>trajBaseOf</code> 2641~2665(event 모드), <code>trajBuildBase</code> 2671, <code>trajBuildFrom</code> 2680~2692(지표 <code>traj_base_builds_total{cause}</code>)</td></tr>
+<tr><td>(2026-12-13 더함) 빠른 후보 판정</td><td><code>fluidserve_traj_fast.go</code>: 머리말 14~57, <code>newTrajFastBase</code> 137, <code>judgeFast</code> 194, <code>judgeFastLive</code> 204~532, <code>trajFastCompare</code> 612(verify 모드)</td></tr>
+<tr><td>(2026-12-13 더함) 엔진 상태 주기 재구성</td><td><code>fluidserve_traj_status.go</code>: 머리말 11~89, <code>trajDecisionBase</code> 171, <code>trajBaseStatus</code> 182~233, <code>trajAddPlacements</code> 404~430, <code>promote</code> 566, <code>trajLiveFor</code> 721(결정 때 여유와 완료를 다시 읽음), <code>trajReplay</code> 375</td></tr>
+<tr><td>(2026-12-13 더함) 결정 trace</td><td><code>fluidserve_traj_trace.go</code>; 시험 <code>fluidserve_traj_slacknow_test.go</code></td></tr>
 </table></div>
-<h4>scheduler 플래그 (<code>cmd/config/config.go</code> 1051~1091행)</h4>
+<h4>scheduler 플래그 (<code>cmd/config/config.go</code> 1075~1170행, 커밋 <code>1c622b1</code>)</h4>
 <div class="tbl"><table>
-<tr><th>플래그</th><th>기본값</th><th>SIM-10 2단계 값</th><th>무엇을 정하나</th></tr>
-<tr><td class="m">--fluidserve-trajectory</td><td>false</td><td>true</td><td>궤적 판정으로 "가능" 여부를 정하고 손실로 routing. false면 모든 결정이 v0.62</td></tr>
-<tr><td class="m">--fluidserve-traj-shadow</td><td>false</td><td>(1단계에서 true)</td><td>궤적 판정을 계산·기록만 하고 v0.62로 결정. 위 플래그와 함께 켤 수 없음</td></tr>
-<tr><td class="m">--fluidserve-traj-slack</td><td>prefill</td><td>prefill</td><td>여유 사용 모드 prefill / all / none (11절)</td></tr>
-<tr><td class="m">--fluidserve-traj-deadline</td><td>arrival</td><td>arrival</td><td>규칙 ②a(arrival) / ②b(first)</td></tr>
-<tr><td class="m">--fluidserve-traj-routing</td><td>loss</td><td>loss</td><td>손실 최소 / v0.62 정렬</td></tr>
-<tr><td class="m">--fluidserve-progress-source</td><td>estimate</td><td>report</td><td>진행 정보 출처(5.2절)</td></tr>
-<tr><td class="m">--exact-progress</td><td>—</td><td>true</td><td>궤적 경로의 필수 조건(엔진 대기 목록을 장부에 반영)</td></tr>
+<tr><th>플래그</th><th>기본값</th><th>SIM-10 2단계 값</th><th>지금 비교 구성 값 (실측 EXP-182의 arm)</th><th>무엇을 정하나</th></tr>
+<tr><td class="m">--fluidserve-trajectory</td><td>false</td><td>true</td><td>true</td><td>궤적 판정으로 "가능" 여부를 정하고 손실로 routing. false면 모든 결정이 v0.62</td></tr>
+<tr><td class="m">--fluidserve-traj-shadow</td><td>false</td><td>(1단계에서 true)</td><td>false</td><td>궤적 판정을 계산·기록만 하고 v0.62로 결정. 위 플래그와 함께 켤 수 없음</td></tr>
+<tr><td class="m">--fluidserve-traj-slack</td><td>prefill</td><td>prefill</td><td>slack-now</td><td>토큰 간격 판정의 모드. prefill(판정 A·B), all, none(11.5절), merged, merged-cap(판정 M, 11.4절), slack-now(판정 N, 11.1절)</td></tr>
+<tr><td class="m">--fluidserve-traj-pace</td><td>forecast</td><td>(없었음)</td><td>now</td><td>판정 M·N, 판정 C, routing 손실이 읽는 decode-only step 시간. forecast = 예측 f(k), now = 지금 구성 + q의 f_now(11.4절). now는 merged, merged-cap, slack-now에서만 허용되고, slack-now는 now를 요구함(<code>normaliseTrajConfig</code> 243~265행)</td></tr>
+<tr><td class="m">--fluidserve-traj-trace-file</td><td>(빈 값 = 끔)</td><td>(없었음)</td><td>(빈 값)</td><td>후보 인스턴스 평가마다 JSON 한 줄(판정, 실패한 판정, step 시간, q의 prefill 토큰, 여유가 가장 작은 요청과 거절을 정한 요청의 j·R·s·p·D 등)을 파일에 씀. 결정을 바꾸지 않음. 켜면 빠른 후보 판정을 쓰지 않음. SIM-13의 진단 run과 SIM-15·16의 70B run에서 켬</td></tr>
+<tr><td class="m">--fluidserve-traj-fast</td><td>off</td><td>(없었음)</td><td>on</td><td>판정 N의 후보 판정 계산 방식. off = q를 넣은 궤적을 만들어 판정, on = q 없는 궤적 + q의 몫으로 같은 판정(비트 단위 같음), verify = 둘 다 계산해 off의 판정을 쓰고 다른 필드를 <code>traj_fast_mismatch_total{field}</code>로 셈(21.3절)</td></tr>
+<tr><td class="m">--fluidserve-traj-base-refresh</td><td>event</td><td>(없었음)</td><td>status</td><td>q 없는 궤적을 다시 만드는 시점. event = 그 인스턴스로의 배치마다, report 모드에서는 진행 기록이 바뀔 때마다. status = 그 인스턴스의 엔진 상태(StepId나 상태 시각)나 인스턴스 수가 바뀔 때만(21.3절). status는 <code>--fluidserve-traj-fast on</code> 또는 verify와 slack-now를 요구함(282~303행)</td></tr>
+<tr><td class="m">--fluidserve-traj-deadline</td><td>arrival</td><td>arrival</td><td>arrival</td><td>규칙 ②a(arrival) / ②b(first)</td></tr>
+<tr><td class="m">--fluidserve-traj-routing</td><td>loss</td><td>loss</td><td>loss</td><td>손실 최소 / v0.62 정렬</td></tr>
+<tr><td class="m">--fluidserve-progress-source</td><td>estimate</td><td>report</td><td>report</td><td>진행 정보 출처(5.2절). estimate = 엔진 step 번호에서 추정, report = gateway <code>--notify-progress</code>의 /progress 보고. 컴파일된 기본값은 estimate이고 SIM-10 이후 모든 run이 report</td></tr>
+<tr><td class="m">--exact-progress</td><td>—</td><td>true</td><td>true</td><td>궤적 경로의 필수 조건(엔진 대기 목록을 장부에 반영)</td></tr>
 </table></div>
-<p class="cap">주의: <code>--fluidserve-progress-source</code>의 도움말 문장(1083~1087행)은 "보고가 아직 없는 요청은 추정으로 돌아간다"고 적고 있지만, 커밋 <code>15d7c96</code> 이후 코드는 보고가 흐르는 동안 보고가 없는 요청을 "첫 토큰 전"으로 읽고, 추정으로 돌아가는 것은 scheduler가 보고를 한 번도 받지 않았을 때뿐입니다(<code>fluidserve_progress.go</code> 86~117행). 도움말이 코드보다 오래된 것입니다.</p>
+<p class="cap">주의: <code>--fluidserve-progress-source</code>의 도움말 문장(2026-12-08판에서 1083~1087행, 커밋 <code>1c622b1</code>에서 1156~1166행, 문장은 그대로)은 "보고가 아직 없는 요청은 추정으로 돌아간다"고 적고 있지만, 커밋 <code>15d7c96</code> 이후 코드는 보고가 흐르는 동안 보고가 없는 요청을 "첫 토큰 전"으로 읽고, 추정으로 돌아가는 것은 scheduler가 보고를 한 번도 받지 않았을 때뿐입니다(<code>fluidserve_progress.go</code> 86~117행). 도움말이 코드보다 오래된 것입니다.</p>
 <p>SIM-10의 v0.7-alpha 인자 파일 <code>Agent_applications/agent_motivation_experiment/sim_inputs/args/sim10d_fluidserve_v061_exp178b.args</code>는 v0.62(SIM-09 대조 arm)의 인자 40줄 그대로에 위 다섯 줄을 더한 것입니다. 그래서 v0.62의 플래그(<code>--fluidserve-kv-price dual</code>, <code>--fluidserve-horizon-steps 100</code>, <code>--fluidserve-z-safety 1.65</code>, <code>--fluidserve-gate-utilisation 1.0</code>, <code>--fluidserve-enable-pend=true</code>, <code>--fluidserve-enable-force=false</code> 등)가 모두 켜진 채로 있고, 그 가운데 pend / reject 경로와 판정 C의 z가 v0.7-alpha 결정에 영향을 줍니다(15절). 그림자 arm(<code>sim10sr_…args</code>)은 <code>--fluidserve-trajectory=true</code> 대신 <code>--fluidserve-traj-shadow=true</code>인 것만 다릅니다.</p>
+<p><b>지금 비교 구성의 인자</b>: 시뮬레이터는 SIM-09 대조 인자 파일(v0.62) 그대로에 v0.7-alpha 플래그 여섯 줄(궤적 결정, <code>slack-now</code>, <code>arrival</code>, <code>loss</code>, <code>report</code>, <code>now</code>)을 더한 파일(<code>sim_inputs/args/sim14s_&lt;조건&gt;.args</code>, 70B 섞인 trace는 SIM-13의 <code>sim13s_fluidserve_v061_exp178b.args</code>로 결정 trace도 켬; B8 수정 뒤 run은 정책 host만 바꾸고 같은 인자를 이름만 바꾼 <code>sim15s_&lt;조건&gt;.args</code>로, 70B 섞인 trace는 trace 경로만 다름)이고, 결정 비용 수정 뒤 run(SIM-17)은 여기에 <code>--fluidserve-traj-fast on</code>과 <code>--fluidserve-traj-base-refresh status</code>를 더했습니다. 실측 arm은 <code>/home/nxclab/scratch/exp172/arms/fsxv07a.env</code>(EXP-181: <code>fsxdual62</code> + <code>FS_TRAJECTORY=true FS_TRAJ_SLACK=slack-now FS_TRAJ_DEADLINE=arrival FS_TRAJ_ROUTING=loss FS_PROGRESS_SOURCE=report FS_TRAJ_PACE=now GW_NOTIFY_PROGRESS=1</code>)와 그것에 <code>FS_TRAJ_FAST=on FS_TRAJ_BASE_REFRESH=status</code>를 더한 <code>fsxv07af</code>(EXP-182)입니다. EXP-181 기록은 배포될 스케줄러 인자를 미리 계산해 시뮬레이터 인자와 플래그마다 같음을 확인했습니다. 실측에서는 스케줄러 기동 줄의 <code>verified:</code>와 파드 안 <code>md5sum /proc/1/exe</code>로 바이너리와 설정을 확인했습니다.</p>
 <h4>gateway 옵션</h4>
 <div class="tbl"><table>
 <tr><th>옵션</th><th>기본값</th><th>무엇</th></tr>
-<tr><td class="m">--notify-progress</td><td>false</td><td>요청마다 첫 토큰 순간에 한 번, 그 뒤 주기적으로 /progress 보고. 빌드만 확인, 배포한 적 없음</td></tr>
+<tr><td class="m">--notify-progress</td><td>false</td><td>요청마다 첫 토큰 순간에 한 번, 그 뒤 주기적으로 /progress 보고. 2026-12-12부터 실측에 배포(EXP-181·182, gateway <code>gateway-v07a-41665e7</code> md5 <code>3b906d25</code>; arm 변수 <code>GW_NOTIFY_PROGRESS=1</code>)</td></tr>
 <tr><td class="m">--progress-report-interval</td><td>100ms</td><td>모아 보내는 보고의 간격</td></tr>
+<tr><td class="m">--wait-scheduling-retry-interval</td><td>1000ms</td><td>scheduler가 pend로 답한 요청을 gateway가 다시 묻는 간격. 우리 실측 arm은 <code>set_scheduler_profiling.py</code>가 500ms로 둠. 결정 비용과의 관계는 21.1절</td></tr>
+<tr><td class="m">--wait-scheduling-timeout</td><td>5000ms</td><td>gateway가 한 요청을 다시 물으며 기다리는 최대 시간. 우리 실측 arm은 35000ms</td></tr>
 </table></div>
 <h4>시뮬레이터(BLIS) 환경 변수 (clone <code>/home/nxclab/tools/blis-v07a</code>, 브랜치 <code>v07a-progress</code>, <code>1fdd420c</code>)</h4>
 <div class="tbl"><table>
@@ -672,9 +954,24 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <tr><td class="m">traj_progress_fallback_total {instance, estimate}</td><td>합계</td><td>report 모드인데 보고를 한 번도 받지 않아 추정을 쓴 경우</td></tr>
 <tr><td class="m">traj_progress_after_status_total {instance, at_status}</td><td>합계</td><td>보고가 상태보다 새로워 decode batch로 옮긴 구성원이 상태에서 어디에 있었는지(in_flight / waiting / running_prefill)</td></tr>
 <tr><td class="m">traj_shadow_agreement_total {outcome, tier}</td><td>합계</td><td>그림자 모드에서 v0.62 결정과 궤적 경로 선택의 비교(both_none / v062_only / traj_only / same_instance / other_instance)</td></tr>
+<tr><td colspan="3"><b>2026-12-09 이후 더한 지표</b>(커밋 <code>c73346c</code>~<code>1c622b1</code>)</td></tr>
+<tr><td class="m">traj_refusals_total {judgment="N" 또는 "M", tier}</td><td>합계</td><td>위의 거절 지표에 판정 N(slack-now)과 판정 M(merged, merged-cap)이 judgment 라벨로 더해짐</td></tr>
+<tr><td class="m">traj_sole_refusals_total {judgment="N", tier}</td><td>합계</td><td>판정 N 하나만 실패해 그 후보를 거절한 횟수. 17.5절과 10.2절의 "판정 N 단독 거절"이 이 값</td></tr>
+<tr><td class="m">traj_n_bind_total {kind, cond, tier}</td><td>합계</td><td>판정 N이 거절한 후보마다 처음 실패한 구성원의 종류(decoding / queued_unstarted / preempted / q)와 실패한 조건(prefill = 조건 1, pace = 조건 2만)</td></tr>
+<tr><td class="m">traj_m_bind_total {kind, pace, tier}</td><td>합계</td><td>판정 M이 거절한 후보마다 처음 실패한 구성원의 종류와, 그 요청의 필요 속도가 명목보다 빨랐는지(behind / on_or_ahead)</td></tr>
+<tr><td class="m">traj_unachievable_residents {instance}, traj_unachievable_total {tier}</td><td>값, 합계</td><td>판정 M·N에서 필요 속도 &lt; 빈 인스턴스 step이라 판정에서 뺀 구성원 수(마지막 후보 평가의 값, 그리고 클래스별 누적)</td></tr>
+<tr><td class="m">traj_step_now_ms {instance}</td><td>값</td><td>q 없는 궤적을 만들 때의 f_now(지금 구성의 decode-only step 시간)</td></tr>
+<tr><td class="m">traj_peak_physical_kv, traj_pool_physical_kv, traj_shared_base_kv {instance}</td><td>값</td><td>판정 D의 기대 물리 KV 최댓값(q 포함), 비교한 물리 용량, 공유 기반(5.9절). 10.2절의 "판정 D가 본 물리 KV 최댓값"이 첫 값</td></tr>
+<tr><td class="m">traj_forecast_{predicted, observed}_physical_kv_total {instance, clean}</td><td>합계</td><td>물리 KV의 예측 대 관측(위 forecast 지표와 같은 방식). SIM-11의 "물리 KV 예측 ÷ 관측 1.004"가 이 값</td></tr>
+<tr><td class="m">traj_completed_skipped_total {instance}</td><td>합계</td><td>완료 통지가 왔지만 아직 엔진 상태에 남은 요청을 궤적 구성원에서 뺀 횟수(결함 B8 수정, 5.8절)</td></tr>
+<tr><td class="m">traj_base_builds_total {instance, cause}</td><td>합계</td><td>q 없는 궤적을 처음부터 만든 횟수. cause = event(event 모드의 재구성), first(status 모드의 첫 사용), status(새 엔진 상태), instances(인스턴스 수 변경)(21.3절)</td></tr>
+<tr><td class="m">traj_base_promotions_total {instance}</td><td>합계</td><td>status 모드에서, 마지막 엔진 상태 뒤의 배치를 다시 만들지 않고 궤적 끝에 덧붙인 요청 수</td></tr>
+<tr><td class="m">traj_base_tail_rebuilds_total {instance}</td><td>합계</td><td>status 모드에서, 덧붙인 요청이 첫 토큰을 내거나 끝나서 덧붙인 부분만 다시 계산한 횟수</td></tr>
+<tr><td class="m">traj_fast_verified_total, traj_fast_mismatch_total {field}</td><td>합계</td><td><code>--fluidserve-traj-fast verify</code>에서 두 계산을 비교한 횟수와, 빠른 계산이 느린 계산과 다른 판정 필드의 수(0이어야 함)</td></tr>
+<tr><td class="m">traj_residual_without_report_total</td><td>합계</td><td>판정 C의 지연 보정 잔차를 보고 없이(장부 추정으로) 뽑은 횟수(<code>fluidserve_registry.go</code> 761행)</td></tr>
 <tr><td class="m">progress_first_token_{samples, late_ms, early_ms}_total {instance}</td><td>합계</td><td>(이름에 traj_가 없는 <code>scheduler_fluidserve_progress_…</code>) 장부의 첫 토큰 추정 − 보고된 첫 토큰. late는 추정이 늦은 쪽(S4)</td></tr>
 </table></div>
-<p class="cap">정의는 <code>fluidserve_trajectory.go</code> 1700~1720, 1746~1781, 1871~1922행과 <code>fluidserve_progress.go</code> 160~234행, 검토 기록 7절에서 옮겼습니다. 값의 해석은 20절에서 합니다.</p>
+<p class="cap">정의는 <code>fluidserve_trajectory.go</code> 1700~1720, 1746~1781, 1871~1922행과 <code>fluidserve_progress.go</code> 160~234행, 검토 기록 7절에서 옮겼습니다(이상 커밋 <code>4ed328e</code>). 2026-12-09 이후 더한 지표는 커밋 <code>1c622b1</code>의 <code>trajJudgeCandidates</code>(2853~3012행), <code>trajBuildFrom</code>(2680~2692행), <code>trajInputFor</code>(2261~2293행), <code>fluidserve_traj_status.go</code>, <code>fluidserve_traj_fast.go</code>에서 옮겼습니다. SIM-10 값의 해석은 20절, 그 뒤 값은 17절과 21절에서 합니다.</p>
 </section>
 
 <section id="remain">
@@ -699,12 +996,13 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <tr><td>숨을 수 있는 batch 2개</td><td><code>trajHiddenBatches</code></td><td>엔진 구조(async scheduling에서 실행 중 1 + schedule된 1)에서 나온 값</td></tr>
 <tr><td>상태 보고·재질의 500 ms, 진행 보고 100 ms</td><td>인자, gateway 옵션</td><td>시스템 주기</td></tr>
 <tr><td>chunk 8,192</td><td>엔진 metadata</td><td>엔진 설정(엔진은 8,192 − decode 수를 씀, C7)</td></tr>
+<tr><td>(2026-12-13 더함) 판정 M·N의 제외 기준 corr × c0, 판정 N의 eps</td><td><code>slackNowJudge</code>, <code>mergedJudge</code>; <code>trajEps</code></td><td>빈 인스턴스 step은 step 시간 모델의 값(측정)이고 새 정책 파라미터가 아님. eps는 부동소수점 비교의 허용 오차. 판정 N은 새 매개변수를 더하지 않음. 비교 모드 플래그(<code>--fluidserve-traj-slack</code>, <code>-pace</code>, <code>-fast</code>, <code>-base-refresh</code>)는 구성 선택이고, 앞의 둘은 채택 때 하나로 정리할 대상(19절)</td></tr>
 <tr><td><b>없어진 것</b></td><td>—</td><td>h(판정에서), 유출 하한의 z, 문턱 변수의 시간 상수 H, 판정 5의 λ·μ, 정렬의 0.95 room. 단 h와 z는 pend / reject 경로와 지연 보정에 남음(15.1)</td></tr>
 </table></div>
 </section>
 
 <section id="history">
-<h2>16. 개발 경과: 검토, 수정, B7</h2>
+<h2>16. 개발 경과: 검토, 수정, B7, 그리고 2026-12-09 이후</h2>
 <h3>16.1 시간순</h3>
 <div class="tbl"><table>
 <tr><th>날짜</th><th>커밋 (Llumnix <code>v07-alpha</code>)</th><th>무엇</th></tr>
@@ -717,6 +1015,11 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <tr><td>12-08 13:33</td><td>—</td><td>SIM-10 1단계(그림자) 시작. 70B 두 run 완료, 정책 결정 기록이 v0.62와 같음. 8B 두 run은 SIM-09보다 6~7배 느려 약 45 %·35 %에서 사용자 결정으로 중단(출력은 남김). 70B에서 step 시간 예측이 실제보다 짧음을 발견</td></tr>
 <tr><td>12-08</td><td>—</td><td>SIM-10 2단계 첫 run <code>sim10d0</code>(수정 전): admitted 77.83. 원인 조사로 B7 발견</td></tr>
 <tr><td>12-08 17:3x</td><td><code>4ed328e</code></td><td>B7 수정(report 모드에서 숨은 마지막 chunk를 셈). <code>sim10sr2</code>(예측 ÷ 관측 1.012~1.067), <code>sim10d1</code>(admitted 81.46)</td></tr>
+<tr><td>12-08~09</td><td>—</td><td>SIM-10 진단(20절): 조사자 넷과 검증자 하나. 주원인 "판정 A가 여유를 한 번 다 쓰게 두고 다 쓴 요청을 빼며, prefill 유입 속도를 제한하는 판정이 없음". 사용자 질문으로 연구 티켓 C18~C21을 만듦</td></tr>
+<tr><td>12-09</td><td><code>c73346c</code>, <code>995ca38</code></td><td>물리 KV 판정 D(C10), 판정 M. SIM-11(그림자 run 없이 수정본을 바로 돌리기로 사용자 결정, 연구 티켓 X2를 닫음)</td></tr>
+<tr><td>12-10</td><td><code>5c0c75c</code>, <code>502b0f1</code></td><td>step 시간 고정 변형(SIM-12), 결정 trace와 판정 N(SIM-13). 사용자가 GPU 사용을 허락(필요할 때)</td></tr>
+<tr><td>12-11~12</td><td><code>41665e7</code></td><td>판정 N을 나머지 여섯 조건에서(SIM-14), 결함 B8을 찾아 고침(SIM-15), routing만 v0.62 정렬(SIM-16), 실측 EXP-181(v0.62와 판정 N, 70B 섞인 trace와 8B 표준). 티켓 정리(사용자 지시 "티켓 정리하고"): C18, C19, C10, B7, X2 해결, C5·C15를 판정 N 기준으로 다시 적음, C22·Q4·Q5를 만듦</td></tr>
+<tr><td>12-13</td><td><code>37522a5</code>, <code>d7f3caf</code>, <code>1c622b1</code></td><td>결정 비용의 원인 측정(CPU 프로파일)과 두 단계 수정, SIM-17, 실측 EXP-182(21절). C4, C14 해결, C13 작업중</td></tr>
 </table></div>
 <h3>16.2 1차 구현 검토의 주요 수정 (검토 기록 1절)</h3>
 <div class="tbl"><table>
@@ -744,7 +1047,9 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 </section>
 
 <section id="results">
-<h2>17. SIM-10 결과 (지금까지)</h2>
+<h2>17. 실험 결과</h2>
+<div class="note"><b>이 절의 구성 (2026-12-13)</b>: 17.1·17.2절은 2026-12-08의 SIM-10 결과(판정 A·B 구성)를 기록으로 그대로 둔 것입니다. 2026-12-09 이후의 결과는 시간 순서로 17.3절(판정 M, SIM-11·12), 17.4절(판정 N, SIM-13), 17.5절(일곱 조건과 결함 B8, SIM-14·15), 17.6절(routing, SIM-16), 17.7절(결정 비용, SIM-17), 17.8절(실측 EXP-181·182)이고, <b>지금 비교 구성의 결과 요약은 17.9절</b>입니다. 시뮬레이터 run은 모두 결정론 1회라 반복 범위가 0이고, 판정 규칙은 각 실험 기록이 실행 전에 정한 문턱(모든 도착·거절률·클래스별 모든 도착·클래스별 거절률 4점, admitted·클래스별 admitted 1점, token goodput 대조 값의 5 %; 차이가 문턱보다 크고 문턱의 2배 이하이면 "다르다(잠정)")입니다. 채점은 따로 적지 않으면 ladder95이고, swe는 토큰당 형태(TTFT 7 s + 75 ms/token)로 채점합니다.</div>
+<p class="cap">아래 17.1·17.2절의 내용은 2026-12-08판 그대로입니다.</p>
 <p><b>조건</b>: 정책을 포함한 결정론적 시뮬레이션(BLIS + simhost). Llama-3.1-70B × 4대(B200 TP2), 섞인 한 시간 trace(chat · deepresearch · swe; 요청 표는 실측 run <code>261123_2138_sim06k1_fsxdual62_shift</code>에서 만든 것), budget chat 5 s / 50 ms, deepresearch 10 s / 100 ms, swe 7 s / 75 ms. 채점은 ladder95(i번째 토큰의 마감 = 도착 + TTFT + i × TBT, 토큰의 95 % 이상이 마감 안이면 성공; swe는 <code>FS_SWE_TBT_MS=75 FS_SWE_TTFT_S=7</code>). 결정론 1회라 반복 범위는 0입니다. 대조는 SIM-09 기록(같은 입력)이고, SIM-10의 그림자 run에서 v0.62의 정책 결정 기록이 SIM-09의 <code>sim09v62</code>와 바이트 단위로 같음(md5 <code>6c8828ec…</code>)을 확인했으므로 BLIS 바이너리가 달라도 대조가 성립합니다.</p>
 <div class="tbl"><table>
 <tr><th>태그</th><th>무엇</th></tr>
@@ -756,7 +1061,7 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <tr><td class="m">sim10d1</td><td>v0.7-alpha가 결정(report), B7 수정 후</td></tr>
 </table></div>
 
-<h3 id="r-d0">17.1 2단계 첫 run <code>sim10d0</code> (수정 전, 정식 판정 아님)</h3>
+<h3 id="r-d0">17.1 SIM-10 2단계 첫 run <code>sim10d0</code> (B7 수정 전, 정식 판정 아님; 2026-12-08 기록)</h3>
 <p class="cap">SIM-10 기록의 표 그대로입니다. 시뮬레이터 16:31 종료, 오류 없음.</p>
 <div class="tbl"><table>
 <tr><th>지표</th><th>v0.62 (<code>sim09v62</code>)</th><th>v0.62 판정 5 끔 (<code>sim09no5</code>)</th><th>v0.7-alpha 수정 전 (<code>sim10d0</code>)</th></tr>
@@ -781,7 +1086,7 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 </table></div>
 <p>SIM-10 기록의 해석(잠정): 수정 전의 v0.7-alpha는 덜 거절하고 더 받았지만 받은 요청의 SLO를 지키지 못했습니다. 1단계에서 본 step 시간 과소 예측과 같은 방향이고, 그 원인 조사에서 B7(5.3절)을 찾았습니다.</p>
 
-<h3 id="r-d1">17.2 B7 수정 뒤 (<code>simhost-v07a-r7</code>, Llumnix <code>4ed328e</code>)</h3>
+<h3 id="r-d1">17.2 SIM-10 B7 수정 뒤 (<code>simhost-v07a-r7</code>, Llumnix <code>4ed328e</code>; 2026-12-08 기록)</h3>
 <p><b>그림자 run <code>sim10sr2</code></b>(v0.62 결정, 궤적 옆 계산, report): 정책 결정 기록 md5 <code>6c8828ec…</code>로 v0.62와 같습니다. 그 사이 배치가 없던 구간의 step 시간 예측 ÷ 관측은 수정 전 0.861 / 0.972 / 0.854 / 0.864에서 수정 후 1.036 / 1.067 / 1.019 / 1.012가 됐고(인스턴스 0~3), KV 예측 ÷ 관측은 0.9926 / 0.9976 / 0.9938 / 0.9916입니다. 계획의 ±10 % 기준 안입니다.</p>
 <p class="cap">아래는 SIM-10 기록의 표 그대로입니다(ladder95, 결정론 1회).</p>
 <div class="tbl"><table>
@@ -826,11 +1131,266 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <p class="cap">괄호 안은 (v0.7-alpha 값, 대조 값)입니다. 이 표는 SIM-10 기록의 두 표에서 이 페이지가 계산한 읽기이고 SIM-10 기록에 따로 적힌 표는 아닙니다. 결정론 1회, 70B 섞인 trace 한 조건의 값이며 다른 조건으로 일반화하지 않습니다.</p>
 <p><b>요약</b>: admitted는 클래스마다 다릅니다. deepresearch admitted는 두 대조 모두와 차이가 없고(99.88, 100.00), chat admitted(79.24)와 swe admitted(69.39)는 두 대조 모두보다 낮으며, 그래서 전체 admitted(81.46)가 낮습니다. 모든 도착은 전체·chat·swe가 낮고 deepresearch는 높습니다. deepresearch는 거절률이 v0.62보다 낮고(31.55, 46.92) 모든 도착이 높으며(68.20, 52.90), 판정 5만 끈 v0.62에서도 같은 방향이었습니다(35.58, 64.07). 계획의 예상 "admitted가 모든 조건에서 v0.62보다 1점 넘게 낮지 않을 것"은 이 조건에서 반증됐습니다. SIM-10 기록은 남은 원인 후보로 preemption 1,546회(판정 D가 기대 KV의 최댓값만 보는 문제, C6), 늦은 요청이 판정 A에서 빠지는 문제(C5), 판정 B가 평균만 보는 문제를 적었습니다. 원인 분석은 <a href="#diagnosis">20절</a>에서 합니다(주원인은 늦은 요청 제외와 판정 B가 거절하지 않는 것, preemption의 직접 몫은 작음).</p>
 <p><b>1단계의 다른 관측</b>(SIM-10 기록): 진행 정보 추정이 토큰 수를 평균 3~4개 많게 셌고(70B, 95분위 기준은 분포 계산 뒤 확인 예정), 궤적 계산과 요청별 실제 상태 기록 때문에 시뮬레이션이 SIM-09보다 6~7배 느렸습니다(C13). 8B 그림자 run 둘은 약 45 %·35 %에서 중단했습니다.</p>
+<h3 id="r-m">17.3 SIM-11·12: 판정 M과 step 시간 고정 (2026-12-09~10)</h3>
+<p><b>조건</b>: 70B × 4대 섞인 한 시간 trace(SIM-10과 같은 입력), 진행 보고 켬, 요청별 실제 상태 기록 끔(SIM-10에서 시뮬레이션을 6~7배 느리게 만든 원인). 정책 host는 SIM-11 <code>simhost-v07a-r9</code>(커밋 <code>995ca38</code>), SIM-12 <code>simhost-v07a-r10</code>(<code>5c0c75c</code>), BLIS는 <code>blis-v07a-progress-r2</code>. 이 run들부터 판정 D는 물리 KV입니다. 판정 M의 정의와 해석은 11.4절에 있습니다.</p>
+<p class="cap">열: v0.62(SIM-09), v0.62에서 판정 5만 끈 것(SIM-09), 판정 A·B 구성(SIM-10, B7 수정 뒤), 판정 M 두 변형(SIM-11: 앞선 여유를 쓰는 merged, 쓰지 않는 merged-cap), 같은 두 변형에 step 시간 고정을 더한 것(SIM-12).</p>
+<div class="tbl"><table>
+<tr><th>지표</th><th>v0.62</th><th>v0.62 판정 5 끔</th><th>판정 A·B</th><th>판정 M, 앞선 여유 씀</th><th>판정 M, 앞선 여유 안 씀</th><th>판정 M + 고정, 앞선 여유 씀</th><th>판정 M + 고정, 앞선 여유 안 씀</th></tr>
+<tr><td>모든 도착</td><td class="n">84.84</td><td class="n">84.53</td><td class="n">72.74</td><td class="n">67.91</td><td class="n">67.88</td><td class="n">71.67</td><td class="n">71.67</td></tr>
+<tr><td>admitted</td><td class="n">99.97</td><td class="n">99.99</td><td class="n">81.46</td><td class="n">80.91</td><td class="n">80.82</td><td class="n">89.47</td><td class="n">89.41</td></tr>
+<tr><td>거절률</td><td class="n">15.03</td><td class="n">15.32</td><td class="n">10.59</td><td class="n">15.97</td><td class="n">15.88</td><td class="n">19.79</td><td class="n">19.71</td></tr>
+<tr><td>token goodput (tok/s)</td><td class="n">11,732</td><td class="n">12,072</td><td class="n">11,238</td><td class="n">10,635</td><td class="n">10,634</td><td class="n">10,760</td><td class="n">10,776</td></tr>
+<tr><td>chat 모든 도착</td><td class="n">96.82</td><td class="n">92.22</td><td class="n">77.46</td><td class="n">69.37</td><td class="n">69.00</td><td class="n">76.16</td><td class="n">76.12</td></tr>
+<tr><td>chat admitted</td><td class="n">99.98</td><td class="n">100.00</td><td class="n">79.24</td><td class="n">74.62</td><td class="n">74.29</td><td class="n">85.92</td><td class="n">85.87</td></tr>
+<tr><td>chat 거절률</td><td class="n">3.11</td><td class="n">7.73</td><td class="n">2.15</td><td class="n">6.96</td><td class="n">7.05</td><td class="n">11.32</td><td class="n">11.32</td></tr>
+<tr><td>deepresearch 모든 도착</td><td class="n">52.90</td><td class="n">64.07</td><td class="n">68.20</td><td class="n">61.95</td><td class="n">62.46</td><td class="n">61.32</td><td class="n">61.26</td></tr>
+<tr><td>deepresearch admitted</td><td class="n">100.00</td><td class="n">100.00</td><td class="n">99.88</td><td class="n">97.52</td><td class="n">98.38</td><td class="n">98.77</td><td class="n">98.49</td></tr>
+<tr><td>deepresearch 거절률</td><td class="n">46.92</td><td class="n">35.58</td><td class="n">31.55</td><td class="n">36.30</td><td class="n">36.24</td><td class="n">37.64</td><td class="n">37.48</td></tr>
+<tr><td>swe 모든 도착</td><td class="n">77.44</td><td class="n">79.70</td><td class="n">56.60</td><td class="n">70.39</td><td class="n">71.21</td><td class="n">66.23</td><td class="n">66.56</td></tr>
+<tr><td>swe admitted</td><td class="n">99.85</td><td class="n">99.93</td><td class="n">69.39</td><td class="n">97.45</td><td class="n">97.28</td><td class="n">98.80</td><td class="n">98.90</td></tr>
+<tr><td>swe 거절률</td><td class="n">22.37</td><td class="n">20.15</td><td class="n">18.36</td><td class="n">27.73</td><td class="n">26.73</td><td class="n">32.92</td><td class="n">32.65</td></tr>
+<tr><td>preemption (엔진 넷 합)</td><td class="n">16</td><td class="n">83</td><td class="n">1,546</td><td class="n">187</td><td class="n">214</td><td class="n">184</td><td class="n">121</td></tr>
+<tr><td>정책 결정 시간 p50 (ms)</td><td class="n">0.080</td><td class="n">0.084</td><td class="n">3.923</td><td class="n">1.487</td><td class="n">1.476</td><td class="n">0.976</td><td class="n">0.971</td></tr>
+<tr><td>ladder100 admitted</td><td class="n">99.90</td><td class="n">99.99</td><td class="n">79.24</td><td class="n">79.37</td><td class="n">79.42</td><td class="n">87.95</td><td class="n">88.03</td></tr>
+<tr><td>ladder100 모든 도착</td><td class="n">84.89</td><td class="n">84.67</td><td class="n">70.85</td><td class="n">66.69</td><td class="n">66.81</td><td class="n">70.54</td><td class="n">70.67</td></tr>
+</table></div>
+<p class="cap">ladder100은 정책이 지키려는 규칙과 같은 ②a를 토큰 100 %로 채점한 값입니다(같은 채점 스크립트에 <code>--frac 1.0</code>).</p>
+<p><b>SIM-11의 판정</b>(판정 M 두 변형 대 판정 A·B 구성): admitted는 차이 없음(80.91, 80.82 대 81.46). <b>실행 전에 적은 반증 조건("두 변형 모두 판정 A·B 구성보다 1점 넘게 높지 않으면, 20절의 진단 원인 1·3이 admitted 하락의 주원인이라는 해석이 반증된다")에 걸렸습니다.</b> 클래스별로는 swe admitted가 다르다(높음), chat admitted와 deepresearch admitted가 다르다(낮음). 모든 도착과 거절률은 다르다(잠정). 두 변형끼리는 모든 지표에서 차이가 없습니다. preemption은 1,546회에서 187회와 214회로 줄었고, 배치가 없던 구간의 물리 KV 예측 ÷ 관측은 1.004였습니다. 결정 하나에서 거의 모든 거절을 판정 M이 만들었고(앞선 여유 안 쓰는 변형: 거절 860,759건 가운데 단독 856,052건), 거절을 정한 요청은 거의 모두 decode 중이고 뒤처진 요청이었습니다.</p>
+<p><b>SIM-12의 판정</b>(step 시간 고정, 앞선 여유 안 씀 대 SIM-11의 같은 변형): chat admitted 다르다(85.87 대 74.29), admitted 다르다(89.41 대 80.82), swe admitted와 deepresearch admitted 차이 없음, 모든 도착 차이 없음(71.67 대 67.88, 3.79점), 거절률 차이 없음(19.71 대 15.88, 3.83점), chat 거절률 다르다(잠정)(11.32 대 7.05). 앞선 여유를 쓰는 두 변형끼리는 차이가 없습니다. v0.62와는 admitted, chat admitted, 모든 도착이 여전히 다릅니다. 해석은 11.4절입니다.</p>
+
+<h3 id="r-n">17.4 SIM-13: 판정 N (2026-12-10)</h3>
+<p><b>구성</b>: 두 run을 동시에 돌렸습니다. (1) <b>진단 run</b>: SIM-12의 "판정 M + step 시간 고정, 앞선 여유 안 씀"과 같은 인자에 결정 trace만 켬. 정책 결정 기록의 md5가 SIM-12 run과 같아(<code>95615f8b…</code>) trace가 결정을 바꾸지 않았음을 확인했고, 그 trace로 11.4절의 원인을 찾았습니다. (2) <b>판정 N run</b>: <code>--fluidserve-traj-slack slack-now</code>, step 시간 고정, 결정 trace 켬. 정책 host <code>simhost-v07a-r11</code>(커밋 <code>502b0f1</code>). 이 run은 결함 B8(5.8절)이 있던 때의 판정 N입니다.</p>
+<div class="tbl"><table>
+<tr><th>지표</th><th>v0.62</th><th>v0.62 판정 5 끔</th><th>판정 M + 고정 (앞선 여유 안 씀)</th><th>판정 N (B8 수정 전)</th><th>판정 N 대 판정 M + 고정</th><th>판정 N 대 v0.62</th></tr>
+<tr><td>모든 도착</td><td class="n">84.84</td><td class="n">84.53</td><td class="n">71.67</td><td class="n">84.84</td><td>다르다</td><td>차이 없음</td></tr>
+<tr><td>admitted</td><td class="n">99.97</td><td class="n">99.99</td><td class="n">89.41</td><td class="n">99.49</td><td>다르다</td><td>차이 없음</td></tr>
+<tr><td>거절률</td><td class="n">15.03</td><td class="n">15.32</td><td class="n">19.71</td><td class="n">14.62</td><td>다르다(잠정)</td><td>차이 없음</td></tr>
+<tr><td>token goodput (tok/s)</td><td class="n">11,732</td><td class="n">12,072</td><td class="n">10,776</td><td class="n">12,014</td><td>다르다</td><td>차이 없음</td></tr>
+<tr><td>chat 모든 도착</td><td class="n">96.82</td><td class="n">92.22</td><td class="n">76.12</td><td class="n">94.12</td><td>다르다</td><td>차이 없음</td></tr>
+<tr><td>chat admitted</td><td class="n">99.98</td><td class="n">100.00</td><td class="n">85.87</td><td class="n">99.30</td><td>다르다</td><td>차이 없음</td></tr>
+<tr><td>chat 거절률</td><td class="n">3.11</td><td class="n">7.73</td><td class="n">11.32</td><td class="n">5.13</td><td>다르다</td><td>차이 없음</td></tr>
+<tr><td>deepresearch 모든 도착</td><td class="n">52.90</td><td class="n">64.07</td><td class="n">61.26</td><td class="n">61.04</td><td>차이 없음</td><td>다르다</td></tr>
+<tr><td>deepresearch admitted</td><td class="n">100.00</td><td class="n">100.00</td><td class="n">98.49</td><td class="n">99.97</td><td>다르다(잠정)</td><td>차이 없음</td></tr>
+<tr><td>deepresearch 거절률</td><td class="n">46.92</td><td class="n">35.58</td><td class="n">37.48</td><td class="n">38.79</td><td>차이 없음</td><td>다르다</td></tr>
+<tr><td>swe 모든 도착</td><td class="n">77.44</td><td class="n">79.70</td><td class="n">66.56</td><td class="n">77.51</td><td>다르다</td><td>차이 없음</td></tr>
+<tr><td>swe admitted</td><td class="n">99.85</td><td class="n">99.93</td><td class="n">98.90</td><td class="n">99.98</td><td>다르다(잠정)</td><td>차이 없음</td></tr>
+<tr><td>swe 거절률</td><td class="n">22.37</td><td class="n">20.15</td><td class="n">32.65</td><td class="n">22.42</td><td>다르다</td><td>차이 없음</td></tr>
+<tr><td>preemption</td><td class="n">16</td><td class="n">83</td><td class="n">121</td><td class="n">99</td><td>(판정하지 않음)</td><td>(판정하지 않음)</td></tr>
+</table></div>
+<p class="cap">"판정 N 대 …" 두 열은 SIM-13 기록이 적은 판정이고, 기록이 따로 적지 않은 지표(거절률·token goodput·클래스별 admitted 가운데 일부)는 같은 규칙으로 이 페이지가 계산했습니다. ladder100으로는 판정 N의 admitted 99.11, 모든 도착 84.62(v0.62 99.90, 84.89)입니다.</p>
+<p><b>판정</b>: 실행 전 예상("chat admitted가 판정 M + 고정의 85.87보다 1점 넘게 높을 것, 아니면 '미래에 따라잡을 몫을 미리 쓰는 것이 남은 chat 실패의 원인'이 반증된다")은 지지됐습니다(99.30). 판정 N은 v0.62와 deepresearch 모든 도착(61.04 대 52.90, 높음)과 deepresearch 거절률(38.79 대 46.92)만 다르고, 나머지 지표는 차이가 없습니다.</p>
+
+<h3 id="r-six">17.5 SIM-14·15: 판정 N을 일곱 조건에서, 그리고 결함 B8 수정 (2026-12-11~12)</h3>
+<p><b>구성</b>: SIM-14는 판정 N(B8 수정 전, 정책 host <code>simhost-v07a-r11</code>)을 SIM-09의 나머지 여섯 조건에서 돌렸습니다: 8B × 8대 표준 budget(chat 5 s / 50 ms, deepresearch 10 s / 100 ms, swe 7 s / 75 ms), 8B 절반 budget(chat 2.5 s / 25 ms, deepresearch 5 s / 50 ms, swe 3.5 s / 38 ms), 8B 더 빡빡한 budget(chat 2.5 s / 15 ms, deepresearch 5 s / 35 ms, swe 3.5 s / 25 ms), 70B × 4대 자료 조사만, 대화만 2.5배, coding agent만. SIM-15는 B8을 고친 정책 host <code>simhost-v07a-r12</code>(커밋 <code>41665e7</code>)로 일곱 조건을 모두 다시 돌렸습니다. 다른 것은 정책 host 바이너리뿐입니다.</p>
+<p class="cap">표 1. 전체 지표. 열: v0.62(SIM-09), v0.62 판정 5 끔(SIM-09), 판정 N B8 수정 전(70B 섞인 trace는 SIM-13, 나머지는 SIM-14), 판정 N B8 수정 뒤(SIM-15), 그리고 SIM-15 기록의 판정(수정 뒤 대 v0.62).</p>
+<div class="tbl"><table>
+<tr><th>조건</th><th>지표</th><th>v0.62</th><th>v0.62 판정 5 끔</th><th>판정 N, B8 수정 전</th><th>판정 N, B8 수정 뒤</th><th>수정 뒤 대 v0.62</th></tr>
+<tr><td>70B 섞인 trace</td><td>모든 도착</td><td class="n">84.84</td><td class="n">84.53</td><td class="n">84.84</td><td class="n">86.93</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.97</td><td class="n">99.99</td><td class="n">99.49</td><td class="n">99.31</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">15.03</td><td class="n">15.32</td><td class="n">14.62</td><td class="n">12.35</td><td>차이 없음</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">11,732</td><td class="n">12,072</td><td class="n">12,014</td><td class="n">12,305</td><td>차이 없음</td></tr>
+<tr><td>8B 표준 budget</td><td>모든 도착</td><td class="n">89.95</td><td class="n">74.92</td><td class="n">77.63</td><td class="n">81.89</td><td>다르다</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.93</td><td class="n">99.98</td><td class="n">99.99</td><td class="n">99.98</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">9.83</td><td class="n">24.94</td><td class="n">22.32</td><td class="n">18.05</td><td>다르다</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">84,292</td><td class="n">74,306</td><td class="n">75,621</td><td class="n">78,407</td><td>다르다(잠정)</td></tr>
+<tr><td>8B 절반 budget</td><td>모든 도착</td><td class="n">87.59</td><td class="n">75.90</td><td class="n">77.11</td><td class="n">80.51</td><td>다르다(잠정)</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.91</td><td class="n">99.93</td><td class="n">99.71</td><td class="n">99.68</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">12.25</td><td class="n">23.96</td><td class="n">22.63</td><td class="n">19.20</td><td>다르다(잠정)</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">82,335</td><td class="n">76,186</td><td class="n">75,586</td><td class="n">78,152</td><td>다르다(잠정)</td></tr>
+<tr><td>8B 더 빡빡한 budget</td><td>모든 도착</td><td class="n">77.82</td><td class="n">73.68</td><td class="n">72.89</td><td class="n">76.21</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.92</td><td class="n">100.00</td><td class="n">99.56</td><td class="n">99.56</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">22.11</td><td class="n">26.26</td><td class="n">26.74</td><td class="n">23.40</td><td>차이 없음</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">71,216</td><td class="n">74,612</td><td class="n">71,039</td><td class="n">74,023</td><td>차이 없음</td></tr>
+<tr><td>70B 자료 조사만</td><td>모든 도착</td><td class="n">42.79</td><td class="n">38.76</td><td class="n">40.63</td><td class="n">42.47</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">97.72</td><td class="n">100.00</td><td class="n">100.00</td><td class="n">100.00</td><td>다르다 (판정 N이 높음)</td></tr>
+<tr><td></td><td>거절률</td><td class="n">55.97</td><td class="n">61.05</td><td class="n">59.17</td><td class="n">57.31</td><td>차이 없음</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">11,575</td><td class="n">10,251</td><td class="n">10,731</td><td class="n">11,224</td><td>차이 없음</td></tr>
+<tr><td>70B 대화만 2.5배</td><td>모든 도착</td><td class="n">73.17</td><td class="n">68.96</td><td class="n">72.02</td><td class="n">75.06</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.95</td><td class="n">99.97</td><td class="n">99.47</td><td class="n">99.48</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">26.72</td><td class="n">30.96</td><td class="n">27.56</td><td class="n">24.52</td><td>차이 없음</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">21,201</td><td class="n">20,114</td><td class="n">20,988</td><td class="n">21,872</td><td>차이 없음</td></tr>
+<tr><td>70B coding agent만</td><td>모든 도착</td><td class="n">64.55</td><td class="n">52.69</td><td class="n">63.70</td><td class="n">67.89</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.68</td><td class="n">96.88</td><td class="n">99.56</td><td class="n">99.55</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">35.14</td><td class="n">45.52</td><td class="n">35.87</td><td class="n">31.63</td><td>차이 없음</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">8,921</td><td class="n">7,207</td><td class="n">8,754</td><td class="n">9,358</td><td>차이 없음</td></tr>
+</table></div>
+<p class="cap">표 2. 클래스별 모든 도착과 admitted(클래스가 섞인 네 조건). 마지막 열은 수정 뒤 대 v0.62의 판정으로, SIM-15 기록이 적은 것이고 기록이 따로 적지 않은 칸(클래스별 admitted)은 같은 규칙으로 이 페이지가 계산했습니다.</p>
+<div class="tbl"><table>
+<tr><th>조건</th><th>지표</th><th>v0.62</th><th>v0.62 판정 5 끔</th><th>판정 N, B8 수정 전</th><th>판정 N, B8 수정 뒤</th><th>수정 뒤 대 v0.62</th></tr>
+<tr><td>70B 섞인 trace</td><td>chat 모든 도착</td><td class="n">96.82</td><td class="n">92.22</td><td class="n">94.12</td><td class="n">96.60</td><td>차이 없음</td></tr>
+<tr><td></td><td>deepresearch 모든 도착</td><td class="n">52.90</td><td class="n">64.07</td><td class="n">61.04</td><td class="n">61.58</td><td>다르다 (판정 N이 높음)</td></tr>
+<tr><td></td><td>swe 모든 도착</td><td class="n">77.44</td><td class="n">79.70</td><td class="n">77.51</td><td class="n">80.22</td><td>차이 없음</td></tr>
+<tr><td></td><td>chat admitted</td><td class="n">99.98</td><td class="n">100.00</td><td class="n">99.30</td><td class="n">99.10</td><td>차이 없음</td></tr>
+<tr><td></td><td>deepresearch admitted</td><td class="n">100.00</td><td class="n">100.00</td><td class="n">99.97</td><td class="n">99.99</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe admitted</td><td class="n">99.85</td><td class="n">99.93</td><td class="n">99.98</td><td class="n">99.78</td><td>차이 없음</td></tr>
+<tr><td>8B 표준 budget</td><td>chat 모든 도착</td><td class="n">98.91</td><td class="n">80.26</td><td class="n">82.72</td><td class="n">88.03</td><td>다르다</td></tr>
+<tr><td></td><td>deepresearch 모든 도착</td><td class="n">59.11</td><td class="n">64.42</td><td class="n">62.08</td><td class="n">60.68</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe 모든 도착</td><td class="n">95.83</td><td class="n">65.41</td><td class="n">77.66</td><td class="n">86.01</td><td>다르다</td></tr>
+<tr><td></td><td>chat admitted</td><td class="n">99.98</td><td class="n">100.00</td><td class="n">99.99</td><td class="n">99.98</td><td>차이 없음</td></tr>
+<tr><td></td><td>deepresearch admitted</td><td class="n">99.67</td><td class="n">99.92</td><td class="n">100.00</td><td class="n">100.00</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe admitted</td><td class="n">99.93</td><td class="n">100.00</td><td class="n">99.98</td><td class="n">100.00</td><td>차이 없음</td></tr>
+<tr><td>8B 절반 budget</td><td>chat 모든 도착</td><td class="n">97.05</td><td class="n">77.68</td><td class="n">82.90</td><td class="n">86.77</td><td>다르다</td></tr>
+<tr><td></td><td>deepresearch 모든 도착</td><td class="n">58.81</td><td class="n">70.47</td><td class="n">63.73</td><td class="n">64.20</td><td>다르다(잠정) (판정 N이 높음)</td></tr>
+<tr><td></td><td>swe 모든 도착</td><td class="n">87.60</td><td class="n">75.95</td><td class="n">70.14</td><td class="n">75.97</td><td>다르다</td></tr>
+<tr><td></td><td>chat admitted</td><td class="n">99.96</td><td class="n">100.00</td><td class="n">99.59</td><td class="n">99.56</td><td>차이 없음</td></tr>
+<tr><td></td><td>deepresearch admitted</td><td class="n">99.83</td><td class="n">99.96</td><td class="n">99.99</td><td class="n">100.00</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe admitted</td><td class="n">99.72</td><td class="n">99.51</td><td class="n">99.98</td><td class="n">99.92</td><td>차이 없음</td></tr>
+<tr><td>8B 더 빡빡한 budget</td><td>chat 모든 도착</td><td class="n">90.38</td><td class="n">75.27</td><td class="n">78.72</td><td class="n">82.09</td><td>다르다</td></tr>
+<tr><td></td><td>deepresearch 모든 도착</td><td class="n">44.69</td><td class="n">71.73</td><td class="n">58.07</td><td class="n">60.45</td><td>다르다 (판정 N이 높음)</td></tr>
+<tr><td></td><td>swe 모든 도착</td><td class="n">69.41</td><td class="n">68.87</td><td class="n">68.07</td><td class="n">72.69</td><td>차이 없음</td></tr>
+<tr><td></td><td>chat admitted</td><td class="n">99.98</td><td class="n">100.00</td><td class="n">99.49</td><td class="n">99.56</td><td>차이 없음</td></tr>
+<tr><td></td><td>deepresearch admitted</td><td class="n">99.78</td><td class="n">99.99</td><td class="n">99.97</td><td class="n">99.94</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe admitted</td><td class="n">99.66</td><td class="n">99.99</td><td class="n">99.39</td><td class="n">99.02</td><td>차이 없음</td></tr>
+</table></div>
+<p><b>판정 (B8 수정 뒤 대 수정 전)</b>: 일곱 조건 모두 모든 도착이 올랐습니다(2.09~4.26점). 문턱(4점)을 넘은 것은 8B 표준 budget(81.89 대 77.63, 다르다(잠정))과 70B coding agent만(67.89 대 63.70, 다르다(잠정)) 둘이고 나머지는 문턱 안입니다. admitted는 일곱 조건 모두 차이가 없습니다. 8B 절반·더 빡빡에서는 swe 모든 도착과 swe 거절률이 다르다(잠정)입니다.</p>
+<p><b>판정 (B8 수정 뒤 대 v0.62)</b>: admitted는 일곱 조건 모두 v0.62보다 1점 넘게 낮지 않습니다(70B 자료 조사만은 판정 N이 높음). 모든 도착은 70B 네 조건과 8B 더 빡빡에서 차이가 없고, 8B 표준(81.89 대 89.95)은 다르다, 8B 절반(80.51 대 87.59)은 다르다(잠정)입니다. 8B 표준과 절반의 차이는 chat과 swe의 모든 도착에서 나옵니다. ladder100으로는 70B 섞인 trace의 admitted가 98.77 대 99.90으로 1.13점 낮아 다르다(잠정)입니다(채점 규칙 선택은 질문 Q5).</p>
+<p><b>SIM-14의 다른 관측</b>(B8 수정 전 판정 N): 8B 셋에서 모든 도착은 v0.62 판정 5 끔과 차이가 없었지만(77.63 대 74.92, 77.11 대 75.90, 72.89 대 73.68), 같은 원인 때문은 아닙니다. 판정 5 끔은 클래스를 나누지만 KV를 많이 쓰는 deepresearch를 거절하지 않아 chat·swe가 밀리고(8B 표준 swe 모든 도착 65.41), 판정 N은 클래스를 나누지 않습니다(swe 77.66, deepresearch 62.08). 8B에서 KV가 직접 거절을 정하는 것은 표준 budget뿐이고(그 판정 하나만 실패해 거절한 횟수: 판정 N 2,008,770, 판정 D 1,847,135, stock 398,476), 절반·더 빡빡에서는 판정 N이 거의 전부입니다(판정 N 7,664,582와 8,928,652, 판정 D 2,371과 1,692). preemption과 KV 사용률은 10.2절, 배치는 12.1절에 있습니다.</p>
+
+<h3 id="r-route">17.6 SIM-16: routing만 v0.62 정렬로 (2026-12-12~13)</h3>
+<p>표와 판정은 12.2절에 있습니다. 요약: 사전 전제(deepresearch가 일부 인스턴스에 몰림)가 세 8B 조건 모두에서 성립하지 않았고, 네 조건 모두 모든 지표가 손실 routing과 차이 없습니다. 8B에서 v0.62와 남은 차이는 정렬 순서로 설명되지 않습니다.</p>
+
+<h3 id="r-cost">17.7 SIM-17: 결정 비용 수정 뒤의 점수 (2026-12-13)</h3>
+<p>결정 비용 수정의 내용과 결정 시간은 21절에 있습니다. 1단계 수정(빠른 후보 판정, <code>--fluidserve-traj-fast on</code>)은 70B 섞인 trace에서 정책 결정 기록이 B8 수정 뒤 판정 N run과 바이트 단위로 같았으므로(md5 <code>2e980cf8…</code>) 점수도 같습니다. 2단계 수정(<code>--fluidserve-traj-base-refresh status</code>)은 결정을 조금 바꾸므로, 실행 전에 "모든 지표가 B8 수정 뒤 판정 N과 차이 없으면 채택"으로 정하고 네 조건에서 비교했습니다.</p>
+<div class="tbl"><table>
+<tr><th>조건</th><th>지표</th><th>v0.62</th><th>판정 N, B8 수정 뒤</th><th>판정 N, 결정 비용 2단계 수정 뒤</th><th>수정 뒤 대 수정 전</th></tr>
+<tr><td>70B 섞인 trace</td><td>모든 도착</td><td class="n">84.84</td><td class="n">86.93</td><td class="n">86.60</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.97</td><td class="n">99.31</td><td class="n">99.54</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">15.03</td><td class="n">12.35</td><td class="n">12.91</td><td>차이 없음</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">11,732</td><td class="n">12,305</td><td class="n">12,237</td><td>차이 없음</td></tr>
+<tr><td></td><td>chat 모든 도착</td><td class="n">96.82</td><td class="n">96.60</td><td class="n">96.27</td><td>차이 없음</td></tr>
+<tr><td></td><td>chat admitted</td><td class="n">99.98</td><td class="n">99.10</td><td class="n">99.38</td><td>차이 없음</td></tr>
+<tr><td></td><td>deepresearch 모든 도착</td><td class="n">52.90</td><td class="n">61.58</td><td class="n">61.44</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe 모든 도착</td><td class="n">77.44</td><td class="n">80.22</td><td class="n">79.53</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe admitted</td><td class="n">99.85</td><td class="n">99.78</td><td class="n">99.95</td><td>차이 없음</td></tr>
+<tr><td></td><td>preemption</td><td class="n">16</td><td class="n">109</td><td class="n">84</td><td>(판정하지 않음)</td></tr>
+<tr><td>8B 표준 budget</td><td>모든 도착</td><td class="n">89.95</td><td class="n">81.89</td><td class="n">81.38</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.93</td><td class="n">99.98</td><td class="n">99.99</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">9.83</td><td class="n">18.05</td><td class="n">18.57</td><td>차이 없음</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">84,292</td><td class="n">78,407</td><td class="n">78,006</td><td>차이 없음</td></tr>
+<tr><td></td><td>chat 모든 도착</td><td class="n">98.91</td><td class="n">88.03</td><td class="n">87.74</td><td>차이 없음</td></tr>
+<tr><td></td><td>deepresearch 모든 도착</td><td class="n">59.11</td><td class="n">60.68</td><td class="n">60.68</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe 모든 도착</td><td class="n">95.83</td><td class="n">86.01</td><td class="n">83.57</td><td>차이 없음</td></tr>
+<tr><td></td><td>preemption</td><td class="n">6,236</td><td class="n">22,334</td><td class="n">21,241</td><td>(판정하지 않음)</td></tr>
+<tr><td>8B 절반 budget</td><td>모든 도착</td><td class="n">87.59</td><td class="n">80.51</td><td class="n">79.86</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.91</td><td class="n">99.68</td><td class="n">99.69</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">12.25</td><td class="n">19.20</td><td class="n">19.86</td><td>차이 없음</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">82,335</td><td class="n">78,152</td><td class="n">77,673</td><td>차이 없음</td></tr>
+<tr><td></td><td>chat 모든 도착</td><td class="n">97.05</td><td class="n">86.77</td><td class="n">86.04</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe 모든 도착</td><td class="n">87.60</td><td class="n">75.97</td><td class="n">74.91</td><td>차이 없음</td></tr>
+<tr><td>8B 더 빡빡한 budget</td><td>모든 도착</td><td class="n">77.82</td><td class="n">76.21</td><td class="n">74.47</td><td>차이 없음</td></tr>
+<tr><td></td><td>admitted</td><td class="n">99.92</td><td class="n">99.56</td><td class="n">99.57</td><td>차이 없음</td></tr>
+<tr><td></td><td>거절률</td><td class="n">22.11</td><td class="n">23.40</td><td class="n">25.16</td><td>차이 없음</td></tr>
+<tr><td></td><td>token goodput (tok/s)</td><td class="n">71,216</td><td class="n">74,023</td><td class="n">73,062</td><td>차이 없음</td></tr>
+<tr><td></td><td>chat 모든 도착</td><td class="n">90.38</td><td class="n">82.09</td><td class="n">79.13</td><td>차이 없음</td></tr>
+<tr><td></td><td>swe admitted</td><td class="n">99.66</td><td class="n">99.02</td><td class="n">98.78</td><td>차이 없음</td></tr>
+</table></div>
+<p class="cap">SIM-17 기록이 적은 지표만 옮겼습니다. 가장 큰 차이는 8B 더 빡빡의 chat 모든 도착 2.96점, 8B 표준의 swe 모든 도착 2.44점이고(둘 다 4점 문턱 안), admitted 차이는 모두 0.24점 안입니다. SIM-17 기록은 이 결과로 2단계 수정을 "채택 조건에 맞으므로 v0.7-alpha 결정 경로로 쓴다"고 적었습니다.</p>
+<h3 id="r-real">17.8 실측 EXP-181·182 (2026-12-12~13)</h3>
+<p><b>EXP-181의 물음</b>(사용자: "지금 상태(수정뒤 slack now)로 한번 GPU써서 70B 섞인거랑 8B표준 한번 돌려봐. v0.62도 70B만 한번 돌려서 예전이랑 상태가 다른건 없는지 확인하고"): run 1은 v0.62(arm <code>fsxdual62</code>, 스케줄러 md5 <code>7617e00d</code>), run 2·3은 B8 수정 뒤 판정 N(arm <code>fsxv07a</code>, 스케줄러 <code>scheduler-v07a-41665e7</code> md5 <code>611ba2d1</code>, gateway <code>3b906d25</code>에 <code>--notify-progress</code>)입니다. 실측은 반복 1회씩이라 반복 범위 대신 기록된 세션 간 차이(한 시간 trace의 같은 arm 최대 4.6점)와 같은 문턱을 씁니다.</p>
+<p><b>run 1 (v0.62, 70B 섞인 trace)</b>: 모든 도착 84.80은 v0.61 실측 두 번(EXP-178b, 84.82와 84.33)의 범위 안이고 admitted 99.98도 낮지 않아 "클러스터가 예전과 다르지 않다"는 사전 조건을 만족했습니다. 시뮬레이터 v0.62(84.84)와도 0.04점 차이이고, 스케줄러의 iteration 예측 ÷ 실측은 1.002였습니다.</p>
+<p class="cap">표 1. 70B 섞인 trace, 실측과 시뮬레이터. 판정은 EXP-181 기록의 run 2 대 run 1(같은 세션).</p>
+<div class="tbl"><table>
+<tr><th>지표</th><th>v0.62 실측 (EXP-181 run 1)</th><th>판정 N 실측 (EXP-181 run 2)</th><th>v0.62 시뮬레이터 (SIM-09)</th><th>판정 N 시뮬레이터 (B8 수정 뒤, SIM-15)</th><th>실측 판정 N 대 실측 v0.62</th></tr>
+<tr><td>모든 도착</td><td class="n">84.80</td><td class="n">86.89</td><td class="n">84.84</td><td class="n">86.93</td><td>차이 없음</td></tr>
+<tr><td>admitted</td><td class="n">99.98</td><td class="n">99.39</td><td class="n">99.97</td><td class="n">99.31</td><td>차이 없음</td></tr>
+<tr><td>거절률</td><td class="n">15.00</td><td class="n">12.39</td><td class="n">15.03</td><td class="n">12.35</td><td>차이 없음</td></tr>
+<tr><td>token goodput (tok/s)</td><td class="n">11,706</td><td class="n">12,282</td><td class="n">11,732</td><td class="n">12,305</td><td>차이 없음</td></tr>
+<tr><td>chat 모든 도착</td><td class="n">96.90</td><td class="n">96.67</td><td class="n">96.82</td><td class="n">96.60</td><td>차이 없음</td></tr>
+<tr><td>chat admitted</td><td class="n">99.99</td><td class="n">99.18</td><td class="n">99.98</td><td class="n">99.10</td><td>차이 없음</td></tr>
+<tr><td>deepresearch 모든 도착</td><td class="n">52.25</td><td class="n">61.46</td><td class="n">52.90</td><td class="n">61.58</td><td>다르다 (판정 N이 높음)</td></tr>
+<tr><td>deepresearch admitted</td><td class="n">100.00</td><td class="n">100.00</td><td class="n">100.00</td><td class="n">99.99</td><td>차이 없음</td></tr>
+<tr><td>deepresearch 거절률</td><td class="n">47.39</td><td class="n">38.18</td><td class="n">46.92</td><td class="n">38.13</td><td>다르다</td></tr>
+<tr><td>swe 모든 도착</td><td class="n">77.73</td><td class="n">79.74</td><td class="n">77.44</td><td class="n">80.22</td><td>차이 없음</td></tr>
+<tr><td>swe admitted</td><td class="n">99.89</td><td class="n">99.89</td><td class="n">99.85</td><td class="n">99.78</td><td>차이 없음</td></tr>
+<tr><td>preemption</td><td class="n">25</td><td class="n">88</td><td class="n">16</td><td class="n">109</td><td>(판정하지 않음)</td></tr>
+</table></div>
+<p><b>판정</b>: admitted가 1점 넘게 낮지 않으므로 "판정 N이 받은 요청을 v0.62만큼 지킨다"는 시뮬레이터 결론은 실측에서 반증되지 않았고, 시뮬레이터 예측과 실측이 모든 지표에서 1점 안으로 맞습니다(모든 도착 86.93 대 86.89). 진행 보고가 실제로 흘렀습니다(스케줄러가 받은 보고 run 중간에 약 410만 건, 보고 없이 추정으로 돌아간 횟수 0, 완료 통지로 궤적에서 뺀 횟수 225,543). chat의 토큰 간격이 budget 가까이에서 도는 관측은 11.3절에 있습니다.</p>
+<p><b>run 3 (판정 N, 8B 표준) — 측정 무효</b>: 첫 시도는 엔진 하나(포트 8001)가 1,200초 안에 요청을 받지 않아 부하 없이 끝났습니다(v0.7-alpha와 무관한 엔진 재시작 실패). 재시도에서는 스케줄러가 결정을 따라가지 못했습니다. 스케줄러가 결정 한 번에 쓴 시간(<code>request_full_mode_schedule_duration</code>, lock 대기 포함)이 run 끝 기준 호출 855,992번에 평균 4.41 s(시작 24분 뒤 평균 12.5 s)였고, gateway가 스케줄러 응답을 기다리다 시간 초과로 round-robin을 쓴 횟수가 351,944로 미리 정한 멈춤 기준(2,000 초과)을 넘었습니다. 이 run은 v0.7-alpha의 admission 판정이 아니라 결정 비용 때문에 스케줄러가 밀린 상태를 잰 것이므로 점수를 판정에 쓰지 않습니다(기록용 모든 도착 54.20, admitted 79.12, TTFT 99분위 23.18 s). 이 결과가 결정 비용 작업(21절)의 시작입니다.</p>
+<p><b>EXP-182</b>: 결정 비용 두 단계 수정을 켠 arm <code>fsxv07af</code>(스케줄러 <code>scheduler-v07a-r14</code> md5 <code>71705aea</code>, 커밋 <code>1c622b1</code>; gateway는 EXP-181과 같음)로 70B 섞인 trace와 8B 표준을 다시 쟀습니다.</p>
+<p class="cap">표 2. 70B 섞인 trace. 판정은 EXP-182 기록의 "고친 뒤 대 고치기 전(EXP-181 run 2, 다른 세션)".</p>
+<div class="tbl"><table>
+<tr><th>지표</th><th>v0.62 실측 (EXP-181 run 1)</th><th>판정 N, 결정 비용 고치기 전 (EXP-181 run 2)</th><th>판정 N, 결정 비용 고친 뒤 (EXP-182 run 1)</th><th>고친 뒤 대 고치기 전</th></tr>
+<tr><td>모든 도착</td><td class="n">84.80</td><td class="n">86.89</td><td class="n">86.29</td><td>차이 없음</td></tr>
+<tr><td>admitted</td><td class="n">99.98</td><td class="n">99.39</td><td class="n">99.47</td><td>차이 없음</td></tr>
+<tr><td>거절률</td><td class="n">15.00</td><td class="n">12.39</td><td class="n">13.07</td><td>차이 없음</td></tr>
+<tr><td>token goodput (tok/s)</td><td class="n">11,706</td><td class="n">12,282</td><td class="n">12,216</td><td>차이 없음</td></tr>
+<tr><td>chat 모든 도착</td><td class="n">96.90</td><td class="n">96.67</td><td class="n">95.99</td><td>차이 없음</td></tr>
+<tr><td>chat admitted</td><td class="n">99.99</td><td class="n">99.18</td><td class="n">99.27</td><td>차이 없음</td></tr>
+<tr><td>deepresearch 모든 도착</td><td class="n">52.25</td><td class="n">61.46</td><td class="n">61.14</td><td>차이 없음</td></tr>
+<tr><td>swe 모든 도착</td><td class="n">77.73</td><td class="n">79.74</td><td class="n">79.08</td><td>차이 없음</td></tr>
+<tr><td>swe admitted</td><td class="n">99.89</td><td class="n">99.89</td><td class="n">99.98</td><td>차이 없음</td></tr>
+<tr><td>preemption</td><td class="n">25</td><td class="n">88</td><td class="n">76</td><td>(판정하지 않음)</td></tr>
+</table></div>
+<p class="cap">표 3. 8B 표준 budget. v0.62는 8B에서 실측한 적이 없어 v0.61 실측(EXP-178, 두 번)을 나란히 둡니다. "—"는 EXP-182 기록이 EXP-178 기록에서 옮기지 않은 값입니다(값은 EXP-178 기록에 있음).</p>
+<div class="tbl"><table>
+<tr><th>지표</th><th>v0.61 실측 (EXP-178 r1)</th><th>v0.61 실측 (EXP-178 r2)</th><th>판정 N 시뮬레이터 (B8 수정 뒤)</th><th>판정 N 시뮬레이터 (결정 비용 수정 뒤)</th><th>판정 N 실측 (EXP-182 run 2)</th></tr>
+<tr><td>모든 도착</td><td class="n">88.83</td><td class="n">89.53</td><td class="n">81.89</td><td class="n">81.38</td><td class="n">78.80</td></tr>
+<tr><td>admitted</td><td class="n">98.79</td><td class="n">99.28</td><td class="n">99.98</td><td class="n">99.99</td><td class="n">99.68</td></tr>
+<tr><td>거절률</td><td>—</td><td>—</td><td class="n">18.05</td><td class="n">18.57</td><td class="n">20.83</td></tr>
+<tr><td>token goodput (tok/s)</td><td>—</td><td>—</td><td class="n">78,407</td><td class="n">78,006</td><td class="n">76,907</td></tr>
+<tr><td>chat 모든 도착</td><td>—</td><td>—</td><td class="n">88.03</td><td class="n">87.74</td><td class="n">83.12</td></tr>
+<tr><td>deepresearch 모든 도착</td><td>—</td><td>—</td><td class="n">60.68</td><td class="n">60.68</td><td class="n">63.37</td></tr>
+<tr><td>swe 모든 도착</td><td>—</td><td>—</td><td class="n">86.01</td><td class="n">83.57</td><td class="n">82.56</td></tr>
+<tr><td>preemption</td><td>—</td><td>—</td><td class="n">22,334</td><td class="n">21,241</td><td class="n">23,516</td></tr>
+</table></div>
+<p><b>판정</b>: 70B는 결정 시간 평균이 30.1 ms에서 1.08 ms로 줄었고 점수는 모든 지표에서 차이가 없습니다. 8B 표준은 판정 없이 들어가는 요청(gateway round-robin)이 351,944건에서 1건으로 줄어 측정이 성립했고, 모든 도착 78.80은 시뮬레이터(결정 비용 수정 뒤) 81.38보다 2.58점 낮아 문턱 안이며 v0.61 실측보다 약 10점 낮습니다. 결정이 밀린 구간의 TTFT 초과(20,189건)가 시뮬레이터와의 차이 일부로 보이지만 확인하지 않았습니다. 결정 시간이 사전 기준을 넘은 것은 21.4~21.5절입니다.</p>
+
+<h3 id="r-now">17.9 지금 비교 구성의 결과 요약 (2026-12-13)</h3>
+<p>지금 비교 구성(판정 N, B8 수정 뒤)의 시뮬레이터 결과를 일곱 조건으로 모았습니다. 결정 비용 수정(2단계)은 측정한 네 조건 모두에서 점수를 바꾸지 않았으므로(17.7절), 일곱 조건이 다 있는 B8 수정 뒤 run(SIM-15)의 값을 씁니다. 판정은 SIM-15 기록의 "수정 뒤 대 v0.62"입니다.</p>
+<div class="tbl"><table>
+<tr><th>조건</th><th>v0.62 모든 도착</th><th>판정 N 모든 도착</th><th>모든 도착 판정</th><th>v0.62 admitted</th><th>판정 N admitted</th><th>admitted 판정</th></tr>
+<tr><td>70B 섞인 trace</td><td class="n">84.84</td><td class="n">86.93</td><td>차이 없음</td><td class="n">99.97</td><td class="n">99.31</td><td>차이 없음</td></tr>
+<tr><td>70B 자료 조사만</td><td class="n">42.79</td><td class="n">42.47</td><td>차이 없음</td><td class="n">97.72</td><td class="n">100.00</td><td>다르다 (판정 N이 높음)</td></tr>
+<tr><td>70B 대화만 2.5배</td><td class="n">73.17</td><td class="n">75.06</td><td>차이 없음</td><td class="n">99.95</td><td class="n">99.48</td><td>차이 없음</td></tr>
+<tr><td>70B coding agent만</td><td class="n">64.55</td><td class="n">67.89</td><td>차이 없음</td><td class="n">99.68</td><td class="n">99.55</td><td>차이 없음</td></tr>
+<tr><td>8B 표준 budget</td><td class="n">89.95</td><td class="n">81.89</td><td>다르다</td><td class="n">99.93</td><td class="n">99.98</td><td>차이 없음</td></tr>
+<tr><td>8B 절반 budget</td><td class="n">87.59</td><td class="n">80.51</td><td>다르다(잠정)</td><td class="n">99.91</td><td class="n">99.68</td><td>차이 없음</td></tr>
+<tr><td>8B 더 빡빡한 budget</td><td class="n">77.82</td><td class="n">76.21</td><td>차이 없음</td><td class="n">99.92</td><td class="n">99.56</td><td>차이 없음</td></tr>
+</table></div>
+<p class="cap">거절률, token goodput, 클래스별 지표는 17.5절의 표 1·2에 있습니다. 실측은 70B 섞인 trace(EXP-181, 지표마다 v0.62와 차이 없고 deepresearch 모든 도착·거절률만 다름)와 8B 표준(EXP-182, 모든 도착 78.80, v0.62 실측 없음)뿐입니다.</p>
+<ol>
+<li><b>받은 요청은 v0.62만큼 지킵니다.</b> admitted는 일곱 조건 모두 v0.62보다 1점 넘게 낮지 않습니다(ladder95). 2026-12-08의 판정 A·B 구성(70B 섞인 trace admitted 81.46)에서 생긴 문제는 판정 N에서 나타나지 않습니다. ladder100으로는 70B 섞인 trace에서 1.13점 낮아 다르다(잠정)입니다.</li>
+<li><b>모든 도착 기준으로는 70B 네 조건과 8B 더 빡빡한 budget에서 v0.62와 같고, 8B 표준·절반에서 낮습니다.</b> 낮은 몫은 chat과 swe의 모든 도착에서 나옵니다. 70B 섞인 trace와 8B 두 조건에서 deepresearch 모든 도착은 판정 N이 높습니다. 판정 N은 판정 5(사용량 문턱)가 없어 KV를 많이 쓰는 deepresearch를 덜 거절하기 때문으로 보입니다(SIM-16의 잠정 해석과 같은 방향, 직접 잰 것은 아님).</li>
+<li><b>8B에서 남은 차이의 후보</b>: 배치(손실 routing이 클래스를 나누지 못함, C20)는 정렬만 v0.62로 바꿔도 점수가 바뀌지 않아(SIM-16) 정렬 순서로는 설명되지 않습니다. 남은 후보는 판정 5의 몫(KV가 모자란 인스턴스에서 KV를 많이 쓰는 요청을 먼저 거절해 결과적으로 클래스를 가르고 KV를 아끼는 몫; 이것은 도착 순서 원칙 D1과 맞지 않으므로 질문 Q4)과 판정 D의 여유 없음(C6, preemption 22,334회 대 6,236회)입니다. 각 몫은 아직 따로 재지 않았습니다.</li>
+<li><b>결정 비용</b>: 70B에서는 해결됐고, 8B 표준 실측의 고부하 구간에서 재질문이 몰려 평균 결정 시간이 사전 기준을 넘습니다(21절).</li>
+</ol>
 </section>
 
 <section id="concerns">
-<h2>18. 열린 우려 목록 (연구 티켓)</h2>
-<p>v0.7-alpha 검토에서 나온 항목은 연구 티켓으로 옮겨 시뮬레이터 실험으로 하나씩 해결합니다(사용자 지시 2026-12-08). 티켓 파일은 <code>project/issues/</code>, 상태는 각 파일 머리의 값(2026-12-08)입니다. 우려(C)는 결함은 아니지만 결과를 틀어지게 할 수 있어 기억해 둘 모델의 한계나 가정, 결함(B)은 코드가 의도와 다르게 동작하는 곳, 실험(X)은 확인할 측정입니다.</p>
+<h2>18. 우려 목록 (연구 티켓, 2026-12-13 상태)</h2>
+<p>v0.7-alpha 검토와 실험에서 나온 항목은 연구 티켓으로 옮겨 시뮬레이터 실험으로 하나씩 해결합니다(사용자 지시 2026-12-08). 티켓 파일은 <code>project/issues/</code>이고, 아래 상태는 각 파일 머리의 값(2026-12-13 기준)입니다. 우려(C)는 결함은 아니지만 결과를 틀어지게 할 수 있어 기억해 둘 모델의 한계나 가정, 결함(B)은 코드가 의도와 다르게 동작하는 곳, 실험(X)은 확인할 측정, 질문(Q)은 사용자가 정할 물음입니다. 수치는 각 티켓이 가리키는 실험 기록에 있고, 여기서는 이 페이지의 절을 가리킵니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>티켓</th><th>한 줄 뜻</th><th>2026-12-09 이후 알게 된 것, 다음 할 일</th><th>이 페이지</th><th>상태</th></tr></thead>
+<tbody>
+<tr><td class="tid">C3</td><td>첫 토큰 전 대기열 요청의 여유가 0이라 판정 A가 admission을 묶음(②b에서). 기본을 ②a로 바꿔 완화</td><td>SIM-10에서 판정 A를 정한 요청 가운데 첫 토큰 전 대기 요청 0.21 %(기준 10 % 미만)</td><td>2.2, 7절</td><td class="tst"><span class="st st-done">해결</span></td></tr>
+<tr><td class="tid">C4</td><td>진행 토큰 수와 첫 토큰 시각을 엔진 step 번호로 추정해 여유를 크게 잡음</td><td>gateway 보고 경로(report)를 만들었고, 실측 EXP-181·182에서 보고가 흐르고 추정으로 돌아간 경우 0~1건. 코드 기본값은 여전히 estimate</td><td>5.2, 11.5절</td><td class="tst"><span class="st st-done">해결</span></td></tr>
+<tr><td class="tid">C5</td><td>(판정 N 기준으로 다시 적음, 2026-12-12) 판정에서 빼는 기준(필요 속도 &lt; 빈 인스턴스 step)이 경계에서 불연속이고, prefill 지연이 필요 속도에 들어가므로 대기열이 길수록 빠지기 쉬움</td><td>측정하지 않음. 다음: 판정 N trace에서 빠진 요청 수와 그 직전·직후 admission 변화</td><td>6, 11.3절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C6</td><td>판정 D가 기대 KV의 최댓값이라 실제 최댓값을 작게 봄(여유 없음)</td><td>SIM-14: 8B 표준에서 판정 D가 본 최댓값이 용량과 같은 값에 머물고 KV 사용률 96~100 %, preemption이 v0.62보다 많음. 다음: 분위수나 여유 비율(새 매개변수, 사용자 결정)</td><td>10.2절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C7</td><td>한 step의 prefill 토큰을 8,192로 봄(엔진은 8,192 − decode 수)</td><td>변화 없음</td><td>5.4절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C8</td><td>처리 중 요청이 겪는 prefill 지연 D_x를 수명에서 끊거나 생존 확률로 가중하지 않음</td><td>판정 N의 D_x(q)도 같은 정의</td><td>7, 11.1절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C9</td><td>출력 길이 분포의 마지막 격자점을 넘은 요청을 다음 step에 끝나는 것으로 처리</td><td>변화 없음</td><td>5.5절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C10</td><td>routing 손실과 판정 D가 서로 다른 KV pool로 나눔</td><td>2026-12-09 둘 다 물리 KV·물리 용량으로 통일(<code>c73346c</code>). 여유 문제는 C6</td><td>5.9, 10.1절</td><td class="tst"><span class="st st-done">해결</span></td></tr>
+<tr><td class="tid">C11</td><td>같은 세션의 이전 인스턴스를 고르는 동점 규칙이 없음(요청에 세션 id가 없음)</td><td>변화 없음</td><td>12절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C12</td><td>preemption된 요청이 여럿일 때 순서와 다시 계산할 양을 모름</td><td>변화 없음</td><td>5.1절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C13</td><td>궤적 계산 비용이 결정 경로(전역 lock) 안에 있음</td><td>원인(q 없는 궤적을 거의 매 결정 다시 만듦)을 재고 두 단계로 고침. 70B 실측 해결, 8B 표준 실측 고부하 구간에서 재질문이 몰려 평균 304.7 ms(기준 50 ms 미만을 넘음)</td><td>21절</td><td class="tst"><span class="st st-wip">작업중</span></td></tr>
+<tr><td class="tid">C14</td><td>실측 arm 검증 스크립트(<code>set_scheduler_profiling.py</code>)에 v0.7-alpha 플래그가 없음</td><td>플래그와 기동 줄 검사를 더함(이 저장소 <code>3e362b9</code>, <code>6b5aecd</code>), EXP-181·182에서 확인</td><td>13절</td><td class="tst"><span class="st st-done">해결</span></td></tr>
+<tr><td class="tid">C15</td><td>(판정 N 기준으로 다시 적음, 2026-12-12) 늦은 요청 하나 또는 여유가 쌓인 지연보다 작은 요청 하나가 인스턴스를 닫으므로 인스턴스가 짧은 간격으로 열리고 닫힐 수 있음</td><td>측정하지 않음. 다음: 인스턴스별 열림·닫힘 전환 빈도(SIM-15 70B trace에 자료 있음)</td><td>8, 11.3절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C16</td><td>빈 인스턴스에서는 판정선 비용이 0이라 모든 클래스가 먼저 몰려 클래스가 섞일 수 있음</td><td>SIM-10에서 처음 1초에만 나타남</td><td>12절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C17</td><td>대기·거절 경로(canWait, missesOwnBudget)가 v0.62의 추정값을 그대로 씀</td><td>변화 없음. 판정 N 구성도 같은 경로</td><td>4, 9, 15절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C18</td><td>판정 A·B를 나눠 prefill 유입 속도를 제한하는 판정이 없음</td><td>판정 M을 거쳐 판정 N으로 합침. 판정 N을 채택하지 않으면 다시 엶</td><td>1.4, 11절, 20절</td><td class="tst"><span class="st st-done">해결</span></td></tr>
+<tr><td class="tid">C19</td><td>뒤처진 요청이 따라잡는 데 필요한 속도가 판정선에 없고, 판정에서 빼는 기준이 너무 넓음</td><td>판정 N에 필요 속도와 "빈 인스턴스 step" 제외 기준이 들어감. 구할 수 있는 늦은 요청이 있는 인스턴스로 보낸 비율 판정 M 55.76 %, 판정 N 0.67 %(B8 수정 뒤)</td><td>11.1, 11.3절</td><td class="tst"><span class="st st-done">해결</span></td></tr>
+<tr><td class="tid">C20</td><td>판정선 비용이 빡빡한 요청 → 느슨한 인스턴스 방향만 막아 느슨한 요청은 자기 클래스 쪽으로 모이지 않음</td><td>8B에서 deepresearch가 모든 인스턴스로 감(SIM-14). 정렬만 v0.62로 바꿔도 점수 변화 없음(SIM-16). 다음: 기회 비용을 넣는 안과 같은 클래스 수를 첫 정렬 기준으로 두는 안 비교</td><td>12.1, 12.2절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C21</td><td>routing 손실에 인스턴스가 얼마나 밀려 있는지(대기 prefill, 처리 중 요청의 여유)가 없어 prefix hit 때문에 밀린 인스턴스로 감</td><td>변화 없음</td><td>12.1절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">C22</td><td>판정 N 조건 1이 q에게 이미 쌓인 prefill 대기열의 지연까지 책임지게 함</td><td>B8 수정 뒤 70B 섞인 trace에서 판정 N 거절의 69.2 %가 이 경우. 의도한 보수성인지 과한 거절인지 사용자가 정함</td><td>11.3절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">B7</td><td>엔진 상태 보고가 실행 순서에 들어간 마지막 prompt chunk를 대기 prefill로 보여 주지 않음(실측 Llumnix + vLLM에도 있음)</td><td>v0.7-alpha report 모드는 <code>4ed328e</code>로 고침. v0.62에 대한 영향 크기는 따로 정할 일로 남음</td><td>5.3, 16.4절</td><td class="tst"><span class="st st-done">해결</span></td></tr>
+<tr><td class="tid">B8</td><td>report 모드에서 이미 끝난 요청이 다음 엔진 상태까지 "시작하지 않은 대기 요청"으로 읽혀 인스턴스를 막음</td><td><code>41665e7</code>로 고침. 이미 끝난 요청이 거절을 정한 경우 216,385건에서 0건(SIM-15)</td><td>5.8절</td><td class="tst"><span class="st st-done">해결</span></td></tr>
+<tr><td class="tid">X2</td><td>그림자 run에서 새 판정의 추정과 BLIS의 실제 요청 상태를 나란히 기록하는 실험</td><td>2026-12-09 사용자 결정으로 그림자 run을 그만두고 수정본을 바로 돌리기로 해 닫음. 자료는 SIM-10(실제 상태 기록), SIM-13(결정 trace)</td><td>17절</td><td class="tst"><span class="st st-done">해결</span></td></tr>
+<tr><td class="tid">Q4</td><td>8B에서 v0.62가 앞서는 몫 가운데 판정 5(사용량 문턱)의 클래스 차별이 얼마이고, 도착 순서 원칙(D1)과 어떻게 맞출까</td><td>SIM-16 뒤에도 남은 후보. 남은 차이를 D1을 지키는 대가로 받아들일지, 차별이 아닌 방식(예: 자원 사용 기준 공정성)으로 되찾을지 사용자와 정함</td><td>17.9절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+<tr><td class="tid">Q5</td><td>리비전의 주 채점 규칙을 ladder95로 둘지 ladder100으로 바꿀지</td><td>70B 섞인 trace에서 판정 N의 admitted가 ladder95로는 v0.62와 차이 없음, ladder100으로는 1.13점 낮음. 사용자가 정함</td><td>2절, 17.5절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
+</tbody></table></div>
+<p class="cap">관련된 이전 티켓: C1(받은 뒤 자라는 KV를 세지 않음; 판정 D가 다루려는 것, 열림), B4(결정 비용이 함대 크기의 제곱으로 늚; C13과 관련), B6(prompt 전체가 prefix hit이면 첫 토큰 추정이 0; 판정 C에서는 생기지 않음), Q3(h의 역할), D1(도착 순서 admission), D2(capacity 비용 routing), D3(이 버전의 구현 명세, 작업중).</p>
+<details>
+<summary>2026-12-08판의 표 (기록, 그때의 상태와 검토 항목 번호)</summary>
 <div class="tbl"><table>
 <thead><tr><th>티켓</th><th>한 줄 뜻</th><th>검토 항목</th><th>이 페이지</th><th>상태</th></tr></thead>
 <tbody>
@@ -853,10 +1413,27 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <tr><td class="tid">X2</td><td>그림자 run에서 새 판정의 추정과 BLIS의 실제 요청 상태(만든 토큰 수, 첫 토큰 시각, 대기열 위치, preemption)를 나란히 기록하는 실험. SIM-10 1단계가 이것</td><td>6 나머지, 16, 19 / D-13</td><td>17절</td><td class="tst"><span class="st st-open">열림</span></td></tr>
 </tbody></table></div>
 <p class="cap">"검토 항목"의 숫자는 검토 기록 1절의 지적 번호, D-n은 검토 기록 2절의 결정 항목 번호입니다. 관련된 이전 티켓: C1(받은 뒤 자라는 KV를 세지 않음; 판정 D가 다루려는 것), B4(결정 비용이 함대 크기의 제곱으로 늚; C13과 관련), B6(prompt 전체가 prefix hit이면 첫 토큰 추정이 0; 판정 C에서는 생기지 않음), Q3(h의 역할), D1(도착 순서 admission), D2(capacity 비용 routing).</p>
+</details>
 </section>
 
 <section id="todo">
-<h2>19. 실험 계획에서 아직 하지 않은 것</h2>
+<h2>19. 할 일 (2026-12-13)</h2>
+<p>연구 티켓(18절)과 실험 기록의 "다음 할 일"에서 모은 것입니다. 순서는 지금 막고 있는 정도의 순서이고, 사용자가 정한 우선순위는 아닙니다.</p>
+<ol>
+<li><b>결정 비용의 남은 부분(C13, 작업중)</b>: 8B 표준 실측의 고부하 구간에서 gateway가 받지 못한 요청을 500 ms마다 다시 묻고, 재질문마다 거의 바뀌지 않은 정보로 판정을 처음부터 다시 합니다. 방향은 "새 정보가 왔을 때만 다시 판정한다"이고, 다른 선택지로 엔진 상태를 50 ms마다 당기고 q 없는 궤적을 결정 lock 밖에서 인스턴스별로 병렬로 다시 만드는 안, 결정 동시 처리가 있습니다(21.5절). 아직 구현하거나 재지 않았습니다.</li>
+<li><b>배치(C20)</b>: 손실 routing이 클래스를 나누지 못합니다. 정렬만 v0.62로 바꾸는 것으로는 점수가 바뀌지 않았으므로(SIM-16), 측정한 도착 구성으로 기회 비용을 넣는 안과 같은 클래스 수를 첫 정렬 기준으로 두는 안을 비교합니다.</li>
+<li><b>판정 D의 여유(C6)</b>: 기댓값 대신 분위수 또는 여유 비율. 새 매개변수라 사용자 결정이 필요합니다(10.2절).</li>
+<li><b>판정 5의 몫과 도착 순서 원칙(Q4)</b>: 8B에서 v0.62와 남은 차이 가운데 판정 5가 KV를 많이 쓰는 요청을 먼저 거절하던 몫이 얼마인지 재고, 그것을 D1을 지키는 대가로 받아들일지 차별이 아닌 방식으로 되찾을지 사용자와 정합니다.</li>
+<li><b>판정 N 조건 1의 비교 대상(C22)</b>: 대기열 지연 전체를 q에게 책임지게 하는 것이 의도한 보수성인지 과한 거절인지 사용자와 정합니다(11.3절).</li>
+<li><b>주 채점 규칙(Q5)</b>: ladder95와 ladder100 가운데 무엇을 리비전의 주 규칙으로 쓸지 사용자가 정합니다. 정해지면 판정 문턱, 대시보드, <code>project/evidence.md</code>에 반영합니다.</li>
+<li><b>판정 N 기준으로 다시 적은 두 우려의 측정(C15, C5)</b>: 인스턴스별 열림·닫힘 전환 빈도, 제외 기준에 걸린 요청 수와 그 직전·직후의 admission 변화. SIM-15 70B trace의 기존 자료로 할 수 있습니다.</li>
+<li><b>8B 실측 비교</b>: v0.62는 8B에서 실측한 적이 없고(v0.61 실측뿐), 판정 N의 8B 실측(EXP-182)은 결정 시간이 사전 기준을 넘은 상태의 값입니다. 결정 비용을 끝낸 뒤 v0.62와 같은 세션에서 다시 잽니다.</li>
+<li><b>틀린 출력 길이 분포에 대한 민감도 실험</b>: 궤적은 클래스별 정적 분포에 기댑니다. 이 실험은 설계를 확정한 뒤에 하기로 사용자가 미뤘습니다(2026-12-05).</li>
+<li><b>비교 모드 정리</b>: 지금 코드에는 여유 사용 모드 여섯, step 시간 모드 둘, 결정 비용 모드 둘이 있고 기본값은 2026-12-08 구성입니다. v0.7-alpha를 채택하기 전에 어느 조합을 v0.7-alpha로 부를지 사용자가 정하고, 쓰지 않는 모드를 정리하고, 버전 문서(<code>project/versions/fluidserve-v0.7-alpha.md</code>, 지금 2026-12-07 상태)와 D3를 고칩니다.</li>
+<li><b>그 밖에 남은 것</b>: 대기·거절 경로가 v0.62의 추정을 쓰는 것(C17), B7이 v0.62에 주는 영향 크기, 수치를 <code>project/evidence.md</code>에 새 절로 옮기는 것(채택 뒤).</li>
+</ol>
+<details>
+<summary>2026-12-08판 목록 (기록: SIM-10 계획에서 그때 하지 않은 것)</summary>
 <p>SIM-10 기록의 계획 가운데 2026-12-08 기준으로 아직 돌리지 않았거나 계산하지 않은 것입니다.</p>
 <ul>
 <li><b>2단계의 나머지 run</b>: <code>sim10d</code>를 SIM-09의 일곱 조건 전부(70B 섞인 trace, 70B 대화만·coding agent만·자료 조사만, 8B 표준·절반·더 빡빡한 budget)에서. 지금은 70B 섞인 trace 하나(<code>sim10d1</code>)뿐입니다. <code>sim10dv</code>(routing만 v0.62 정렬, routing의 몫), <code>sim10dx</code>(진행 정보 출처만 estimate)도 아직입니다.</li>
@@ -867,10 +1444,12 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <li><b>기록</b>: 수치를 <code>project/evidence.md</code>에 새 절로 옮기고 우려 티켓마다 결론을 적습니다.</li>
 <li><b>실측 전 필요한 것</b>: C14(arm 검증 스크립트), gateway <code>--notify-progress</code> 배포, 두 파드의 시계 차이 처리(검토 9.3 항목 3), 새 simhost의 실측 입력 identity 확인(검토 9.3 항목 4). GPU 사용은 사용자 허락 뒤입니다.</li>
 </ul>
+</details>
 </section>
 
 <section id="diagnosis">
-<h2>20. SIM-10에서 드러난 문제와 원인</h2>
+<h2>20. SIM-10에서 드러난 문제와 원인 (2026-12-08 진단 기록)</h2>
+<div class="note"><b>이 절의 위치</b>: 2026-12-08~09의 진단을 그대로 둔 기록입니다. 대상은 판정 A·B 구성(6~8절)이고, 행 번호와 지표 이름은 그때의 것입니다. 이 진단에서 판정 M과 판정 N(11절), 물리 KV 판정 D(10.1절)가 나왔고, 20.5절의 후보들이 그 뒤 어떻게 됐는지는 20.6절에 적었습니다.</div>
 <p><b>묻는 것</b>: 사용자가 결과에서 본 두 가지입니다. (1) v0.7-alpha(<code>sim10d1</code>)에서 받은 요청의 ladder95 성공률(admitted)이 v0.62보다 낮은 이유, (2) 인스턴스별 클래스 구성을 보면 거의 언제나 모든 인스턴스에 세 클래스가 다 있어 클래스 분리가 거의 일어나지 않는 이유. 그리고 이 둘이 이 버전을 계획하고 구현할 때 적어 둔 우려(18절의 연구 티켓)와 어떻게 이어지는지, 예상하지 못한 동작이 있는지를 함께 봅니다.</p>
 <p><b>어떻게 조사했나</b>: 조사자 넷이 각각 한 질문을 맡았습니다(놓친 요청이 어디서 시간을 잃었나 / 클래스 분리가 왜 없어졌나 / KV와 preemption / 계획한 우려와 예상 밖 동작). 그 뒤 검증자 하나가 조사자의 수치를 다시 쓰지 않고 같은 입력에서 다시 계산해 주장마다 확인·부분 확인·기각을 정했습니다. 이 절의 수치는 검증자가 다시 계산했거나 확인한 값이고, 그렇지 않은 것은 "미검증"이라고 따로 적습니다. 입력은 모두 기존 출력이며 시뮬레이터를 다시 돌리지 않았습니다.</p>
 <ul>
@@ -1067,24 +1646,147 @@ KV 사용량  (두 곳 같음): 2,200 × 21 / 584,928 ≈ 0.079 인스턴스·ms
 <tr><td>3</td><td>클래스 분리 둘째 요인</td><td>계획에 있던 <code>sim10dv</code>(<code>--fluidserve-traj-routing v062</code>, routing만 v0.62 정렬)로 routing의 몫을 잼. 후보 1 뒤에도 과부하가 아닌 구간에서 분리가 회복되지 않으면, 같은 클래스 수를 첫째 정렬 기준으로 두고 손실은 동점일 때만 쓰는 안</td><td><code>sim10dv</code> 1회, 그 뒤 필요하면 정렬 변경 arm</td></tr>
 </tbody></table></div>
 <p>모든 실험에서 보는 지표: admitted, 모든 도착, 거절률, 클래스별 admitted·모든 도착·거절률, preemption, 평가당 늦은 요청 수, 판정별 거절 수, 5분 창별 chat 비율 표준편차. 결정론 1회 run이므로 반복 범위가 아니라 SIM-10 계획의 문턱(17절)으로 지표마다 판정합니다. 여기의 결론은 70B × 4대, 섞인 한 시간 trace 한 조건의 것이고 다른 조건(SIM-09의 나머지 여섯 조건, 8B)으로 일반화하지 않습니다.</p>
+
+<h3 id="dg-after">20.6 그 뒤 후보들은 어떻게 됐나 (2026-12-13 덧붙임)</h3>
+<div class="tbl"><table>
+<thead><tr><th>후보</th><th>실제로 한 것</th><th>결과</th></tr></thead>
+<tbody>
+<tr><td>1a (<code>all</code>, <code>none</code> 모드)</td><td>돌리지 않음. 사용자와의 대화(2026-12-09)에서 판정 A·B를 하나로 합치기로 해 판정 M을 새로 만듦(연구 티켓 C18)</td><td>판정 M은 swe admitted를 고쳤지만 chat admitted가 더 낮아짐(17.3절). 실행 전에 적은 반증 조건에 걸려 "원인 1·3이 주원인"이라는 해석은 판정 M만으로는 지지되지 않음</td></tr>
+<tr><td>1b (늦은 요청이 있는 인스턴스에서 추가 prefill 허용 0)</td><td>판정 N의 조건 1이 같은 생각을 요청마다 적용: 여유가 음수인 요청에게 q는 지연을 더할 수 없음. 다만 "늦음"의 기준이 "구할 수 없을 만큼 늦음"으로 좁혀짐(C19)</td><td>70B 섞인 trace에서 admitted 99.49(B8 수정 전), 99.31(수정 뒤), v0.62와 차이 없음(17.4, 17.5절)</td></tr>
+<tr><td>2 (자랄 KV를 세는 stock 판정, pool 정의 통일)</td><td>pool 정의를 물리 KV로 통일(<code>c73346c</code>, C10). stock 판정에 자랄 KV를 더하는 것과 상한·분위수는 하지 않음</td><td>70B 섞인 trace의 preemption이 1,546회에서 84~214회(SIM-11~17의 run들)로 줄었지만, 8B 표준에서는 판정 D가 여유 없이 받아 v0.62보다 많음(10.2절, C6)</td></tr>
+<tr><td>3 (<code>sim10dv</code>, routing만 v0.62 정렬)</td><td>판정 A·B 구성으로는 돌리지 않고, 판정 N 구성에서 SIM-16으로 함</td><td>네 조건 모두 점수 변화 없음, deepresearch는 여전히 모든 인스턴스로 감(12.2절)</td></tr>
+</tbody></table></div>
+<p><b>진단의 어느 부분이 맞았나</b>: "prefill이 들어오는 빈도를 제한하는 판정이 없다"(원인 1)와 "뒤처진 요청을 판정이 보호하지 않는다"는 판정 N으로 고쳐졌고 admitted가 v0.62 수준으로 돌아왔으므로 지지됩니다. 다만 판정 M에서 드러난 둘째 원인, 즉 "앞으로 빨라질 몫과 뒤처짐을 남은 수명 전체의 평균으로 나눠 미리 쓰는 것"(11.4절)은 이 진단이 보지 못한 것이었습니다. 또 진단 뒤에 찾은 결함 B8(5.8절)은 판정 A·B 구성에서는 드러나지 않았는데, 그 구성의 늦은 요청 제외가 여유가 크게 음수인 요청을 판정에서 뺐기 때문으로 보입니다(확인하지 않음).</p>
+</section>
+
+<section id="cost">
+<h2>21. 결정 비용 (연구 티켓 C13, 작업중): 정보 주기, 원인, 두 단계 수정, 남은 문제</h2>
+<p><b>문제</b>: 실측 EXP-181에서 스케줄러가 결정 한 번에 쓴 시간(<code>request_full_mode_schedule_duration</code>, lock 대기 포함)이 70B 섞인 trace에서 v0.62 평균 0.35 ms, 판정 N 평균 30.1 ms였고, 요청이 초당 약 171건 오는 8B 표준에서는 판정 N이 결정을 따라가지 못해 평균 4.41 s, gateway의 시간 초과 round-robin 351,944건으로 측정이 무효였습니다(17.8절). 시뮬레이터는 정책 계산 시간을 재기만 하고 시뮬레이션 안의 지연에 더하지 않으므로(<code>BLIS_ZERO_HOST_OVERHEADS=1</code>) 이것을 보이지 못했습니다. 사용자 지시(2026-12-13): "스케줄링 오버헤드부터 해결해봐 … 면밀히 검토해서 효율적으로 엔지니어링적인 방식으로 고쳐봐. 이부분도 일종의 컨셉이 있으면 좋긴 해. 그리고 scalable해야해." 기록은 SIM-17(시뮬레이터)과 EXP-182(실측)이고, 행 번호는 커밋 <code>1c622b1</code> 기준입니다.</p>
+
+<h3 id="c-cycle">21.1 정보가 오는 주기와 결정이 처리되는 방식</h3>
+<p>결정 비용은 "결정 한 번의 계산량 × 결정 호출의 빈도"이고, 계산량은 "무엇을 언제 다시 계산하는가"가 정합니다. 그래서 먼저 scheduler가 받는 정보가 각각 얼마나 자주 오는지를 정리합니다.</p>
+<div class="tbl"><table>
+<tr><th>정보</th><th>보내는 쪽 → 받는 쪽</th><th>주기 또는 시점</th><th>근거</th></tr>
+<tr><td>엔진 상태(대기 prefill, running batch, KV, step 번호)</td><td>엔진 옆의 llumlet → Redis의 CMS</td><td>기본 40 ms마다 씀</td><td><code>python/llumnix/llumnix/envs.py</code> 11행 <code>LLUMNIX_STATUS_PUSH_INTERVAL = 0.04</code></td></tr>
+<tr><td>같은 엔진 상태</td><td>CMS → scheduler(당겨 옴)</td><td>우리 배포 500 ms마다. 컴파일된 기본값은 50 ms</td><td><code>--cms-pull-status-interval-ms</code>: 배포 인자 500, <code>pkg/consts/consts.go</code> 183행 기본 50</td></tr>
+<tr><td>요청별 진행(첫 토큰 시각, 누적 토큰 수)</td><td>gateway → scheduler <code>/progress</code></td><td>첫 토큰은 그 순간 하나씩, 그 뒤 100 ms마다 토큰 수가 바뀐 요청을 모아서</td><td>gateway <code>--notify-progress</code>, <code>--progress-report-interval</code> 100ms(5.2절)</td></tr>
+<tr><td>요청 완료</td><td>gateway → scheduler <code>/complete</code></td><td>끝나는 순간</td><td>v0.5부터의 완료 통지</td></tr>
+<tr><td>대기(pend)한 요청의 재질문</td><td>gateway → scheduler(결정 호출)</td><td>500 ms마다, 최대 35 s</td><td>우리 arm의 <code>--wait-scheduling-retry-interval 500ms</code>, <code>--wait-scheduling-timeout 35000ms</code>(<code>set_scheduler_profiling.py</code> 518~519행; 컴파일 기본 1000ms, 5000ms)</td></tr>
+<tr><td>결정 처리</td><td>scheduler 안</td><td>한 번에 하나씩, 하나의 lock 아래</td><td><code>--allow-concurrent-scheduling</code> 기본 false(<code>pkg/consts/consts.go</code> 215행). 실측 결정 시간에는 lock 대기가 들어감</td></tr>
+</table></div>
+<p>결정을 한 번에 하나씩 처리하므로 "초당 결정 호출 수 × 결정 하나의 시간"이 1초를 넘으면 대기가 끝없이 쌓입니다. 결정 호출에는 새 도착뿐 아니라 대기 요청의 재질문이 들어가므로, 거절과 대기가 많은 고부하 구간일수록 호출이 많아집니다. 8B 표준 실측에서 결정 호출은 초당 약 201번(EXP-181, 재질문 포함)이었고, EXP-182의 8B 표준 run 전체에서는 호출 1,571,934번이 도착 615,228건의 2.6배였습니다.</p>
+
+<h3 id="c-cause">21.2 원인: q 없는 궤적을 거의 매 결정, 모든 인스턴스에 대해 처음부터 다시 만듦</h3>
+<p>정책 host에 결정을 바꾸지 않는 CPU 프로파일 옵션(<code>SIMHOST_CPUPROFILE</code>, 커밋 <code>37522a5</code>)을 넣고, B8 수정 뒤 판정 N을 8B 표준에서 처음 1,200초(wall) 동안 프로파일했습니다(SIM-17 1단계). CPU 표본 합은 1,653 s(평균 1.4코어)이고, 결정 경로(<code>DispatchPolicy.Schedule</code>)는 955 s입니다.</p>
+<div class="tbl"><table>
+<tr><th>함수</th><th>누적 CPU (s)</th><th>결정 경로 가운데 비율</th></tr>
+<tr><td><code>trajBaseOf</code> (q 없는 궤적 다시 만들기)</td><td class="n">827</td><td class="n">87 %</td></tr>
+<tr><td>그 안의 <code>buildTrajectory</code></td><td class="n">723</td><td class="n">76 %</td></tr>
+<tr><td>그 안의 <code>contribute</code> (요청 × 칸마다 생존 확률)</td><td class="n">633</td><td class="n">66 %</td></tr>
+<tr><td>그 안의 <code>buildClasses</code></td><td class="n">83</td><td class="n">9 %</td></tr>
+<tr><td>그 안의 <code>trajInputFor</code> (요청별 진행 정보, 지표 조회)</td><td class="n">101</td><td class="n">11 %</td></tr>
+<tr><td>후보마다의 판정 <code>judgeTrajectory</code></td><td class="n">87</td><td class="n">9 %</td></tr>
+<tr><td>GC 표시 작업 (별도 스레드, 할당 때문)</td><td class="n">597</td><td>(결정 경로 밖)</td></tr>
+</table></div>
+<p><b>왜 그렇게 자주 다시 만들었나</b>(<code>fluidserve_traj_status.go</code> 머리말 11~26행): (1) report 모드에서 진행 기록의 버전은 프로세스 전체에 <b>하나</b>입니다. 어느 요청이든 첫 토큰·토큰 수 보고나 완료가 오면(초당 수백 번) 버전이 바뀌고, 모든 인스턴스의 캐시된 q 없는 궤적이 버려졌습니다(<code>trajBaseOf</code> 2641~2665행). (2) 배치가 일어나면 flux의 캐시 키에 들어가는 장부의 배치 버전이 바뀌어 그 인스턴스의 flux가 새로 만들어지고, 새 flux마다 궤적을 새로 만들었습니다. 만드는 비용은 요청 수 × 칸 수(약 750)에 비례하며, 마이크로벤치에서 요청 100 / 300 / 1,000개일 때 1.6 / 5.3 / 13 ms였습니다. 그래서 재구성 빈도가 엔진 상태 주기(인스턴스당 초당 2번)가 아니라 결정과 진행 보고의 빈도를 따라갔습니다.</p>
+<p>분석 에이전트 둘(결정 경로 분해, 해결안 비교)의 결론도 같았습니다: 결정이 읽는 모든 값은 q를 넣은 궤적을 만들지 않고 "q 없는 궤적 + q 자신의 몫"으로 정확히 계산할 수 있고, 남는 문제는 q 없는 궤적을 너무 자주 다시 만드는 것입니다.</p>
+
+<h3 id="c-fix">21.3 개념과 두 단계 수정</h3>
+<div class="tagrule"><b>개념</b>: 인스턴스의 느리게 변하는 구조(누가 대기열 어디에 있고, 각자의 KV 곡선과 생존 곡선이 어떤지)는 그 인스턴스의 엔진 상태가 올 때만 계산하고, 결정은 그 위에 새 요청 q의 몫만 더해 봅니다. 그래서 무거운 예측은 엔진 상태 주기에 묶이고, 결정 하나의 계산은 요청 수에 대해 거의 선형인 작은 양이 됩니다(SIM-17 기록의 문장을 옮김).</div>
+<p class="cap">SIM-17이 비교한 해결안(실행 전에 정함): 결정 동시 처리(코어 수만큼 빨라지지만 일의 양은 그대로이고, 같은 여유를 두 결정이 동시에 받는 문제와 Llumnix 코드의 경쟁이 있어 지금은 하지 않음), A안 빠른 후보 판정(구현, 1단계), B안 엔진 상태 주기 재구성(구현, 2단계), 재구성을 상태 수신 경로에서 인스턴스별로 병렬로(B안 뒤의 다음 단계, 인스턴스가 수십 대일 때 필요), q 없는 궤적의 증분 갱신(진행 보고마다 바뀌는 값이 많아 이득이 B안보다 작음), 격자를 성기게(모든 판정이 바뀌어 하지 않음), gateway 재질문 줄이기(대기 요청의 TTFT가 늘어 하지 않음).</p>
+<h4>1단계: 빠른 후보 판정 <code>--fluidserve-traj-fast on</code> (커밋 <code>d7f3caf</code>)</h4>
+<p>판정 N에서 결정이 읽는 값은 모두 "q 없는 궤적 + q의 몫"으로 계산됩니다(<code>fluidserve_traj_fast.go</code> 머리말 14~57행).</p>
+<ul>
+<li>q는 모든 resident 뒤에 붙으므로 어느 resident의 entry step, decode 행, 생존 확률도 바뀌지 않습니다. 그래서 resident의 R_x는 q가 있든 없든 같고, q 없는 궤적마다 한 번만 더합니다.</li>
+<li>q를 넣은 f_now는 q 없는 구성의 합에 q의 항을 더한 값입니다(<code>fNow</code>가 q를 마지막에 더함).</li>
+<li>prefill 추가 시간은 q의 첫 토큰이 대기열의 마지막 부분 chunk와 같이 실리는 step부터만 바뀝니다. 그 step들만 다시 계산하고, D의 suffix 합을 같은 순서로 다시 접어 D_x(q)가 같은 부동소수점 값이 됩니다.</li>
+<li>판정 D의 최댓값과 routing 손실의 KV 항은 q가 닿는 칸(q의 prefill 칸과 decode 행)만 보면 되고, 나머지는 q 없는 궤적의 칸별 suffix 최댓값을 미리 계산해 둡니다.</li>
+</ul>
+<p>결과는 근사가 아니라 <b>비트 단위로 같습니다</b>. 모든 부동소수점 식을 느린 경로와 같은 피연산자, 같은 순서로 계산하기 때문입니다. 무작위 6,000 사례에서 불일치 0, 후보 하나의 계산은 요청 100개일 때 135 µs에서 11 µs, 300개일 때 264 µs에서 17.5 µs, 1,000개일 때 705 µs에서 43.5 µs로 줄었습니다. <code>verify</code> 값은 두 계산을 모두 하고 느린 쪽 판정을 쓰며 다른 필드를 셉니다. 다른 여유 사용 모드와 결정 trace를 켠 결정은 느린 경로를 씁니다. 70B 섞인 trace에서 정책 결정 기록의 md5가 B8 수정 뒤 판정 N run, 프로파일 run, 1단계 run 셋 모두 <code>2e980cf8…</code>로 같았습니다. 하지만 결정 시간 합계는 1,372.6 s에서 950.9 s로 약 31 %만 줄었습니다. 남은 대부분이 q 없는 궤적의 재구성이었기 때문입니다.</p>
+<h4>2단계: 엔진 상태 주기 재구성 <code>--fluidserve-traj-base-refresh status</code> (커밋 <code>1c622b1</code>)</h4>
+<p>q 없는 궤적을 두 부분과 결정마다 다시 읽는 값으로 나눕니다(<code>fluidserve_traj_status.go</code> 머리말 28~89행).</p>
+<ol>
+<li><b>몸통(core)</b>: 마지막 엔진 상태가 보고한 요청들의 궤적입니다. 그 인스턴스의 엔진 상태(StepId 또는 상태 시각)나 인스턴스 수가 바뀔 때, 또는 처음 쓸 때만 처음부터 다시 만듭니다(<code>trajBaseStatus</code> 182~233행; 지표 <code>traj_base_builds_total{cause = status, instances, first}</code>).</li>
+<li><b>꼬리(tail)</b>: 마지막 엔진 상태 뒤에 배치한 요청들입니다. 대기열 순서상 엔진이 가진 모든 요청 뒤에 오므로, 다시 만들 때와 똑같은 자리에 몸통 뒤로 덧붙입니다(<code>promote</code> 566행: 새 요청 q를 더할 때 계산하는 것을 영구히 반영; 지표 <code>traj_base_promotions_total</code>). 덧붙인 요청이 첫 토큰을 냈다는 보고가 오거나(대기열에서 decode batch로 옮김) 완료 통지가 오면(궤적에서 뺌) 꼬리만 다시 계산합니다(<code>trajReplay</code> 375행; 지표 <code>traj_base_tail_rebuilds_total</code>).</li>
+<li><b>결정마다 다시 읽는 값</b>: 판정 대상 resident마다의 여유와 완료 통지 여부입니다. 진행 기록과 완료 기록을 lock 한 번씩으로 읽어 빠른 판정에 넘기고, 공유된 궤적은 건드리지 않습니다(<code>trajLiveFor</code> 721행). 완료 통지가 온 요청은 판정에서 뺍니다(5.8절의 B8과 같은 경우). <b>여유는 낡지 않습니다</b>. 결정 시각에 진행 보고에서 다시 계산하기 때문입니다.</li>
+</ol>
+<p><b>다음 엔진 상태까지 최대 한 상태 주기(500 ms) 낡을 수 있는 것</b>(머리말 61~89행): 엔진 상태가 보고한 요청의 자리(대기·preemption·엔진에서 prefill 중·decode 중), 들어갈 step, decode 행(만들 때의 j에서 시작한 생존 곡선), KV, 엔진의 대기 prefill 수치에서의 몫. 상태 시점에 대기 중이었다가 그 뒤 첫 토큰이 보고된 요청은 다음 상태까지 대기 중으로 남습니다. 엔진 상태가 보고한 요청이 끝나면 판정에서는 빠지지만 그 요청의 decode 부하와 KV는 다음 재구성까지 곡선과 f_now에 남습니다(보수적인 방향). 꼬리의 시작한 요청은 첫 보고의 j를 유지합니다. step 시간 계수(인스턴스별 보정 계수 corr)는 만들 때 읽은 값입니다. 다시 만드는 것과 다른 점이 하나 있습니다. 끝난 꼬리 요청은 궤적에서 빠지는데, 같은 flux에서 다시 만들면 CMS local account가 다음 상태까지 그 요청을 들고 있어 prompt 전체가 대기열에 남습니다.</p>
+<p><b>규모가 커질 때</b>: 재구성 일은 도착률이나 결정률이 아니라 "엔진 상태 주기 × 인스턴스 수 × 요청 수 × 칸 수"를 따르고, 결정 하나의 일은 여유 다시 읽기 O(요청 수)와 후보마다 빠른 판정 O(요청 수 + q의 칸 수 × 클래스 수)이며, 꼬리가 바뀐 경우에만 O(꼬리 × 칸 × 클래스)가 더해집니다. 이 모드는 <code>--fluidserve-traj-fast on</code>(또는 verify)과 slack-now를 요구합니다(<code>normaliseTrajConfig</code> 282~303행).</p>
+<p><b>시험</b>: 무작위 1,500 사례에서 덧붙인 궤적이 같은 요청을 넣어 처음부터 만든 궤적과 상대 오차 1e-9 안에서 같고, B8 회귀 시험, 결정 경로, 설정 검사를 통과했습니다. 벤치마크(인스턴스 8대 × 요청 300개, 초당 결정 200번)에서 결정 하나가 6.86 ms에서 0.566 ms로, 결정당 재구성 수가 8.0에서 0.088로 줄었습니다. 인스턴스 32대 × 요청 1,000개에서는 26.7 ms에서 5.38 ms였지만, 이 합성 부하는 모든 후보가 속도 조건에서 거절되는 영역이라 대표성이 낮습니다.</p>
+
+<h3 id="c-res">21.4 결과</h3>
+<p class="cap">표 1. 시뮬레이터의 정책 결정 시간(ms). 시뮬레이터 host 안에서 정책 <code>Schedule</code> 호출 하나만 잰 wall time이고 RPC와 lock 대기는 없습니다. 열: v0.62(SIM-09), 판정 N B8 수정 뒤(SIM-15, 결정 비용 수정 전), 2단계 수정 뒤(SIM-17). 70B 단일 클래스 셋은 2단계 수정으로 돌리지 않았습니다.</p>
+<div class="tbl"><table>
+<tr><th>조건</th><th>v0.62 p50</th><th>v0.62 p99</th><th>수정 전 p50</th><th>수정 전 p99</th><th>2단계 수정 뒤 p50</th><th>2단계 수정 뒤 p99</th></tr>
+<tr><td>70B 섞인 trace</td><td class="n">0.080</td><td class="n">0.659</td><td class="n">2.553</td><td class="n">19.644</td><td class="n">0.280</td><td class="n">9.036</td></tr>
+<tr><td>8B 표준 budget</td><td class="n">0.125</td><td class="n">1.116</td><td class="n">5.225</td><td class="n">71.821</td><td class="n">0.573</td><td class="n">2.574</td></tr>
+<tr><td>8B 절반 budget</td><td class="n">0.174</td><td class="n">0.937</td><td class="n">4.052</td><td class="n">48.637</td><td class="n">0.527</td><td class="n">2.622</td></tr>
+<tr><td>8B 더 빡빡한 budget</td><td class="n">0.106</td><td class="n">0.611</td><td class="n">3.005</td><td class="n">35.364</td><td class="n">0.459</td><td class="n">2.309</td></tr>
+<tr><td>70B 자료 조사만</td><td class="n">0.053</td><td class="n">0.664</td><td class="n">0.755</td><td class="n">16.707</td><td>돌리지 않음</td><td>돌리지 않음</td></tr>
+<tr><td>70B 대화만 2.5배</td><td class="n">0.063</td><td class="n">0.597</td><td class="n">1.844</td><td class="n">26.870</td><td>돌리지 않음</td><td>돌리지 않음</td></tr>
+<tr><td>70B coding agent만</td><td class="n">0.143</td><td class="n">1.112</td><td class="n">1.382</td><td class="n">18.627</td><td>돌리지 않음</td><td>돌리지 않음</td></tr>
+</table></div>
+<p>70B 섞인 trace에서 결정 시간 합계는 1,372.6 s(수정 전)에서 950.9 s(1단계)와 144.9 s(2단계)로 줄었습니다. 2단계 run의 결정 호출 264,305번에 q 없는 궤적의 재구성은 29,241번(결정당 0.11번, 원인은 거의 전부 새 엔진 상태), 덧붙이기 82,520번, 꼬리 다시 계산 40,370번이었습니다. 8B 표준 run의 시뮬레이션 시간은 수정 전 약 9시간에서 75분이 됐습니다. 점수는 네 조건 모두 수정 전과 차이가 없습니다(17.7절).</p>
+<p class="cap">표 2. 실측 스케줄러의 결정 시간(<code>request_full_mode_schedule_duration</code>, lock 대기 포함)과 gateway 지표. "—"는 기록에 없는 값입니다. 8B 표준의 고치기 전 run은 측정 무효(17.8절)이고 비교를 위해서만 적습니다.</p>
+<div class="tbl"><table>
+<tr><th>run</th><th>결정 호출 수</th><th>평균 (ms)</th><th>1 ms 미만</th><th>10 ms 이하</th><th>100 ms 이하</th><th>gateway round-robin (scheduler 시간 초과)</th><th>gateway 스케줄링 대기 횟수</th></tr>
+<tr><td>70B, v0.62 (EXP-181 run 1)</td><td>—</td><td class="n">0.35</td><td class="n">98.8 %</td><td class="n">100 %</td><td class="n">100 %</td><td class="n">0</td><td class="n">7,893</td></tr>
+<tr><td>70B, 판정 N 고치기 전 (EXP-181 run 2)</td><td>—</td><td class="n">30.1</td><td class="n">2.1 %</td><td class="n">45.5 %</td><td class="n">92.1 %</td><td class="n">0</td><td class="n">14,476</td></tr>
+<tr><td>70B, 판정 N 고친 뒤 (EXP-182 run 1)</td><td class="n">267,745</td><td class="n">1.08</td><td class="n">83.4 %</td><td class="n">99.1 %</td><td class="n">100 %</td><td class="n">0</td><td class="n">15,984</td></tr>
+<tr><td>8B 표준, 판정 N 고치기 전 (EXP-181 run 3 재시도, 무효)</td><td class="n">855,992</td><td class="n">4,410</td><td>—</td><td class="n">8.9 %</td><td class="n">15.5 %</td><td class="n">351,944</td><td>—</td></tr>
+<tr><td>8B 표준, 판정 N 고친 뒤 (EXP-182 run 2)</td><td class="n">1,571,934</td><td class="n">304.7</td><td class="n">16.4 %</td><td class="n">28.7 %</td><td class="n">43.7 %</td><td class="n">1</td><td class="n">126,405</td></tr>
+</table></div>
+<p class="cap">"100 ms 이하"의 EXP-181 run 2 값 92.1 %는 기록의 "100 ms 초과 7.9 %"에서 계산했습니다. EXP-181 run 1의 98.8 %는 EXP-181 본문이 "0.1 ms 이하", EXP-182 표가 "1 ms 미만"으로 적어 기록마다 구간 경계가 다릅니다(어느 쪽이 맞는지 확인하지 않았습니다). gateway 스케줄링 대기의 평균 시간은 EXP-181 run 1 1.59 s, run 2 1.54 s, EXP-182 run 2 2.62 s입니다.</p>
+<p><b>판정</b>(EXP-182 실행 전 규칙: 8B 표준에서 gateway round-robin 2,000 이하이고 결정 시간 평균 50 ms 미만이면 "결정 비용 문제가 해결됐다"): round-robin 1건은 충족, 평균 304.7 ms는 <b>충족하지 못했습니다</b>. 그래서 사전 규칙상 "해결됐다"고 할 수 없습니다. 부분 해결입니다. 요청이 판정 없이 들어가는 일은 없어져 측정은 성립했습니다. 70B는 평균 30.1 ms에서 1.08 ms(약 28분의 1)로 해결됐습니다.</p>
+<p class="cap">표 3. EXP-182 8B 표준 run의 5분 구간별 결정 호출과 평균 결정 시간(스케줄러 지표 시계열 <code>server_metrics/scheduler.jsonl</code>).</p>
+<div class="tbl"><table>
+<tr><th>run 시작 뒤 분</th><th>결정 호출 / s</th><th>평균 결정 시간 (ms)</th></tr>
+<tr><td>1~6</td><td class="n">67</td><td class="n">1.0</td></tr>
+<tr><td>6~11</td><td class="n">227</td><td class="n">4.7</td></tr>
+<tr><td>11~16</td><td class="n">154</td><td class="n">2.5</td></tr>
+<tr><td>16~21</td><td class="n">343</td><td class="n">13.6</td></tr>
+<tr><td>21~26</td><td class="n">844</td><td class="n">397</td></tr>
+<tr><td>26~31</td><td class="n">578</td><td class="n">62</td></tr>
+<tr><td>31~36</td><td class="n">143</td><td class="n">4.1</td></tr>
+<tr><td>36~41</td><td class="n">583</td><td class="n">254</td></tr>
+<tr><td>41~46</td><td class="n">225</td><td class="n">17.8</td></tr>
+<tr><td>46~51</td><td class="n">420</td><td class="n">61.9</td></tr>
+<tr><td>51~56</td><td class="n">842</td><td class="n">812</td></tr>
+<tr><td>56~61</td><td class="n">779</td><td class="n">458</td></tr>
+</table></div>
+<p>부하가 낮은 구간(초당 150~230번)에서는 평균 2.5~4.7 ms로 따라갑니다. 부하가 높은 구간(5분 거절률 40~52 %)에서는 결정 호출이 초당 800번을 넘고, 결정 하나 1~4 ms × 초당 800번이 1초를 넘어 대기가 쌓입니다. 이 run 전체의 TTFT는 50분위 0.36 s, 90분위 3.31 s, 99분위 7.64 s(chat budget 5 s)이고 TTFT 초과가 20,189건이며( 구간별 TTFT는 기록에 없음), 결정이 밀린 구간의 TTFT 초과가 8B 표준의 실측 모든 도착(78.80)이 시뮬레이터(81.38)보다 낮은 이유의 일부로 보입니다(확인하지 않음).</p>
+
+<h3 id="c-left">21.5 남은 문제와 다음 방향 (구현하지 않음)</h3>
+<p><b>남은 문제</b>: 고부하 구간의 결정 호출 대부분은 gateway가 대기(pend) 요청을 500 ms마다 다시 묻는 재질문입니다. 재질문마다 scheduler는 모든 인스턴스에 대해 판정 대상 요청의 여유를 진행 기록에서 다시 읽고(O(요청 수)), 후보마다 빠른 판정을 다시 합니다. 그런데 그 사이 엔진 상태는 바뀌지 않았거나 한 번 바뀌었을 뿐이라, 대부분의 계산은 거의 같은 정보로 같은 답을 다시 내는 일입니다.</p>
+<p><b>다음 방향</b>(EXP-182 기록의 "다음 손잡이"와 SIM-17의 해결안 표에서):</p>
+<ol>
+<li><b>새 정보가 왔을 때만 다시 판정</b>: 그 인스턴스의 상태(엔진 상태, 배치, 그 요청의 판정에 들어가는 진행 보고)가 직전 판정 뒤로 바뀌지 않았으면 직전 판정을 다시 씁니다. 정해야 할 것이 하나 있습니다(이 페이지의 의견): 여유 s_x = a_x + TTFT_x + j_x × TBT_x − 지금은 새 보고가 없어도 시간이 지나면 줄어들므로, 통과였던 판정이 시간만으로 거절로 바뀔 수 있습니다. 따라서 "새 정보"에 시간 경과를 어떻게 넣을지(예: 직전 판정의 가장 작은 여유가 경과 시간보다 크면 다시 쓴다)를 함께 정해야 합니다.</li>
+<li><b>결정 때마다 하는 O(요청 수) 여유 다시 읽기를 줄이기</b>: 진행 보고가 올 때 그 요청의 여유만 고쳐 두는 방식 등.</li>
+<li><b>엔진 상태를 50 ms마다 당기고(컴파일 기본값), q 없는 궤적의 재구성을 결정 lock 밖에서 인스턴스별로 병렬로</b>: 낡을 수 있는 시간이 500 ms에서 50 ms로 줄지만 재구성 빈도가 10배가 되므로, 재구성을 결정 경로에서 빼야 합니다. SIM-17은 이것을 "인스턴스가 수십 대일 때 필요한 다음 단계"로 적었습니다.</li>
+<li><b>결정 동시 처리</b>(<code>--allow-concurrent-scheduling</code>): 코어 수만큼 빨라지지만 같은 여유를 두 결정이 동시에 쓰는 문제가 있어 지금은 하지 않기로 했습니다.</li>
+</ol>
+<p>gateway의 재질문 간격을 늘리는 것은 대기 요청의 TTFT를 늘리므로 SIM-17에서 하지 않기로 했습니다. 지금까지의 시뮬레이터 run은 모두 <code>BLIS_ZERO_HOST_OVERHEADS=1</code>이라 결정 시간이 시뮬레이션 안의 지연에 더해지지 않았으므로, 이 문제는 실측에서만 보입니다.</p>
 </section>
 
 <section id="refs">
-<h2>21. 참조</h2>
+<h2>22. 참조</h2>
 <div class="tbl"><table>
 <tr><th>무엇</th><th>위치</th></tr>
 <tr><td>설계 명세</td><td><code>project/issues/D3_d-trajectory-judgment.md</code> (연구 티켓 D3: 궤적 판정과 capacity 손실 최소 routing)</td></tr>
 <tr><td>버전 문서</td><td><code>project/versions/fluidserve-v0.7-alpha.md</code>; 앞 버전 <code>fluidserve-v0.62.md</code></td></tr>
 <tr><td>검토 기록</td><td><code>project/versions/fluidserve-v0.7-alpha-review-20261207.md</code> (1차 구현 지적 30건, 상태 불일치 S1~S17, 결정 항목 D-1~D-13, 진행 정보 보고 경로 지적 14건)</td></tr>
-<tr><td>연구 티켓</td><td><code>project/issues/</code> C3~C17, B7, X2 (18절), 관련 C1, B4, B6, Q3, D1, D2</td></tr>
-<tr><td>실험 기록</td><td><code>Agent_applications/agent_motivation_experiment/experiments/SIM-10_v07a-shadow-and-decide.md</code>; 대조 <code>SIM-09_v062-without-usage-threshold.md</code>(판정 5만 끈 v0.62 비교)</td></tr>
+<tr><td>연구 티켓</td><td><code>project/issues/</code> C3~C22, B7, B8, X2, Q4, Q5 (18절), 관련 C1, B4, B6, Q3, D1, D2, D3</td></tr>
+<tr><td>실험 기록</td><td><code>Agent_applications/agent_motivation_experiment/experiments/</code>의 <code>SIM-10_v07a-shadow-and-decide.md</code>(그림자 판정과 첫 직접 결정), <code>SIM-11_v07a-merged-judgment.md</code>(판정 M), <code>SIM-12_v07a-merged-now-pace.md</code>(step 시간 고정), <code>SIM-13_v07a-trace-and-slack-now.md</code>(진단 trace와 판정 N), <code>SIM-14_v07a-slack-now-other-conditions.md</code>(나머지 여섯 조건과 결과 뒤 분석), <code>SIM-15_b8-phantom-unstarted.md</code>(결함 B8), <code>SIM-16_v07a-slack-now-v062-routing.md</code>(정렬만 v0.62), <code>SIM-17_decision-cost.md</code>(결정 비용), <code>EXP-181_v062-recheck-and-v07a-measured.md</code>(실측 v0.62 확인과 판정 N), <code>EXP-182_v07a-decision-cost-measured.md</code>(실측 결정 비용 수정 뒤); 대조 <code>SIM-09_v062-without-usage-threshold.md</code>(판정 5만 끈 v0.62 비교)</td></tr>
 <tr><td>SLO 규칙 조사</td><td><code>archive/llumnix_reproduce/ms_dev/notes/slo-definitions.md</code> (2026-08-16, 원문 아홉 편; 2026-12-05 보충은 D3 본문)</td></tr>
 <tr><td>v0.62 해설</td><td><code>project/guide/fluidserve-v0.62-guide.html</code> (판정 1~5, 생존함수, residual life)</td></tr>
-<tr><td>코드</td><td>Llumnix worktree <code>/home/nxclab/tools/wt-v07a</code> 브랜치 <code>v07-alpha</code> <code>4ed328e</code>(push 안 함). BLIS clone <code>/home/nxclab/tools/blis-v07a</code> 브랜치 <code>v07a-progress</code> <code>1fdd420c</code>(기준 <code>6c0c603e</code>)</td></tr>
+<tr><td>코드</td><td>Llumnix worktree <code>/home/nxclab/tools/wt-v07a</code> 브랜치 <code>v07-alpha</code>, 지금 HEAD <code>1c622b1</code>(push 안 함). 2026-12-08판의 기준은 <code>4ed328e</code>. 그 뒤 커밋: <code>c73346c</code>(물리 KV 판정 D), <code>995ca38</code>(판정 M), <code>5c0c75c</code>(<code>--fluidserve-traj-pace</code>), <code>502b0f1</code>(결정 trace와 판정 N), <code>41665e7</code>(B8), <code>37522a5</code>(simhost CPU 프로파일), <code>d7f3caf</code>(빠른 후보 판정), <code>1c622b1</code>(엔진 상태 주기 재구성). 이 저장소: <code>3e362b9</code>, <code>6b5aecd</code>(<code>set_scheduler_profiling.py</code>의 v0.7-alpha 플래그). BLIS clone <code>/home/nxclab/tools/blis-v07a</code> 브랜치 <code>v07a-progress</code> <code>1fdd420c</code>(기준 <code>6c0c603e</code>)</td></tr>
 <tr><td>바이너리</td><td><code>/home/nxclab/tools/staging/simhost-v07a-r7</code> (md5 <code>3f163a8f17363c07d4a274ab911a497c</code>), <code>/home/nxclab/tools/staging/blis-v07a-progress-r2</code> (md5 <code>6fe372b9279bca44661ed1534cd53320</code>)</td></tr>
+<tr><td>2026-12-09 이후 바이너리</td><td>정책 host(<code>/home/nxclab/tools/staging/</code>): <code>simhost-v07a-r9</code> md5 <code>472be524…</code>(<code>995ca38</code>, SIM-11), <code>-r10</code> <code>6624564a…</code>(<code>5c0c75c</code>, SIM-12), <code>-r11</code> <code>e70cb1e9…</code>(<code>502b0f1</code>, SIM-13·14), <code>-r12dbg</code> <code>1171d455…</code>(진단 기록만 더함), <code>-r12</code> <code>31fe678c…</code>(<code>41665e7</code>, SIM-15·16), <code>-r12prof</code> <code>1afa49b8</code>(프로파일), <code>-r13</code> <code>2790c1ed</code>(<code>d7f3caf</code>), <code>-r14</code> <code>49dcbf4d</code>(<code>1c622b1</code>, SIM-17). 실측 스케줄러 <code>scheduler-v07a-41665e7</code> md5 <code>611ba2d1</code>(EXP-181), <code>scheduler-v07a-r14</code> <code>71705aea</code>(EXP-182), v0.62 <code>scheduler-exp180-v062</code> <code>7617e00d</code>; gateway <code>gateway-v07a-41665e7</code> <code>3b906d25</code>(v0.62 gateway에 진행 보고만 더함), v0.62 run의 gateway <code>gateway-connreuse2</code> <code>3590c1af</code></td></tr>
 <tr><td>run 출력</td><td>정책 결정 기록 <code>/NHNHOME/nxclab_simreplay/out/sim06_k1_policy_&lt;tag&gt;.jsonl</code>, 엔진 상태 <code>…/out/sim06_k1_status_&lt;tag&gt;.jsonl</code>, 실제 상태 <code>/NHNHOME/nxclab_simreplay/sim10_truth/truth_&lt;tag&gt;_sim06_k1.jsonl</code>, 지표 <code>…/sim10_truth/metrics_&lt;tag&gt;_sim06_k1.jsonl</code>, 요청별 결과 <code>/NHNHOME/nxclab_simreplay/sim_results/261123_2138_sim06k1_fsxdual62_shift__sim_&lt;tag&gt;/</code>, 점수 <code>/home/nxclab/scratch/simreplay/logs/score_P&lt;tag&gt;_sim06_k1.json</code></td></tr>
+<tr><td>2026-12-09 이후 run 출력</td><td>결정 trace <code>/NHNHOME/nxclab_simreplay/sim13_trace/trace_&lt;태그&gt;.jsonl</code>와 <code>…/sim15_trace/</code>, B8 진단 기록 <code>/NHNHOME/nxclab_simreplay/sim15_debug/progress_sim15dbg.jsonl</code>; 실측 결과 디렉토리 <code>261212_0047_exp181hr1_fsxdual62_shift</code>(v0.62 70B), <code>261212_0202_exp181hr1_fsxv07a_shift</code>(판정 N 70B), <code>261212_0404_exp181hr2_fsxv07a_shift62</code>(판정 N 8B, 무효), <code>261212_1126_exp182hr1_fsxv07af_shift</code>, <code>261212_1242_exp182hr1_fsxv07af_shift62</code>(이름의 시각은 러너 파드의 미국 태평양 시각); 체인 <code>/home/nxclab/scratch/exp181/{c70,c8,c8b}/</code>, <code>/home/nxclab/scratch/exp182/{c70,c8}/</code></td></tr>
 <tr><td>채점 규칙</td><td><code>Agent_applications/agent_motivation_experiment/analysis_scripts/request_level/deadline_ladder_attainment.py</code> (ladder95)</td></tr>
-<tr><td>실행 스크립트</td><td><code>/home/nxclab/scratch/simreplay/sim10/run_one_r7.sh</code>, <code>run_fix1.sh</code>; 인자 <code>sim_inputs/args/sim10{d,sr}_fluidserve_v061_exp178b.args</code></td></tr>
+<tr><td>실행 스크립트</td><td><code>/home/nxclab/scratch/simreplay/sim10/run_one_r7.sh</code>, <code>run_fix1.sh</code>; 인자 <code>sim_inputs/args/sim10{d,sr}_fluidserve_v061_exp178b.args</code>. 2026-12-09 이후: <code>/home/nxclab/scratch/simreplay/sim11/run_sim11.sh</code>, <code>run_sim12.sh</code>, <code>run_sim13.sh</code>, <code>run_sim14.sh</code>, <code>…/sim15/run_sim15.sh</code>, <code>…/sim16/run_sim16.sh</code>; 인자 <code>sim_inputs/args/sim1{1..7}*_*.args</code>; 실측 드라이버 <code>Agent_applications/agent_motivation_experiment/k8s/exp07/run_exp181_hour.sh</code>, arm <code>/home/nxclab/scratch/exp172/arms/fsxv07a.env</code></td></tr>
+<tr><td>이 페이지의 이전 판</td><td><code>archive/llumnix_reproduce/project/guide/fluidserve-v0.7-alpha-guide.20261209.html</code> (2026-12-08 기준, 2026-12-09까지 쓴 판)</td></tr>
 <tr><td>대시보드</td><td><code>dashboard/</code> (읽기 전용, <code>ssh -L 8080:localhost:8080</code>), run <code>261123_2138_sim06k1_fsxdual62_shift__sim_sim10d1</code> 등</td></tr>
 <tr><td>문헌</td><td>규칙 ②a: PolyServe(§2.3), QoServe, JITServe; ②b: smooth goodput, Andes; ③: DistServe, Scorpio, llm-d; ①: SLOs-Serve</td></tr>
 </table></div>
