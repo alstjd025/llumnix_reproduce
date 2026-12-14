@@ -1,0 +1,287 @@
+<title>Router 파라미터와 SLO 지원</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Noto+Serif+KR:wght@600;700&display=swap">
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --fg:#1b2530; --muted:#5b6876; --line:#d9dee5;
+  --accent:#0f6e7a; --accent-soft:#e3f1f2; --mark:#9a5b00; --mark-soft:#fbf1e1;
+  --good:#1d7a45; --good-soft:#e4f3ea; --bad:#b03a2e; --bad-soft:#f8e6e3; --mid:#7a6a12; --mid-soft:#f5f0d8;
+  --f-display:"Noto Serif KR","Apple SD Gothic Neo","Malgun Gothic",serif;
+  --f-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12171c; --surface:#192028; --fg:#e4e9ee; --muted:#9aa7b4; --line:#2c3641;
+  --accent:#5cc2cc; --accent-soft:#183238; --mark:#e3a54d; --mark-soft:#33281a;
+  --good:#5fc98a; --good-soft:#173324; --bad:#ef8a7e; --bad-soft:#3a1f1c; --mid:#d8c35a; --mid-soft:#302b15; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#12171c; --surface:#192028; --fg:#e4e9ee; --muted:#9aa7b4; --line:#2c3641;
+  --accent:#5cc2cc; --accent-soft:#183238; --mark:#e3a54d; --mark-soft:#33281a;
+  --good:#5fc98a; --good-soft:#173324; --bad:#ef8a7e; --bad-soft:#3a1f1c; --mid:#d8c35a; --mid-soft:#302b15; color-scheme:dark }
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:16px;line-height:1.75;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1180px;margin:0 auto;padding-block:40px 80px}
+.col{max-width:76ch}
+header{border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:28px}
+.eyebrow{font-family:var(--f-mono);font-size:13px;color:var(--accent);letter-spacing:.04em}
+h1{font-family:var(--f-display);font-size:32px;line-height:1.3;margin:8px 0 10px;text-wrap:balance}
+h2{font-family:var(--f-display);font-size:23px;line-height:1.35;margin:56px 0 10px;text-wrap:balance}
+h3{font-size:18px;margin:30px 0 6px}
+p{margin:10px 0}
+.lede{font-size:17px;color:var(--muted)}
+code{font-family:var(--f-mono);font-size:.88em}
+.note{background:var(--mark-soft);border-left:3px solid var(--mark);padding:10px 14px;margin:14px 0;font-size:15px}
+.note b{color:var(--mark)}
+.tbl{overflow-x:auto;margin:14px 0;border:1px solid var(--line);background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+thead th{font-weight:600;background:var(--accent-soft);white-space:nowrap}
+tbody th{background:var(--surface);color:var(--accent);font-weight:600;min-width:8.5em}
+tr:last-child td,tr:last-child th{border-bottom:0}
+.cap{font-size:13.5px;color:var(--muted);margin-top:-6px}
+.v{display:inline-block;font-size:12.5px;font-weight:600;padding:0 7px;white-space:nowrap}
+.yes{background:var(--good-soft);color:var(--good)}
+.no{background:var(--bad-soft);color:var(--bad)}
+.part{background:var(--mid-soft);color:var(--mid)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chip{font-family:var(--f-mono);font-size:12.5px;border:1px solid var(--line);padding:2px 10px;background:var(--surface)}
+.chip b{color:var(--accent);font-weight:600}
+ul,ol{padding-left:22px}
+li{margin:6px 0}
+details{border:1px solid var(--line);background:var(--surface);margin:12px 0;padding:0 14px}
+summary{cursor:pointer;font-weight:600;padding:10px 0}
+details[open] summary{border-bottom:1px solid var(--line);margin-bottom:8px}
+details .tbl{border:0}
+.k{font-family:var(--f-mono);font-size:12.5px;color:var(--accent);white-space:nowrap}
+@media (max-width:700px){h1{font-size:26px} h2{font-size:21px}}
+</style>
+
+<main>
+<header>
+<div class="eyebrow">FluidServe 리비전 · 비교 시스템 조사 · 2026-12-14</div>
+<h1>일곱 시스템의 routing·admission 파라미터와 SLO 지원</h1>
+<p class="lede">llm-d, PolyServe, vLLM router, Llumnix, SGLang router, NVIDIA Dynamo, LMetric을 소스 코드 기준으로 읽었습니다. 요청을 어느 인스턴스로 보낼지(routing)와 받을지 말지(admission), 그리고 인스턴스 수(scaling)에 영향을 주는 파라미터만 모았고, 각 값은 그 저장소의 파일과 행에서 확인했습니다.</p>
+<div class="chips">
+  <span class="chip"><b>llm-d</b> llm-d-inference-scheduler c0cc808</span>
+  <span class="chip"><b>vLLM router</b> vllm-project/router 6c23542 · production-stack 405a2fa</span>
+  <span class="chip"><b>SGLang</b> sglang 1953fac (sgl-router) · lib/sglang 820e97d (gateway)</span>
+  <span class="chip"><b>Dynamo</b> ai-dynamo/dynamo 469cf92</span>
+  <span class="chip"><b>Llumnix</b> upstream aa9097c (Alibaba 마지막 커밋)</span>
+  <span class="chip"><b>PolyServe</b> 논문 arXiv 2507.17769 · 이 저장소의 이식판</span>
+  <span class="chip"><b>LMetric</b> 논문 arXiv 2603.15202 · blitz-router a005ceb</span>
+</div>
+<p class="cap">원문 보고서(영어, file:line 인용 포함)는 저장소 <code>project/research/2026-12-14_baseline-hyperparameters/reports/</code>에 있습니다. 웹 문서는 열지 않았고, 각 저장소 안의 문서와 코드만 읽었습니다. 코드에서 확인하지 못한 항목은 그렇게 적었습니다.</p>
+</header>
+
+<section class="col">
+<h2>이렇게 이해하고 조사했습니다</h2>
+<p>질문을 세 가지로 나눠 읽었습니다.</p>
+<ol>
+<li><b>하이퍼파라미터</b>: 운영자가 정하거나 코드에 박힌 숫자 가운데 결정을 바꿀 수 있는 것. 특히 "예측값에 곱하는 보수 계수"나 "특정 모델·GPU에서 재서 넣은 상수"처럼, 워크로드나 하드웨어가 바뀌면 다시 맞춰야 하는 숫자를 먼저 분류했습니다.</li>
+<li><b>SLO 지원의 종류</b>: SLO가 아예 없는지, 클러스터 전체에 하나만 있는지(단일), 요청이나 클래스마다 다를 수 있는지(이종).</li>
+<li><b>routing에서 SLO를 쓰는 방식</b>: SLO 클래스마다 인스턴스를 따로 묶는지(분리), 같은 인스턴스 집합 안에서 SLO에 따라 점수만 달라지는지(차등 점수), SLO를 보고 요청을 거절하는지.</li>
+</ol>
+<p>이 질문 뒤에는 "리비전에서 비교 대상을 어떻게 설명하고, FluidServe가 무엇이 다르다고 말할 수 있는가", 그리고 "다른 시스템도 조정해야 하는 숫자를 갖고 있는가(우리가 조정 파라미터가 없다는 설계 원칙을 내세울 수 있는가)"가 있다고 보고, 마지막 절에 그 관점의 정리를 붙였습니다.</p>
+</section>
+
+<section>
+<h2>1. SLO 지원 한눈에</h2>
+<p class="col">한 칸에 값 하나를 적었습니다. "기본 설정"은 플래그를 따로 주지 않고 띄웠을 때의 동작입니다. 대부분의 시스템에서 SLO 기능은 켜야 동작합니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>시스템</th><th>SLO 종류</th><th>SLO를 전달하는 방법</th><th>기본 설정에서 SLO 사용</th><th>SLO 클래스별 인스턴스 분리</th><th>SLO에 따라 다른 routing 점수</th><th>SLO를 보고 거절</th></tr></thead>
+<tbody>
+<tr><th>Llumnix (upstream)</th><td><span class="v part">단일</span></td><td>스케줄러 플래그 <code>--ttft-slo</code> 6000 ms, <code>--tpot-slo</code> 50 ms (클러스터 전체에 한 쌍)</td><td><span class="v no">안 씀</span> (기본 정책 load-balance)</td><td><span class="v no">없음</span></td><td><span class="v no">없음</span> (통과 여부만 보고, 그 뒤 예측 지연이 가장 작은 곳)</td><td><span class="v part">간접</span> (통과 인스턴스가 없으면 gateway가 5 s 다시 묻다가 503)</td></tr>
+<tr><th>Llumnix SLO (이 저장소 수정판)</th><td><span class="v yes">이종</span></td><td>요청마다 자기 TTFT·TPOT 예산</td><td>우리 baseline arm으로만 씀</td><td><span class="v no">없음</span></td><td><span class="v no">없음</span> (판정 조건만 요청마다 다름)</td><td><span class="v part">간접</span> (같은 gateway 대기)</td></tr>
+<tr><th>PolyServe</th><td><span class="v yes">이종</span></td><td>요청마다 TTFT·TPOT (토큰 i의 마감 = TTFT + i × TPOT)</td><td>공개 코드 없음</td><td><span class="v yes">있음</span> (TPOT 단계마다 서버 묶음, 빡빡한 단계로만 올려 보냄)</td><td><span class="v yes">있음</span> (요청 예산으로 나눈 사용률, 가장 많이 찬 서버)</td><td><span class="v part">논문 없음</span> (이식판은 자기 TTFT 마감이 지나면 거절)</td></tr>
+<tr><th>LMetric</th><td><span class="v no">없음</span></td><td>—</td><td>—</td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td></tr>
+<tr><th>llm-d</th><td><span class="v yes">이종</span></td><td>요청 헤더 <code>x-llm-d-slo-ttft-ms</code>, <code>x-llm-d-slo-tpot-ms</code></td><td><span class="v no">안 씀</span> (예측 지연 플러그인을 켜야 함)</td><td><span class="v no">없음</span></td><td><span class="v yes">있음</span> (SLO까지 남은 여유가 가장 작은 양수인 곳으로 packing)</td><td><span class="v part">일부</span> (priority &lt; 0인 요청만)</td></tr>
+<tr><th>NVIDIA Dynamo</th><td><span class="v yes">이종</span> (세 층에 따로)</td><td>router: policy class의 <code>slo_ttft_ms</code>; Global Router: 요청별 TTFT·ITL 목표; Planner: 배포마다 한 쌍</td><td><span class="v no">안 씀</span> (대기열 꺼짐, class 하나)</td><td><span class="v part">pool 단위</span> (Global Router가 운영자가 적은 표로 배포 하나를 고름)</td><td><span class="v no">없음</span> (router 비용에 SLO 항 없음)</td><td><span class="v part">대기열에서만</span> (<code>controlled_delay</code>: router 대기열에서 TTFT 마감이 지나면 거절)</td></tr>
+<tr><th>SGLang router (upstream sgl-router)</th><td><span class="v part">이종 힌트</span></td><td>요청 헤더 <code>x-sgl-ttft-slo-ms</code>, <code>x-sgl-tps-slo</code> (문서에는 없고 코드에만 있음)</td><td><span class="v no">안 씀</span> (bucket 파일에서 켜야 함)</td><td><span class="v part">bucket 단위</span> (운영자가 엔진을 나눈 경우만, 순서 선호일 뿐)</td><td><span class="v no">없음</span> (bucket 안에서는 SLO를 보지 않음)</td><td><span class="v no">없음</span></td></tr>
+<tr><th>SGLang gateway (lib/sglang, 우리가 링크하는 것)</th><td><span class="v no">없음</span></td><td>—</td><td>—</td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td></tr>
+<tr><th>vLLM router (Rust)</th><td><span class="v no">없음</span></td><td>정수 priority와 deadline (Program scheduling 대기열에서 다시 내보내는 순서와 대기 한도에만 씀)</td><td>—</td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td></tr>
+<tr><th>vLLM production-stack</th><td><span class="v no">없음</span></td><td>정수 priority (<code>--routing-logic priority</code>일 때)</td><td>—</td><td><span class="v no">없음</span></td><td><span class="v part">priority만</span> (문턱보다 중요한 요청은 가장 한가한 엔진, 나머지는 round-robin)</td><td><span class="v no">없음</span></td></tr>
+</tbody></table></div>
+<p class="cap">"간접"은 스케줄러가 거절하지 않고 "보낼 인스턴스가 없다"고만 답하고, gateway가 같은 요청을 1 s마다 다시 묻다가 5 s 뒤 503을 돌려주는 것을 말합니다. 우리 실험에서는 Llumnix·Llumnix SLO·PolyServe arm이 이 기본값 5 s를 그대로 쓰고, FluidServe arm만 35 s를 씁니다.</p>
+
+<h3 class="col">표에서 읽을 수 있는 것</h3>
+<ul class="col">
+<li><b>SLO 클래스마다 인스턴스를 나누는 것은 PolyServe뿐이고, 그것도 고정된 TPOT 단계(tier)마다 서버를 묶는 방식입니다.</b> Dynamo와 SGLang은 운영자가 미리 pool이나 bucket을 나눠 놓으면 그중 하나를 고를 뿐이고, 부하를 보고 분리를 만들지 않습니다.</li>
+<li><b>SLO에 따라 점수가 달라지는 것은 PolyServe와 llm-d(켜야 동작)입니다.</b> llm-d는 TTFT와 TPOT 각각에 대해 "SLO − 예측값"을 구하고, 그 값이 양수인 인스턴스 가운데 가장 작은 곳을 고릅니다(코드 주석: idle 노드를 남기기 위한 bin packing). 가중치는 TTFT 0.8, TPOT 0.2입니다.</li>
+<li><b>llm-d의 TPOT 비교는 Llumnix SLO 수정판의 판정과 같은 생각입니다.</b> 새 요청의 예측 TPOT를 min(자기 TPOT 예산, 그 인스턴스에 이미 보낸 처리 중 요청의 가장 빡빡한 TPOT 예산) × <code>sloBufferFactor</code>와 비교합니다. 기본 계수는 1.0이고 우리 수정판은 0.9입니다. 다만 llm-d는 이 비교를 streaming 모드에서만 하고, 기본(비 streaming) 모드의 "TTFT" 모델은 실제로는 요청 전체 지연을 학습합니다.</li>
+<li><b>처리 중인 요청들의 TBT 마감이 새 요청 때문에 깨지는지를 보고 받을지 정하는 시스템은 없습니다.</b> llm-d는 그 비교를 routing 후보를 거르는 데만 쓰고, priority가 0 이상인 요청은 SLO 때문에 거절하지 않습니다. Dynamo의 <code>controlled_delay</code>는 router 대기열에서 기다리다 TTFT 마감이 지난 요청만 거절하고, 보낸 뒤의 일은 예측하지 않습니다.</li>
+<li><b>LMetric, vLLM router 두 가지, SGLang gateway는 SLO 개념이 없습니다.</b> 이 저장소가 링크하는 SGLang gateway(820e97d)도 마찬가지입니다.</li>
+</ul>
+</section>
+
+<section>
+<h2>2. 분류 기준</h2>
+<p class="col">다섯 보고서가 같은 기준을 썼습니다. 숫자 하나가 두 역할을 하면 둘 다 적었습니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>기호</th><th>분류</th><th>무엇을 넣었나</th></tr></thead>
+<tbody>
+<tr><th>a</th><td>성능 예측 모델과 보수 계수</td><td>지연·처리량 예측 표와 회귀식, 예측값이나 SLO에 곱하는 여유 계수, 특정 모델·GPU에서 재서 넣은 상수</td></tr>
+<tr><th>b</th><td>SLO 목표와 비교 방식</td><td>TTFT·TPOT 목표값, 목표와 예측을 어떻게 비교하는지</td></tr>
+<tr><th>c</th><td>점수 가중치와 결합</td><td>여러 지표를 합치는 가중치, 곱·합·사전식 순서</td></tr>
+<tr><th>d</th><td>부하·불균형·포화 문턱</td><td>"이 이상이면 바쁘다", "차이가 이만큼이면 불균형"을 정하는 문턱</td></tr>
+<tr><th>e</th><td>prefix cache</td><td>prefix 일치 문턱, block 크기, 색인 크기와 수명</td></tr>
+<tr><th>f</th><td>주기·창·TTL</td><td>상태 수집 주기, 통계 창, 만료 시간</td></tr>
+<tr><th>g</th><td>무작위성·탐색</td><td>top-K 무작위, softmax 온도, 탐색 확률, 동점 처리</td></tr>
+<tr><th>h</th><td>admission·대기열·한도</td><td>대기열 크기, 대기 한도 시간, 동시 요청 상한, 거절 조건</td></tr>
+<tr><th>i</th><td>용량·scaling</td><td>인스턴스 수 상·하한, autoscaling 규칙</td></tr>
+<tr><th>j</th><td>기타</td><td>정책 선택, 모드 스위치</td></tr>
+</tbody></table></div>
+</section>
+
+<section>
+<h2>3. 보수 계수와 성능 예측 상수 (분류 a)</h2>
+<p class="col">요청하신 대로 이 분류부터 시스템별로 모았습니다. 이 숫자들은 기본값으로 들어가 있지만 각 시스템의 문서가 스스로 "워크로드나 배포에 맞춰 다시 맞춰야 한다"고 적은 경우가 많습니다. 그런 문구가 있는 것은 오른쪽 칸에 옮겼습니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>시스템</th><th>파라미터</th><th>기본값</th><th>하는 일</th><th>문서가 말하는 조정 필요성</th></tr></thead>
+<tbody>
+<tr><th rowspan="5">Llumnix</th><td class="k">--ttft-slo-dispatch-threshold<br>--tpot-slo-dispatch-threshold</td><td>0.85 (예시 yaml은 0.9)</td><td>예측 TTFT·TPOT가 SLO × 이 값보다 작은 인스턴스만 남김</td><td>"currently require manual tuning" (adaptive PD 설계 문서)</td></tr>
+<tr><td class="k">--tpot-migrate-out-ceil / -floor-threshold</td><td>0.95 / 0.60</td><td>adaptive PD에서 예측 TPOT가 SLO × 0.95를 넘으면 요청을 옮기고, 0.60보다 작으면 모음</td><td>같은 문서</td></tr>
+<tr><td class="k">--ttft/tpot-profiling-data-path</td><td>필수, p50 열만 씀</td><td>오프라인으로 잰 지연 표를 보간해 TTFT·TPOT 예측</td><td>모델·GPU마다 다시 재야 함</td></tr>
+<tr><td>TPOT 표 입력 하한 (코드 고정)</td><td>요청당 8 토큰</td><td>보간 입력을 이 값 아래로 내리지 않음</td><td>—</td></tr>
+<tr><td class="k">--num-predictor-warmup-samples</td><td>20</td><td>온라인 2차식 적합을 쓰기 시작하는 표본 수 (기본 꺼짐)</td><td>—</td></tr>
+<tr><th rowspan="3">Llumnix SLO (수정판)</th><td>판정 계수</td><td>0.9</td><td>예측 TPOT < min(자기 예산, 처리 중 요청의 가장 빡빡한 예산) × 0.9</td><td>우리 드라이버가 정한 값</td></tr>
+<tr><td class="k">--ttft-slo / --tpot-slo</td><td>5000 / 50 ms (드라이버)</td><td>요청에 예산이 없을 때만 씀</td><td>—</td></tr>
+<tr><td>프로파일 표</td><td>우리 fleet에서 잰 것</td><td>upstream과 같은 p50 보간</td><td>—</td></tr>
+<tr><th rowspan="3">PolyServe</th><td>논문</td><td>여유 계수 없음</td><td>토큰마다의 마감이 주는 여유에 기댐. 반복 시간 표 (batch, KV) → 시간, 평균 출력 길이로 앞으로의 KV를 그려 봄</td><td>평균 출력 길이 값은 논문에 없음</td></tr>
+<tr><td>이식판 판정 계수</td><td>0.9 (Llumnix 플래그 재사용)</td><td>TTFT, 두 번째 토큰, 정상 상태 반복 시간에 곱함</td><td>이식판이 더한 것</td></tr>
+<tr><td class="k">--polyserve-tier-decode-tokens</td><td>클래스별 평균 출력 길이 (드라이버가 측정값으로 채움), 없으면 463</td><td>단계마다 앞으로 늘어날 KV와 반복 시간 계산</td><td>fidelity 문서에 deepresearch 275 대 실측 985로 낡았던 기록</td></tr>
+<tr><th rowspan="7">llm-d</th><td class="k">sloBufferFactor</td><td>1.0</td><td>TPOT SLO에 곱함 (streaming 모드만)</td><td>조정 대상으로 README가 나열</td></tr>
+<tr><td class="k">peakPrefillThroughput</td><td>15,928 tokens/s</td><td>prefix 고정 filter의 TTFT 추정 = 토큰 / 이 값</td><td>"Calibrated for Qwen 32B on 2x H100 (TP=2), vLLM 0.19 … retune it"</td></tr>
+<tr><td class="k">queueWaitKVCacheThreshold</td><td>0.95</td><td>KV 사용률이 이 이상이면 대기 요청이 KV를 기다린다고 봄</td><td>—</td></tr>
+<tr><td class="k">maxColdKVCacheUsage</td><td>0.85</td><td>prefix 고정을 포기할 때 KV가 이 이상인 인스턴스는 쓰지 않음</td><td>—</td></tr>
+<tr><td>완료율 하한 / 완료율 창</td><td>초당 1/30 / 30 s (완료 5개 미만이면 120 s)</td><td>대기 시간 추정</td><td>—</td></tr>
+<tr><td>지연 예측기 (XGBoost)</td><td>분위수 없으면 0.9, Helm 기본은 평균</td><td>KV %, 입력 길이, 대기 수, 처리 수 등으로 TTFT·TPOT 예측, 10 s마다 재학습</td><td>Python 서버 코드는 조사 범위 밖</td></tr>
+<tr><td>출력 길이 추정 (inflight-load)</td><td>LONG 4096, SHORT 100, UNKNOWN 1000</td><td>처리 중 토큰 부하에 앞으로의 출력 토큰을 더할 때 (기본 꺼짐)</td><td>—</td></tr>
+<tr><th rowspan="5">Dynamo</th><td>router 비용</td><td>예측 모델 없음</td><td>KV block 수로만 계산 (prefill block × <code>prefill_load_scale</code> + decode block)</td><td>—</td></tr>
+<tr><td class="k">--router-prefill-load-model ais</td><td>꺼짐 (실험 기능)</td><td>가장 오래된 prefill의 남은 양을 시뮬레이터 예측으로 줄여 감</td><td>—</td></tr>
+<tr><td class="k">ttft_ms / itl_ms (Planner)</td><td>500 / 50 ms</td><td>scaling의 용량 탐색 기준</td><td>배포마다 정함</td></tr>
+<tr><td class="k">throughput_target_utilization</td><td>1.0</td><td>복제 수 = 수요 / (이 값 × 엔진 처리량)</td><td>문서가 증상이 보이면 0.85부터 시작하라고 함</td></tr>
+<tr><td class="k">load_scaling_down_sensitivity · 상수</td><td>80 (목표의 0.80) · KV hit 할인 상한 0.95 · 학습 용량 여유 0.95</td><td>인스턴스를 줄여도 예측 TTFT·ITL가 목표 × 0.80 안인지 확인</td><td>"defaults are conservative on purpose"</td></tr>
+<tr><th rowspan="3">vLLM router (Rust)</th><td class="k">--kv-penalty-host / -external / -disk</td><td>0.8 / 0.6 / 0.3</td><td>GPU 밖 tier에 있는 KV를 아낀 작업으로 얼마나 쳐 줄지</td><td>—</td></tr>
+<tr><td>prefill 비용 2차식, decode step 모델</td><td>0.0660 s + 0.0570 s/1k + 0.00441 s/1k² 등</td><td>Program scheduling의 admission과 KV 보존 시간 판단</td><td>기본값이면 기동 때 경고, "recalibrate" 필요</td></tr>
+<tr><td>출력 길이 분위수</td><td>0.95</td><td>Program 단위 반환 시간·출력 길이 예측 (shadow 모드가 기본)</td><td>—</td></tr>
+<tr><th>vLLM production-stack</th><td>—</td><td>없음</td><td>엔진 지표를 routing에 쓰지 않음</td><td>—</td></tr>
+<tr><th rowspan="2">SGLang router</th><td>bucket <code>ttft_ms</code>, <code>tokens_per_second</code></td><td>없음 (운영자가 적음)</td><td>정적 서비스 추정치, bucket 순서에만 씀</td><td>측정으로 갱신하지 않음</td></tr>
+<tr><td><code>estimated_prefill_queue_ms</code></td><td>계산값</td><td>대기 중인 미캐시 토큰 / 측정한 prefill 처리량. 엔진 순위의 첫 기준</td><td>—</td></tr>
+<tr><th>LMetric</th><td>BS에 더하는 1 (코드만)</td><td>1</td><td>P-token × (BS + 1). 논문은 P-token × BS. 빈 인스턴스가 모두 0점이 되는 것을 막음</td><td>논문의 주장: 조정할 것 없음</td></tr>
+</tbody></table></div>
+<div class="note"><b>공통점.</b> 예측을 쓰는 시스템은 모두 "예측값이나 목표에 곱하는 1보다 작은 계수"(0.85, 0.9, 0.95, 0.80)나 "한 배포에서 재서 넣은 상수"(15,928 tokens/s, 2차식 계수, p50 표)를 갖고 있고, 그중 여러 곳은 문서가 직접 수동 조정이 필요하다고 적습니다. 예측을 쓰지 않는 시스템(LMetric, Dynamo router, SGLang)은 대신 부하 문턱이나 가중치를 갖습니다.</div>
+</section>
+
+<section>
+<h2>4. 나머지 분류별 대표 파라미터</h2>
+<p class="col">분류 b~j에서 결정에 직접 닿는 것만 골랐습니다. 전체 목록은 아래 5절의 시스템별 표와 원문 보고서에 있습니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>분류</th><th>Llumnix</th><th>PolyServe (이식판)</th><th>LMetric</th><th>llm-d</th><th>Dynamo</th><th>SGLang router</th><th>vLLM router</th></tr></thead>
+<tbody>
+<tr><th>c 점수 결합</th><td>지표 하나의 최솟값</td><td>max(TTFT/예산, 반복 시간/예산)</td><td>P-token × (BS+1), 가중치 없음</td><td>queue 2 + KV 2 + prefix 3, 합으로 결합</td><td>prefill block × 1.0 + decode block (+ 처리 중 요청 × 0)</td><td>사전식 순서 (prefill 대기 시간 → 대기 토큰 → 대기 수 → 처리 수)</td><td>cache_aware: prefix 일치율 또는 처리 중 요청 수</td></tr>
+<tr><th>d 부하 문턱</th><td>neutral 8192 토큰 (첫 단계만, 결국 거절 없음)</td><td>KV ≤ 용량</td><td>hotspot: x/x̄ &gt; |M|/|M̄| (공개 코드에 없음)</td><td>대기 5, KV 0.8 (기본으로 켜진 filter)</td><td>busy 문턱 (기본 없음)</td><td>balanced 모드 load factor, gap</td><td>불균형: 차이 &gt; 64 그리고 최대 &gt; 1.5 × 최소</td></tr>
+<tr><th>e prefix</th><td>cache-aware 꺼짐, 최소 1024 토큰</td><td>—</td><td>P-token에 hit 반영</td><td>block 64, 가중 prefix 점수, 고정 filter 0.99 / 0.80</td><td>overlap credit 1.0, host 0.75, disk 0.25</td><td>소유 엔진 최소 일치 1024 토큰</td><td>cache_threshold 0.3 (문서는 0.5)</td></tr>
+<tr><th>f 주기</th><td>엔진 보고 40 ms, CMS pull 50 ms (예시 yaml 5000 ms)</td><td>재분할 10 s</td><td>응답에 얹어 받음, 1분 창</td><td>지표 수집 50 ms, 오래됨 기준 200 ms</td><td>부하 publish 1 s, Planner 5 s / 180 s</td><td>엔진 보고 한 번 늦음</td><td>부하 polling 실제 30 s</td></tr>
+<tr><th>g 무작위</th><td>top-K 1, 동점은 map 순서</td><td>동점은 인스턴스 ID</td><td>동점은 첫 번호</td><td>max-score 동점 round-robin, 음수 여유 탐색 0.01</td><td>온도 0, 동점 무작위</td><td>power of two 표본</td><td>온도 0, 동점 무작위</td></tr>
+<tr><th>h admission</th><td>gateway 대기 5 s, 재질문 1 s</td><td>대기 후 TTFT 마감이면 거절</td><td>없음</td><td>priority &lt; 0이고 포화 ≥ 1.0일 때만 429</td><td>대기열 꺼짐, 상한·controlled_delay는 설정 시</td><td>상한 모두 꺼짐, 대기열 없음, 실패하면 503</td><td>전역 동시 상한 + FIFO 100개 / 60 s</td></tr>
+<tr><th>i scaling</th><td>adaptive PD (꺼짐)</td><td>elastic pool, 빈 tick 2번이면 반납</td><td>—</td><td>—</td><td>Planner: GPU 상한 8, 최소 1</td><td>—</td><td>—</td></tr>
+</tbody></table></div>
+</section>
+
+<section>
+<h2>5. 시스템별 상세</h2>
+<p class="col">각 시스템의 기본 동작과 조정 대상을 정리했습니다. 펼쳐서 보시면 됩니다.</p>
+
+<details><summary>Llumnix (upstream aa9097c)</summary>
+<ul>
+<li><b>기준 커밋</b>: 6e326a5는 첫 import일 뿐이고, Alibaba가 2026-05-26까지 커밋을 이어 갔습니다. <code>slo</code> 정책, <code>--ttft-slo</code>/<code>--tpot-slo</code>, dispatch 문턱, adaptive PD는 모두 그 뒤에 들어왔습니다.</li>
+<li><b>load-balance (기본)</b>: 지표는 아직 계산되지 않은 prefill 토큰 합(대기 + 처리 중 + 보내는 중 − 마지막 보고 뒤 처리됐다고 예측한 양). 8192 이상인 인스턴스를 첫 단계에서 거르지만, 다 걸러지면 그 filter를 빼고 다시 고르므로 거절하지 않습니다.</li>
+<li><b>slo</b>: prefill과 decode 인스턴스 종류에만 정의돼 있고, 한 인스턴스가 둘 다 하는 구성(neutral)은 지원하지 않습니다. 이 저장소가 neutral 변형과 요청별 예산을 더했습니다.</li>
+<li><b>OSDI'24 논문의 설계</b>(가상 사용량, freeness, 우선순위 두 단계, 평균 freeness [10, 60]으로 scaling)는 Go 코드에 없습니다.</li>
+<li><b>조정 대상</b>: dispatch 문턱 두 개, SLO 한 쌍(가장 빡빡한 클래스에 맞춰야 함), 프로파일 표, CMS pull 주기, gateway 대기 시간(이 저장소 기록에 따르면 이 대기 시간이 attainment를 10점 넘게 움직였습니다), 이동 문턱 0.7.</li>
+</ul>
+</details>
+
+<details><summary>PolyServe (논문, 이 저장소의 이식판)</summary>
+<ul>
+<li><b>논문</b>: 요청을 TPOT 단계로 묶고(평가에서는 20/30/50/100 ms), 서버도 단계마다 묶습니다. 같은 단계 안에서 SLO를 지키는 가장 많이 찬 서버로 보내고, 자기 단계가 가득 차면 더 빡빡한 단계의 서버를 빌립니다(lazy promotion). 대기가 생긴 단계는 빈 서버 pool에서 서버를 가져옵니다.</li>
+<li><b>공개 코드</b>: 찾지 못했습니다(논문에는 C++ 구현이라고만 있음).</li>
+<li><b>이식판에서 실제로 결정을 만든 것</b>(EXP-108, 8개 도착률 × 2회): 거절의 79.9~100 %가 KV 판정, 15.0~20.1 %가 정상 상태 반복 시간 판정, 첫·두 번째 토큰 판정은 0.0~0.3 %. 즉 결정은 이식판이 더하거나 값을 채운 부분(KV 판정, 출력 길이 표)에서 나왔습니다.</li>
+<li><b>조정 대상</b>: 단계별 출력 길이 표, 단계 집합과 클래스별 TPOT 예산, 계수 0.9, demand/elastic 선택, 가장 많이 찬/가장 한가한 선택. LMetric 저자들은 자기 비교에서 PolyServe의 τ를 20 ms로 조정했다고 적었습니다.</li>
+</ul>
+</details>
+
+<details><summary>LMetric (OSDI '26)</summary>
+<ul>
+<li><b>점수</b>: P-token(이 요청이 prefix hit을 빼고 더할 prefill 토큰 + 이미 대기 중인 prefill 토큰) × BS(batch 크기). 가장 작은 인스턴스를 고릅니다. 가중합 λA + (1−λ)B는 워크로드마다 λ를 맞춰야 하고(논문의 예: 0.7, 0.55), 곱은 각 지표의 단위 상수를 지운다는 것이 논문의 논리입니다.</li>
+<li><b>KV hotspot 감지</b>: 1분 창에서 한 prefix 클래스의 도착 비율이 그 prefix를 가진 인스턴스 비율보다 크면 경보, 그 뒤 2|M|개 연속 요청이 확인하면 그 인스턴스들을 후보에서 뺍니다. <b>공개 코드(blitz-router)에서는 이 감지기를 찾지 못했습니다.</b></li>
+<li><b>코드와 논문의 차이</b>: 코드는 BS 대신 BS + 1을 곱합니다.</li>
+<li><b>SLO</b>: 없음. 논문은 PolyServe를 SLO 인식 비교 대상으로 둡니다.</li>
+</ul>
+</details>
+
+<details><summary>llm-d (EPP, inference scheduler)</summary>
+<ul>
+<li><b>기본 profile</b>: queue 점수 2 + KV 점수 2 + prefix 점수 3을 합해 가장 높은 곳. 점수는 0~1로 자르고 가중치 합으로 나누지 않습니다.</li>
+<li><b>기본으로 켜진 filter</b>: 지표가 200 ms보다 오래됐거나, 대기 요청이 5개 이상이거나, KV 사용률이 0.8 이상인 인스턴스를 뺍니다(모두 빠지면 전부 남김). flow control을 켜지 않아도 동작합니다.</li>
+<li><b>기본 admission</b>: priority &lt; 0(sheddable)이고 포화도가 1.0 이상일 때만 429. priority 0 이상은 거절하지 않습니다. flow control(기본 꺼짐)을 켜면 priority 대역별 대기열, 60 s TTL, 대역당 5000개 상한이 생깁니다.</li>
+<li><b>예측 지연 stack (Helm에서 켜야 함)</b>: prefix 고정 filter(0.99, 그다음 0.80) → SLO 여유 단계 filter(여유 ≥ 0인 곳, 1 % 확률로 음수 쪽 탐색) → 지연 점수(TTFT 0.8, TPOT 0.2, 여유가 가장 작은 곳) → 가중 무작위 선택.</li>
+<li><b>InferenceObjective CRD</b>에는 정수 priority만 있고 지연 목표는 없습니다.</li>
+<li><b>조정 대상</b>: 점수 가중치(조정 지침 없음), 포화 문턱 5 / 0.8, <code>peakPrefillThroughput</code>, <code>matchLengthScaleTokens</code>("P95 prompt 길이로"), streaming 모드, <code>sloBufferFactor</code>, TTL, 대기열 상한.</li>
+</ul>
+</details>
+
+<details><summary>NVIDIA Dynamo</summary>
+<ul>
+<li><b>router 기본</b>: frontend 기본 모드는 round-robin이고, KV router를 고르면 비용 = <code>prefill_load_scale</code> × max(0, 처리 중 prefill block + 이 요청 block − prefix credit) + decode block 이 가장 작은 곳. 예전 문서의 <code>overlap_score_weight</code>는 이제 <code>prefill_load_scale</code>의 별칭입니다.</li>
+<li><b>admission</b>: 기본으로 대기열이 꺼져 있어 모든 요청을 바로 보냅니다. policy class를 정의하면 class마다 EDF 대기열(마감 = 도착 + <code>slo_ttft_ms</code>), class 사이 deficit round robin, busy 문턱, 상한이 생깁니다. 대기열은 모든 후보 인스턴스가 busy 문턱을 넘었을 때만 생깁니다.</li>
+<li><b>Global Router</b>: 요청의 TTFT·ITL 목표와 입력 길이로 운영자가 적은 격자 표를 찾아 pool(별도 배포) 하나를 고릅니다. 부하는 보지 않습니다. README의 의도: 빡빡한 TTFT·ITL은 premium pool, 느슨한 것은 batch pool.</li>
+<li><b>Planner</b>: 배포마다 TTFT·ITL 한 쌍으로 복제 수를 정합니다. 처리량 기반(180 s)과 부하 기반(5 s) 두 루프.</li>
+<li><b>조정 대상</b>: overlap credit(문서: "primary knob"), credit decay, 온도, 대기열 정책(FCFS/WSPT), busy 문턱, Planner 목표와 감도, Global Router 격자.</li>
+</ul>
+</details>
+
+<details><summary>SGLang router (upstream sgl-router, 그리고 이 저장소가 쓰는 gateway)</summary>
+<ul>
+<li><b>upstream</b>: sgl-model-gateway가 Rust <code>sgl-router</code>로 바뀌었고, 옛 플래그(<code>--cache-threshold</code>, <code>--balance-*</code> 등)는 기동 때 거부됩니다. 기본은 power of two, 엔진 비교는 가중치 없는 사전식 순서. 모든 admission 상한이 기본 꺼짐이고 대기열이 없어, 받을 엔진이 없으면 503입니다.</li>
+<li><b>SLO 헤더</b>는 bucket 파일에서 <code>slo_first</code>를 켰을 때만 읽고, 운영자가 적은 bucket별 정적 추정치와 비교해 bucket 순서만 바꿉니다. 맞지 않는 bucket도 대체 경로로 남습니다.</li>
+<li><b>이 저장소가 링크하는 gateway (820e97d)</b>: cache_aware(일치율 0.3, 불균형 64 / 1.5, eviction은 Python launcher 60 s, Rust 바이너리 120 s), 전역 token bucket과 대기열. SLO 없음.</li>
+</ul>
+</details>
+
+<details><summary>vLLM router (Rust)와 production-stack (Python)</summary>
+<ul>
+<li><b>Rust router</b>는 README가 스스로 SGLang gateway의 fork라고 적습니다. 기본 cache_aware의 CLI 기본값은 0.3 / 64 / 1.5 / 120 s인데 문서 표는 0.5 / 32 / 1.1 / 30 s입니다. kv_aware는 비용 = 미캐시 prefill 토큰 × (처리 중 요청 + 1)로, LMetric과 같은 형태입니다.</li>
+<li><b>Program scheduling</b>(켜야 동작): agent 작업 단위로 rank에 묶고 KV를 tool call 사이에 보존합니다. 예측 상수(prefill 2차식, decode step, 분위수 0.95)가 있는 유일한 부분이고, 문서가 배포마다 다시 재라고 합니다.</li>
+<li><b>production-stack</b>: <code>--routing-logic</code>에 기본값이 없고(Helm은 roundrobin), TTFT·ITL을 재지만 routing에 쓰지 않습니다. loadaware 점수 = prefix 일치율 − β × (부하 − 평균)/평균, β 기본 1.0.</li>
+</ul>
+</details>
+</section>
+
+<section class="col">
+<h2>6. 주의할 점: 문서와 코드가 다르거나, 있지만 쓰이지 않는 것</h2>
+<ul>
+<li><b>Llumnix dispatch 문턱</b>: 컴파일 기본값은 0.85이고, 0.9는 upstream 예시 yaml과 우리 드라이버의 값입니다.</li>
+<li><b>Llumnix CMS pull 주기</b>: 기본 50 ms, upstream의 SLO 예시 yaml은 5000 ms, 우리 매니페스트는 500 ms.</li>
+<li><b>Llumnix adaptive PD</b>: decode 분기에서 예측 TTFT를 TPOT 예산과 비교하는 줄이 있습니다. upstream 결함으로 보이지만 실행해 확인하지는 않았습니다.</li>
+<li><b>vLLM router</b>: cache_aware 기본값이 문서와 코드에서 다릅니다. power of two의 <code>load_check_interval_secs</code>(5)와 consistent hash의 <code>virtual_nodes</code>는 쓰이지 않고, 부하는 실제로 30 s마다 갱신됩니다.</li>
+<li><b>SGLang</b>: SLO 헤더 두 개가 문서에 없고 코드에만 있습니다. gateway의 eviction 주기가 Python launcher(60 s)와 Rust 바이너리(120 s)에서 다릅니다.</li>
+<li><b>LMetric</b>: 공개 코드는 BS + 1을 곱하고, 논문의 hotspot 감지기가 없습니다.</li>
+<li><b>llm-d</b>: 기본 streaming 모드가 꺼져 있어 "TTFT SLO"가 실제로는 요청 전체 지연 예측과 비교됩니다. 기본 지표 수집 50 ms와 포화 filter의 오래됨 기준 200 ms, 플래그 <code>--metrics-staleness-threshold</code> 2 s는 서로 다른 값입니다.</li>
+<li><b>Dynamo</b>: 예전 비용식(<code>overlap_score_weight</code>)을 인용하는 글은 지금 코드의 이전 형태를 설명합니다.</li>
+</ul>
+</section>
+
+<section class="col">
+<h2>7. FluidServe 리비전에 주는 의미 (제 해석)</h2>
+<p>여기부터는 조사 결과에서 제가 읽은 것이고, 논문 문장으로 쓰기 전에 함께 검토가 필요합니다.</p>
+<ol>
+<li><b>Llumnix SLO 수정판을 baseline으로 쓰는 근거가 하나 생겼습니다.</b> llm-d의 예측 지연 stack이 "새 요청의 예측 TPOT를 그 인스턴스 처리 중 요청의 가장 빡빡한 TPOT 예산과 비교"하는 같은 판정을 씁니다. 리뷰어가 "수정판은 저자들이 임의로 만든 baseline"이라고 물으면, 실제 배포 시스템(llm-d)에 같은 판정이 있다고 답할 수 있습니다. 계수는 llm-d 1.0, 우리 0.9입니다.</li>
+<li><b>"처리 중 요청들의 앞으로의 토큰 마감을 지키는 admission"은 비어 있는 자리입니다.</b> 일곱 시스템 중 새 요청이 이미 받은 요청들의 TBT 마감을 깨는지 미래까지 보고 받을지 정하는 것은 없습니다. llm-d는 현재 예측 TPOT로 후보만 거르고, Dynamo는 대기열 안의 TTFT 마감만 봅니다. 이것이 v0.7-alpha의 토큰 간격 판정이 하려는 일과 정확히 겹칩니다.</li>
+<li><b>클래스 분리를 부하에 따라 만드는 시스템은 없습니다.</b> PolyServe는 고정 TPOT 단계, Dynamo와 SGLang은 운영자가 미리 나눈 pool·bucket입니다. FluidServe가 분리를 만들 수 있다면 차별점이지만, 지금 v0.7-alpha의 손실 기반 routing은 클래스를 나누지 못하고 있습니다(C20). 이 비교를 주장하려면 C20이 먼저 풀려야 합니다.</li>
+<li><b>"조정할 숫자가 없다"는 주장은 비교 대상이 모두 그런 숫자를 갖고 있다는 점에서 의미가 있습니다.</b> 3절의 표처럼 다른 시스템은 0.85·0.9·0.95 같은 보수 계수나 한 배포에서 잰 상수를 갖고, 그 문서들이 수동 조정을 요구합니다. 다만 우리 쪽에도 궤적 계산 격자 256/16(C23)이 있으므로, 이 주장을 쓰기 전에 C23을 정리해야 합니다.</li>
+<li><b>새로 해 볼 만한 생각 하나</b>: llm-d는 여유가 가장 작은 양수 인스턴스로 packing해서 빈 인스턴스를 남기고, PolyServe도 가장 많이 찬 서버를 고릅니다. 둘 다 "빈 인스턴스를 남겨 두면 빡빡한 요청을 받을 자리가 생긴다"는 같은 동기입니다. v0.7-alpha의 routing이 클래스를 나누지 못하는 문제(C20)에, 손실 최소화 대신 또는 동점일 때 이 packing 순서를 쓰면 분리가 생기는지를 시뮬레이터로 한 번 볼 수 있습니다. 숫자를 새로 정하지 않는 변경이라 설계 원칙과도 맞습니다.</li>
+</ol>
+</section>
+</main>
