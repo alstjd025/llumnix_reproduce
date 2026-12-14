@@ -1,0 +1,175 @@
+<title>FluidServe 버전별 변경점</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Noto+Serif+KR:wght@600;700&display=swap">
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --fg:#1b2530; --muted:#5b6876; --line:#d9dee5;
+  --accent:#0f6e7a; --accent-soft:#e3f1f2; --mark:#9a5b00; --mark-soft:#fbf1e1;
+  --good:#1d7a45; --bad:#b03a2e; --tag:#8a2c7a; --tag-soft:#f7e8f3;
+  --f-display:"Noto Serif KR","Apple SD Gothic Neo","Malgun Gothic",serif;
+  --f-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12171c; --surface:#192028; --fg:#e4e9ee; --muted:#9aa7b4; --line:#2c3641;
+  --accent:#5cc2cc; --accent-soft:#183238; --mark:#e3a54d; --mark-soft:#33281a;
+  --good:#5fc98a; --bad:#ef8a7e; --tag:#e7a1d9; --tag-soft:#33202f; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#12171c; --surface:#192028; --fg:#e4e9ee; --muted:#9aa7b4; --line:#2c3641;
+  --accent:#5cc2cc; --accent-soft:#183238; --mark:#e3a54d; --mark-soft:#33281a;
+  --good:#5fc98a; --bad:#ef8a7e; --tag:#e7a1d9; --tag-soft:#33202f; color-scheme:dark }
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:16px;line-height:1.75;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1080px;margin:0 auto;padding-block:40px 80px}
+.col{max-width:74ch}
+header{border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:28px}
+.eyebrow{font-family:var(--f-mono);font-size:13px;color:var(--accent);letter-spacing:.04em}
+h1{font-family:var(--f-display);font-size:32px;line-height:1.3;margin:8px 0 10px;text-wrap:balance}
+h2{font-family:var(--f-display);font-size:23px;line-height:1.35;margin:52px 0 10px;text-wrap:balance}
+p{margin:10px 0}
+.lede{font-size:17px;color:var(--muted)}
+code{font-family:var(--f-mono);font-size:.9em}
+.note{background:var(--mark-soft);border-left:3px solid var(--mark);padding:10px 14px;margin:14px 0;font-size:15px}
+.note b{color:var(--mark)}
+.tbl{overflow-x:auto;margin:14px 0;border:1px solid var(--line);background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;background:var(--accent-soft)}
+thead th{white-space:nowrap}
+tbody th{background:var(--surface);color:var(--accent);min-width:9em}
+tr:last-child td,tr:last-child th{border-bottom:0}
+td.n{text-align:right;white-space:nowrap}
+.same{color:var(--muted)}
+.chg{color:var(--accent);font-weight:600}
+.gone{color:var(--bad);font-weight:600}
+.cap{font-size:13.5px;color:var(--muted);margin-top:-6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chip{font-family:var(--f-mono);font-size:13px;border:1px solid var(--line);padding:2px 10px;background:var(--surface)}
+.chip b{color:var(--accent);font-weight:600}
+ul{padding-left:22px}
+li{margin:6px 0}
+.tg{display:inline-block;font-family:var(--f-mono);font-size:12px;padding:0 7px;background:var(--tag);color:var(--surface);white-space:nowrap}
+@media (max-width:700px){h1{font-size:26px} h2{font-size:21px}}
+</style>
+
+<main>
+<header>
+<div class="eyebrow">FluidServe · 2026-12-14 · 버전별 변경점만</div>
+<h1>v0.4 → v0.62 → v0.7-alpha-6: 무엇이 바뀌었나</h1>
+<p class="lede">제출 논문의 구성(v0.4), 지금 기준선(v0.62), 개발 중인 구성(v0.7-alpha-6)을 판정 다섯 가지와 routing을 중심으로 나란히 놓았습니다. 자세한 설명은 v0.7-alpha 해설 페이지에 있고, 이 페이지는 바뀐 점만 적습니다.</p>
+<div class="chips">
+  <span class="chip"><b>v0.4</b> 2026-08-28 · NSDI '27 제출 논문 · 스케줄러 6dc9f035</span>
+  <span class="chip"><b>v0.62</b> 2026-11-29 · 지금 기준선 · 7617e00d</span>
+  <span class="chip"><b>v0.7-alpha-6</b> 2026-12-13 · 개발 중 비교 구성, 채택 전 · 71705aea</span>
+</div>
+<p class="cap">v0.4와 v0.62 사이에는 v0.5(11-05), v0.6(11-17), v0.61(11-24)이 있습니다. 표의 각 칸에 그 변경이 들어온 버전을 괄호로 적었습니다. v0.7-alpha의 단계(-1~-6)는 버전 문서 <code>project/versions/fluidserve-v0.7-alpha.md</code>에 있습니다.</p>
+</header>
+
+<section class="col">
+<h2>한눈에</h2>
+<ul>
+<li><b>v0.4 → v0.62</b>: 판정의 틀(앞으로 100 step, 곧 h 동안의 평균으로 보는 방식)은 그대로입니다. 바뀐 것은 셋입니다.
+  <ul>
+  <li>판정선 비율이 0.9에서 1.0으로 올랐습니다.</li>
+  <li>첫 토큰 마감과 사용량 문턱이 인스턴스를 받을지 정하는 판정에 들어왔습니다.</li>
+  <li>메모리를 지금 쥔 물리 KV로 보게 됐습니다.</li>
+  </ul>
+  그 밖에 처리 중 요청 목록을 정확히 유지하게 됐고, 클래스별 인스턴스 상한을 껐습니다.</li>
+<li><b>v0.62 → v0.7-alpha-6</b>: 판정의 틀이 바뀌었습니다.
+  <ul>
+  <li>h와 사용량 문턱(판정 5)을 없앴습니다.</li>
+  <li>받아들인 요청들이 끝날 때까지의 미래를 출력 길이 분포로 계산한 궤적 위에서 판정합니다.</li>
+  <li>토큰 간격 판정 두 개(판정 1·2)는 "지금 여유와 지금 속도로 각 요청의 마감을 지킬 수 있는가" 하나로 합쳤습니다.</li>
+  <li>routing은 같은 클래스 우선에서 capacity 손실 최소로 바꿨습니다.</li>
+  </ul></li>
+<li><b>결과</b>(70B 섞인 한 시간 trace, 실측): v0.62와 v0.7-alpha-6은 지표마다 차이가 없습니다. 8B에서는 v0.7-alpha가 낮고, 원인은 아직 나누는 중입니다(아래 마지막 표).</li>
+</ul>
+</section>
+
+<h2 class="col">1. 받을지 정하는 판정 다섯 가지 (admission)</h2>
+<p class="col">인스턴스 하나에 새 요청 q를 넣어도 되는지 보는 조건입니다. 다섯이 모두 통과해야 그 인스턴스는 "받을 수 있음"입니다. 이름은 v0.62의 판정 번호를 기준으로 했습니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>판정</th><th>v0.4 (논문)</th><th>v0.62 (기준선)</th><th>v0.7-alpha-6 (개발 중)</th></tr></thead>
+<tbody>
+<tr><th>1. 판정선<br><span class="cap">토큰 간격 판정 ①</span></th>
+<td>q를 넣은 뒤 앞으로 100 step(h) 동안의 평균 step 시간 ≤ <b>0.9</b> × min(q의 TBT budget, 처리 중 요청 가운데 가장 빡빡한 TBT budget)</td>
+<td class="chg">같은 식, 비율 <b>1.0</b> (v0.6)</td>
+<td class="chg">따로 없음. 판정 1·2를 아래 한 판정이 맡습니다</td></tr>
+<tr><th>2. 처리 중 요청 보호<br><span class="cap">토큰 간격 판정 ②</span></th>
+<td>같은 100 step 평균 ≤ 처리 중 요청들의 "남은 허용치" 최솟값. 남은 허용치는 그 요청이 쌓은 여유를 남은 토큰 수로 나눠 토큰당 budget에 더한 값입니다</td>
+<td class="same">같음</td>
+<td class="chg"><b>지금 여유만 쓰는 판정(slack-now)</b>. 처리 중 요청 하나하나에 대해 둘 다 지켜야 합니다.<br>
+(a) q가 더하는 prefill 지연이 있다면, 그 요청의 <b>지금 여유</b>가 그 앞에 쌓인 prefill 지연 전체(q 포함)를 덮어야 합니다.<br>
+(b) <b>지금 step 시간</b>(지금 구성 + q)이 그 요청의 필요 속도 이하여야 합니다. 필요 속도는 TBT + min(여유 − 지연, 0) ÷ 남은 토큰입니다.<br>
+필요 속도가 빈 인스턴스의 step 시간보다 빨라야 하는 요청은 구할 수 없는 요청으로 보고 판정에서 뺍니다. h와 평균은 쓰지 않습니다</td></tr>
+<tr><th>3. 첫 토큰 마감</th>
+<td>계산만 하고 이 판정에는 쓰지 않습니다. 기다리게 할지 거절할지 정할 때만 씁니다</td>
+<td class="chg">기다린 시간 + 예측 prefill 시간(자기 몫 + 앞에 쌓인 몫) > TTFT budget이면 그 인스턴스는 받을 수 없음 (v0.6)</td>
+<td class="chg">같은 판정. 예측 시간을 궤적에서 계산합니다: 대기 prompt를 chunk로 처리하는 step 수 × 지금 step 시간 + chunk가 더하는 시간</td></tr>
+<tr><th>4. 메모리</th>
+<td>앞으로 100 step 뒤의 KV 투영(끝날 요청 몫을 미리 뺌) + q의 청구 ≤ min(판정선을 지킬 수 있는 KV 상한, 0.95 × pool 환산)</td>
+<td class="chg"><b>지금 쥔 양 판정</b>: 지금 물리 KV + 아직 계산되지 않은 prompt + (q의 prompt − prefix 적중) ≤ pool. 판정선을 지킬 수 있는 KV 상한도 유지 (v0.61)</td>
+<td class="chg">지금 쥔 양 판정은 그대로 둡니다. 여기에 <b>메모리 예측 판정</b>을 더합니다: 끝날 확률로 가중한 물리 KV 기대 궤적의 최댓값 ≤ 물리 pool. 여유를 남기지 않아 preemption이 많습니다 <span class="tg">C6</span></td></tr>
+<tr><th>5. 사용량 문턱</th>
+<td class="same">없음</td>
+<td class="chg">λ × (q가 쓸 KV × 시간) + μ × (q가 쓸 GPU 시간) ≤ 1. 문턱 변수 λ·μ는 받지 못한 수요에 따라 오르내립니다 (v0.61). decode 중인 요청이 없는 인스턴스에서는 0입니다 (v0.62)</td>
+<td class="gone">없앰. 도착 순서대로 받고 클래스를 일부러 차별하지 않는다는 원칙(D1) 때문입니다</td></tr>
+<tr><th>(걸러내기) 클래스별 인스턴스 상한</th>
+<td>켬. 한 클래스가 필요 이상 많은 인스턴스의 판정선을 정하고 있으면 그 클래스의 후보를 줄입니다</td>
+<td class="gone">끔 (v0.61)</td>
+<td class="same">없음</td></tr>
+</tbody></table></div>
+<p class="cap col">"판정선"은 그 인스턴스에서 허용하는 토큰 하나당 시간입니다. v0.7-alpha 이전 단계(-1~-3)의 토큰 간격 판정, 곧 prefill 지연 판정·평균 step 판정·합친 판정은 비교용 옵션으로 코드에 남아 있습니다.</p>
+
+<h2 class="col">2. 어디로 보낼지 (routing)</h2>
+<div class="tbl"><table>
+<thead><tr><th></th><th>v0.4</th><th>v0.62</th><th>v0.7-alpha-6</th></tr></thead>
+<tbody>
+<tr><th>받을 수 있는 인스턴스 가운데 고르는 기준</th>
+<td>q와 같은 클래스 요청이 많은 인스턴스 → KV 여유가 큰 인스턴스</td>
+<td class="chg">같은 클래스 요청이 많은 인스턴스 → 사용량 문턱 값(λ × KV·시간 + μ × GPU 시간)이 작은 인스턴스 → KV 여유 (v0.61)</td>
+<td class="chg"><b>capacity 손실이 가장 작은 인스턴스</b>. 손실 = max(q가 차지할 KV × 시간 ÷ 용량, q가 쓸 GPU 시간)이고, GPU 시간에는 q가 판정선을 끌어내려 줄이는 처리량도 들어갑니다</td></tr>
+<tr><th>결과로 나타난 성질</th>
+<td colspan="2">클래스가 인스턴스별로 나뉩니다. 8B에서는 판정 5가 KV를 많이 쓰는 클래스를 거절하는 효과까지 더해져 분리가 뚜렷합니다</td>
+<td>클래스가 나뉘지 않습니다. 손실의 큰 항이 q 자신의 양이라 어느 인스턴스로 가도 거의 같아서, deepresearch가 모든 인스턴스로 퍼집니다. 정렬 순서만 v0.62 방식으로 바꾼 실험에서도 나뉘지 않았습니다 <span class="tg">C20</span></td></tr>
+</tbody></table></div>
+
+<h2 class="col">3. 받을 곳이 없을 때 (대기와 거절)</h2>
+<p class="col">세 버전 모두 같습니다. 받을 수 있는 인스턴스가 없을 때, TTFT budget 안에 첫 토큰을 낼 시간이 남았으면 gateway가 요청을 들고 500 ms마다 다시 묻게 합니다(대기). 시간이 남지 않았으면 바로 거절합니다. 판정을 어기고 강제로 넣던 분기는 v0.4부터 꺼져 있습니다. v0.7-alpha는 이 대기·거절 계산에 아직 v0.62의 추정값을 씁니다 <span class="tg">C17</span>.</p>
+
+<h2 class="col">4. 판정 밖에서 알아야 할 변경</h2>
+<div class="tbl"><table>
+<thead><tr><th>무엇</th><th>v0.4</th><th>v0.62</th><th>v0.7-alpha-6</th></tr></thead>
+<tbody>
+<tr><th>처리 중 요청 목록</th><td>엔진이 보고하는 running 수에 맞춰 추정으로 잘라 냄</td><td class="chg">gateway의 완료 통지가 와야 목록에서 지움 (v0.5)</td><td class="same">같음. 완료 통지가 온 요청은 다음 엔진 상태를 기다리지 않고 바로 판정에서 뺌</td></tr>
+<tr><th>요청별 진행(지금까지 낸 토큰, 첫 토큰 시각)</th><td>배치 뒤 엔진 step 수로 추정</td><td class="chg">엔진이 대기 중이라고 보고한 step은 빼고 추정 (v0.5)</td><td class="chg">gateway가 첫 토큰 때와 100 ms마다 보고(report 모드, <code>--notify-progress</code>)</td></tr>
+<tr><th>미래를 보는 범위</th><td>100 step(h)</td><td class="same">같음</td><td class="chg">각 요청이 끝날 때까지(출력 길이 분포의 끝). 대신 계산은 앞 256 step만 하나씩, 그 뒤는 16 step씩 묶습니다. 이 두 숫자는 사용자 확인 없이 정해졌고 실제 run으로 영향을 확인하지 않았습니다 <span class="tg">C23 중요</span></td></tr>
+<tr><th>gateway와 스케줄러 연결</th><td>연결을 재사용하지 않음(v0.6의 gateway까지)</td><td class="chg">연결을 재사용 (v0.61의 gateway). 8B에서 포트가 모자라 연결이 끊기면 판정 없이 round-robin으로 들어가던 문제를 고친 것입니다</td><td class="same">같음, 여기에 진행 보고만 더함</td></tr>
+<tr><th>결정 하나의 계산 비용</th><td colspan="2">0.1 ms 안팎</td><td class="chg">궤적 계산 때문에 수십 배로 늘었다가 두 단계 수정으로 줄였습니다. 70B는 해결됐고, 8B는 부하가 높을 때 재질문이 몰려 아직 밀립니다 <span class="tg">C13</span></td></tr>
+<tr><th>엔진 상태를 읽는 주기</th><td colspan="3">세 버전 모두 500 ms(배포 매니페스트 값, Llumnix 기본값은 50 ms). 엔진은 40 ms마다 보고합니다</td></tr>
+</tbody></table></div>
+
+<h2 class="col">5. 중요한 버그 수정</h2>
+<div class="tbl"><table>
+<thead><tr><th>언제</th><th>무엇이 잘못됐나</th><th>무엇에 영향을 줬나</th></tr></thead>
+<tbody>
+<tr><td>v0.5</td><td>gateway가 연결을 다시 맺어 ID가 바뀌면 완료 통지가 가지 않음</td><td>끝난 요청이 처리 중 목록에 남아 판정선과 허용치를 틀리게 계산</td></tr>
+<tr><td>v0.62</td><td>사용량 문턱이 오른 인스턴스가 비면 문턱을 다시 계산할 계기가 없어 그대로 남음</td><td>그 인스턴스가 새 요청을 계속 거절해 사실상 잠김(대화만 2.5배 trace에서 관측)</td></tr>
+<tr><td>v0.7-alpha-2</td><td>엔진 상태가 실행 순서에 넣은 마지막 prompt chunk를 대기 prefill로 보여 주지 않음 <span class="tg">B7</span></td><td>step 시간을 실제보다 짧게 예측. v0.62에도 같은 맹점이 있을 수 있으나 영향은 확인하지 않음</td></tr>
+<tr><td>v0.7-alpha-3</td><td>메모리 예측 판정이 논리 KV를 공유 비율로 나눠 단위가 틀림 <span class="tg">C10</span></td><td>메모리 예측 판정이 거의 결정을 바꾸지 못함</td></tr>
+<tr><td>v0.7-alpha-5</td><td>완료 통지가 온 요청이 다음 엔진 상태(최대 0.5초)까지 "시작하지 않은 대기 요청"으로 읽힘 <span class="tg">B8</span></td><td>여유가 크게 음수로 계산되어 그 인스턴스를 막음. 70B 섞인 trace 시뮬레이션에서 토큰 간격 판정이 거절한 경우의 약 4분의 1</td></tr>
+<tr><td>v0.7-alpha-6</td><td>진행 보고가 하나 올 때마다 모든 인스턴스의 궤적을 처음부터 다시 계산 <span class="tg">C13</span></td><td>8B 실측에서 스케줄러 포화, 판정 없이 들어간 요청 351,944건(측정 무효)</td></tr>
+</tbody></table></div>
+
+<h2 class="col">6. 결과 (ladder95)</h2>
+<div class="tbl"><table>
+<thead><tr><th>조건</th><th>지표</th><th>v0.62 실측</th><th>v0.7-alpha-6 실측</th></tr></thead>
+<tbody>
+<tr><td>70B 섞인 한 시간 trace</td><td>모든 도착</td><td class="n">84.80</td><td class="n">86.29</td></tr>
+<tr><td>70B 섞인 한 시간 trace</td><td>admitted</td><td class="n">99.98</td><td class="n">99.47</td></tr>
+<tr><td>70B 섞인 한 시간 trace</td><td>deepresearch 모든 도착</td><td class="n">52.25</td><td class="n">61.14</td></tr>
+<tr><td>8B 표준 budget</td><td>모든 도착</td><td>실측 없음 (v0.61 실측 88.83 · 89.53, v0.62 시뮬레이터 89.95)</td><td class="n">78.80</td></tr>
+</tbody></table></div>
+<p class="cap col">70B에서 v0.62와 v0.7-alpha-6은 deepresearch 모든 도착(v0.7-alpha-6이 높음)을 빼면 지표마다 차이가 없습니다(실측 EXP-181, EXP-182). 8B의 v0.7-alpha-6 값에는 부하가 높을 때 결정이 밀린 영향이 섞여 있습니다. 8B에서 남은 차이의 후보는 셋입니다: 클래스가 나뉘지 않는 배치(C20), 메모리 예측 판정에 여유가 없는 것(C6), 판정 5가 맡던 몫(Q4). v0.4 논문 수치는 다른 조건에서 잰 것이라 이 표에 넣지 않았습니다.</p>
+</main>
