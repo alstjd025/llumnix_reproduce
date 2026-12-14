@@ -280,3 +280,172 @@ FluidServe facts are from `reports/fluidserve-v0.7-alpha-6.md`, `project/version
 - **No code was run.** Docs (`docs/EN/source/tutorial/api_server_args.rst`) disagree with the code on the defaults of `--router_token_ratio`, `--router_max_wait_tokens` and `--chunked_prefill_size`; the tables give code values.
 
 Sources (web): [arXiv 2507.10150](https://arxiv.org/abs/2507.10150), [arXiv HTML v1](https://arxiv.org/html/2507.10150v1), [Crossref record 10.1145/3676641.3716011](https://api.crossref.org/works/10.1145%2F3676641.3716011), [Beihang record](https://research.buaa.edu.cn/zh/publications/past-future-scheduler-for-llm-serving-under-sla-guarantees/), GitHub API for PR #348 and commit ff4eaa5d.
+
+---
+
+## 9. Follow-up: latency SLA and the conservative/aggressive argument (2026-12-14)
+
+**Source for this section.** I re-downloaded the arXiv HTML of 2507.10150v1 into `/home/nxclab/scratch/survey-20261214/paper-pf/pf.html` and converted it to text (`pf.txt`). Quotations below are verbatim from that text, with section, figure, table and equation numbers. The comparison signs inside math were recovered from the HTML `alttext` attributes. Code references are to the same clone as above: `PF:` = branch `future_past_router` at `f50e841`, `L/` = main at `c3c694a`. **[inference]** marks my own reasoning, not the paper's or the code's.
+
+### 9.1 Q1: how a memory-only admission rule is argued to meet a latency SLA
+
+**How the SLA is defined.**
+- §1: "SLA guarantees, which constrain the first response time of requests and the maximum response interval between outputs, are crucial to user experience."
+- §2.5: "The key SLA metrics for LLM service include Time To First Token (TTFT), Time Per Output Token (TPOT), and Max Time Per Output Token (MTPOT). [...] MTPOT represents the maximum interval for users to receive each token, which is the maximum of TPOTs of a given request. Services that can guarantee SLA metrics for 99% of requests can always be seen as stable and available. Throughput under SLA is considered effective throughput, also known as goodput."
+- §5.1, "SLA guarantee": "we only measure the throughput of requests that meet the SLA, which we refer to as goodput." Also: "For the average TPOT, it is generally accepted that it needs to be larger than the human reading speed, which is usually satisfied by existing frameworks. Equally important is the maximum TPOT in a request (MTPOT) [...] as soon as there exists one high TPOT, the user will observe a noticeable output stall, while the average TPOT or even the P99 TPOT can hardly reflect this occurrence."
+- So the scored latency quantities are TTFT and MTPOT only. Mean TPOT is set aside as "usually satisfied".
+
+**Which mechanism links the scheduler to each SLA metric.** The paper's whole argument rests on two links, stated together in §1 and §2.4 and shown in §5.2:
+
+| Scheduler failure | Latency effect claimed | Quoted text |
+|---|---|---|
+| Over-reservation (conservative scheduler) | Requests wait in the queue → **TTFT** grows | §1: conservative schedulers "lead to considerably low memory utilization and long first response latency". §3.3 (Fig. 6): the conservative scheduler "not only results in high response latency, but also leads to low utilization of hardware resources". §5.2: "conservative schedulers waste a significant amount of memory, causing many requests to be queued and leading to first-token latency breaking the TTFT SLA limit" |
+| Under-reservation (aggressive scheduler) | A request is evicted, re-queued and recomputed → output stalls → **MTPOT** grows | §1: the future peak exceeding capacity results "in more frequent request evictions. In such cases, it results in response interruptions". §2.4: "excessive request evictions due to insufficient memory during inference. This can severely break SLA constraints". §5.2: "aggressive schedulers suffer from repeated evictions, causing requests to violate the MTPOT SLA constraint". §5.3: "Request evictions not only violate the SLA of the requests, but also lead to a reduction in throughput performance due to the need for recomputation or swapping." |
+
+- **Past-Future's claimed position between the two.**
+  - §3.1: "it can flexibly schedule requests at the optimal time, achieving a reasonable trade-off between request queuing time and frequent request evictions, therefore maximizing system goodput."
+  - §3.3: "By anticipating the memory resources released by future completed requests, it dynamically schedules queued requests at optimal time points, minimizing queuing delays while preventing frequent evictions during inference. This ensures high goodput while maintaining SLA guarantees."
+- **The argument is indirect.** The paper never states a model linking the admission decision to a TTFT or MTPOT value. The SLA is reached only because memory is filled tightly, which shortens queueing, without evictions, which removes stalls. **[inference]** A stall caused by a prefill being inserted between decode steps, or by a slower step as the batch grows, is not discussed as a cause of MTPOT anywhere in the paper.
+
+**Is there any latency prediction, step-time model, latency-linked batch limit, queueing-time threshold or SLA-aware knob?** I searched the whole text (§1-§7; the HTML version has no appendix).
+- **Paper.** No.
+  - No step-time or latency model.
+  - The only per-step quantity is memory in tokens (Eqs. 2-4).
+  - Algorithm 1 (line 13) tests "if M_t^* <= M then" admit, else "Return S". No other condition exists.
+  - The words TTFT and MTPOT appear only in §1, §2.5, §5.1, §5.2 and the Fig. 9 caption. None of them appears in §3 or §4.
+  - §4 lists only the window (1,000), repeated sampling at small batch, the initial distribution, and "low overhead (less than 1% of LLM model inference time)".
+- **Branch `f50e841`.** No SLA input. `git grep` for ttft, slo, sla, latency, deadline and first_token in `lightllm/server` finds only HTTP keep-alive and multimodal-download timeouts.
+  - The knobs that act on latency do so indirectly: `max_wait_tokens = 10` (`PF:lightllm/server/router/manager.py:39, 182`) and `--batch_max_tokens` (`PF:req_queue.py:115`).
+  - **[inference]** Together these limit how often a prefill interrupts decoding and how many prompt tokens one prefill carries, which bounds the prefill-caused gap between tokens. The paper does not describe them.
+  - `--running_max_req_size` (1000) is a count cap with no stated latency rationale.
+- **Main `c3c694a`.** No SLA input either. A grep of `L/server/router` and `L/server/core` for slo, ttft, tpot and deadline finds only unrelated identifiers (`page_slot_ids`, `copy_slots`, a KV-page free deadline). The latency-shaped knobs are:
+  - `--router_max_wait_tokens` / `--disable_aggressive_schedule` (§3.2 of this report);
+  - `--prefill_queue_strategy` (FCFS, `promote_shortest`, `hrrn`);
+  - PD mode only: a **fixed wait-for-resources timeout**. `has_timed_out_waiting_for_inference` returns true once a request has waited in the router ≥ `pd_node_resource_wait_timeout_seconds` (`L/server/httpserver/manager.py:1210-1222`; default 20 s from `LIGHTLLM_PD_NODE_RESOURCE_WAIT_TIMEOUT_SECONDS`, `L/utils/envs_utils.py:389-391`). Such a request is failed with `ServerBusyError` (`manager.py:855-866`).
+
+  This is a queue-time cap expressed in seconds, but it is a deployment constant, not a per-request SLO, and it exists only in PD mode.
+
+**What happens when the offered load exceeds what can meet the SLA?**
+- Nothing in the paper refuses or sheds requests. Algorithm 1 leaves the rest of the queue waiting ("Return S").
+- §5.2 describes the behaviour as goodput levelling off: "as the number of concurrent clients increases, the goodput eventually stabilizes, reaching the maximum that can be handled by the hardware under the given SLA constraints."
+- Requests that miss the SLA are simply not counted in goodput (§5.1). There is no admission control at the request level, and no statement about the TTFT of the requests that wait.
+- **[inference]** The load is generated by a number of concurrent clients ("simulating concurrent requests from different numbers of clients", §5.4; x-axis of Fig. 7, "different numbers of clients"). If each client waits for its response before sending the next request (closed loop, which the paper does not state), the queue cannot exceed the number of clients. Queueing delay would then be bounded by the client count, not unbounded as under an open-loop arrival rate.
+- In the code, the branch never rejects. Main rejects only in PD mode via the 20 s wait timeout above, and the PD master's own admission hook does nothing (`L/server/httpserver_for_pd_master/manager.py:193-195`).
+
+**How the SLA thresholds were chosen, and is goodput measured over a load sweep?**
+- Thresholds, §5.1: "we define the SLA guarantee based on the hardware capabilities and model sizes: (TTFT<10 seconds, MTPOT<1.5 seconds) for 7B/13B models, and (TTFT<15 seconds, MTPOT<5 seconds) for 70B model across all hardware." No further justification is given (no user study, no reference).
+- Fig. 9 caption: "SLA constraints marked as P99 TTFT 10s, P99 MTPOT 1.5s refers to the 99% of the requests' first token latency must be < 10s, and the requests' maximum per-token latency for 99% requests must be < 1.5s."
+- **Ambiguity [inference].** Goodput is defined in §5.1 per request ("only measure the throughput of requests that meet the SLA"), while the Fig. 9 caption phrases the SLA as a P99 over requests. The text does not say how the two are combined, for example whether a load point counts only if P99 holds.
+- **Load sweep: yes, by number of clients.** Fig. 7: "Detailed goodput under different numbers of clients for different schedulers." Fig. 9: "Throughput (dashed) and SLA-guarantee goodput (solid) of different frameworks across various hardware." §5.4: "We evaluate the maximum throughput and the goodput under the SLA guarantee of each framework [...] by simulating concurrent requests from different numbers of clients."
+- The text gives no numeric goodput values; they appear only in the figures. The abstract's figure is "up to 2-3 × higher goodput than other schedulers under heavy loads".
+
+### 9.2 Q2: conservative versus aggressive, and how Past-Future is argued to avoid both
+
+**Definitions.**
+- §1: "the existing request schedulers can be classified into two categories: 1) the conservative scheduler that overestimates memory consumption, and 2) the aggressive scheduler that underestimates memory consumption."
+- §2.4: "A conservative scheduler estimates memory usage based on the sum of request input lengths and the max_new_tokens, which can significantly limit the number of requests processed simultaneously, thus reducing throughput. On the other hand, an aggressive scheduler, which disregards memory occupancy from request outputs and batches requests solely based on input lengths, may lead to excessive request evictions due to insufficient memory during inference."
+- §1 adds that conservative schedulers "overlook that the requests in the running batch will dynamically finish at different future time points". So the conservative scheduler in the paper's sense reserves prompt + `max_new_tokens` for **every** request and gives no credit for future completions. Fig. 6 (§3.3): it "only adds new requests when it is ensured that the system memory resources exceed the total resources required by all requests".
+- The aggressive one "immediately adds a request if it finds sufficient system memory to handle the input" (§3.3), and in §5.3 "processes as many requests as possible simultaneously until achieving a given memory watermark".
+
+**Which systems are put in which category.**
+- §1: conservative = "(HuggingFace, 2023; Microsoft, 2023)", i.e. Text Generation Inference and DeepSpeed-FastGen. Aggressive = "(Kwon et al., 2023)", i.e. vLLM.
+- §5.4: "Text-Generation-Inference (TGI) (HuggingFace, 2023) with conservative scheduler, vLLM (Kwon et al., 2023) with aggressive scheduler, and DeepSpeed-MII (FastGen) (Microsoft, 2023) with conservative scheduler and the splitfuse strategy of the recent version [...] We also implemented a conservative scheduler for the TensorRT-LLM (NVIDIA, 2023) backend."
+- **Why these systems behave this way.** The paper gives no explanation beyond the two definitions. It does not describe TGI's or vLLM's actual admission code; for example it never mentions vLLM's block watermark by name.
+- **LightLLM's own earlier scheduler** is not mentioned in the paper.
+  - In code, the pre-Past-Future `ReqQueue` (`PF:req_queue.py:13-137`) already uses the sorted-peak formula. With the default `--router_token_ratio 0.0` it is always "busy" (`:93-94`) and so estimates every request at `max_new_tokens` (`PF:io_struct.py:108-111`).
+  - That is conservative on lengths **but already credits future completions** through Eqs. 2-4. **[inference]** It is therefore stronger than the paper's definition of conservative (sum of input + `max_new_tokens`).
+  - The paper does not say which implementation the "Conservative" rows of Table 1 and the curves of Fig. 7 used. If they were LightLLM's own `ReqQueue` with ratio 0.0, the comparison isolates the length estimator alone. This is [unverified].
+
+**How each baseline is shown to fail.**
+- **Fig. 1** (no numbers in the text). Caption: "Comparison of current consumed memory (solid), future required memory (dashed), and request eviction rate (>100% means one request is evicted multiple times on average) for different schedulers under various input-output length distributions. Lower memory utilization indicates lower efficiency, while future required memory exceeds the memory capacity will lead to request evictions afterward."
+- **Fig. 7 / §5.2** (goodput versus clients; Llama-2 7B, 13B, 70B; A100-80G):
+  - "when there are few concurrent clients [...] the same goodput performance across different schedulers";
+  - conservative schedulers then queue and break TTFT;
+  - "aggressive schedulers suffer from repeated evictions, causing requests to violate the MTPOT SLA constraint";
+  - on decode-heavy data (ShareGPT-o1, Distribution-1) the aggressive scheduler's goodput rises "first [...] and then decline[s]";
+  - on prefill-heavy Distribution-3 "both the aggressive scheduler and our Past-Future scheduler achieve strong performance, surpassing the conservative scheduler".
+- **Fig. 9 / §5.4** (frameworks, December 2023 versions per footnote 1):
+  - "TGI and DeepSpeed-MII, employing a conservative scheduling approach, fail to achieve high maximum throughput";
+  - "vLLM, which adopts an aggressive scheduler, achieves better maximum throughput performance with 7B and 13B models. However [...] there is a noticeable decline in goodput under the SLA guarantee."
+- **Table 1** (§5.3; Llama-2 7B Chat, A100 80G). The column definitions, quoted from §5.3:
+  - "Decoding Steps represent the number of decodes required [...] a higher value means that these requests are being performed with a smaller batch size per decode";
+  - "Current Consumed Memory is the average memory utilization during runtime";
+  - "Future Required Memory is the actual memory requirement in the future to finish all current added requests when scheduling, more than 100% means that the new requests added at this time will lead to a lack of memory in the future, the table shows the average value";
+  - "Evicted Reqs is the ratio of the number of request evictions to the total number of requests."
+
+  The table is transcribed here in full:
+
+| Dataset | Method | Decoding steps | Current consumed memory | Future required memory | Evicted reqs |
+|---|---|---|---|---|---|
+| Distribution-1 (decode-heavy) | Theoretical optimum | 294250 | 94.87% | 98.89% | 0% |
+| | Past-Future (reserved=3%) | 296710 | 93.61% | 97.47% | 6.86% |
+| | Past-Future (reserved=5%) | 301680 | 91.87% | 95.73% | 3.37% |
+| | Past-Future (reserved=10%) | 320720 | 87.09% | 91.51% | 1.58% |
+| | Aggressive (watermark=99%) | 284160 | 98.41% | 103.12% | 93.74% |
+| | Aggressive (watermark=95%) | 290980 | 96.10% | 101.21% | 24.08% |
+| | Aggressive (watermark=90%) | 302900 | 92.46% | 97.87% | 10.76% |
+| | Conservative (no overcommit) | 485650 | 57.75% | 60.79% | 0% |
+| | Conservative (overcommit=150%) | 320530 | 87.34% | 90.79% | 17.23% |
+| Distribution-2 (balanced) | Theoretical optimum | 653120 | 92.57% | 98.29% | 0% |
+| | Past-Future (reserved=3%) | 654500 | 92.16% | 97.21% | 7.42% |
+| | Past-Future (reserved=5%) | 669770 | 90.07% | 95.82% | 4.39% |
+| | Past-Future (reserved=10%) | 705920 | 85.26% | 90.99% | 1.54% |
+| | Aggressive (watermark=99%) | 616230 | 97.83% | 103.68% | 97.72% |
+| | Aggressive (watermark=95%) | 628410 | 95.86% | 101.81% | 26.19% |
+| | Aggressive (watermark=90%) | 654190 | 92.37% | 99.12% | 13.88% |
+| | Conservative (no overcommit) | 842470 | 71.71% | 75.45% | 0% |
+| | Conservative (overcommit=125%) | 665970 | 90.64% | 94.68% | 84.34% |
+| Distribution-3 (prefill-heavy) | Theoretical optimum | 230690 | 96.60% | 98.60% | 0% |
+| | Past-Future (reserved=3%) | 239260 | 94.50% | 96.51% | 2.59% |
+| | Past-Future (reserved=5%) | 241650 | 92.64% | 94.62% | 0.87% |
+| | Past-Future (reserved=10%) | 263670 | 87.80% | 89.87% | 0.00% |
+| | Aggressive (watermark=99%) | 227250 | 98.13% | 100.20% | 34.30% |
+| | Aggressive (watermark=95%) | 234540 | 95.07% | 97.16% | 3.23% |
+| | Aggressive (watermark=90%) | 247130 | 90.29% | 92.33% | 0.17% |
+| | Conservative (no overcommit) | 374250 | 59.73% | 61.59% | 0% |
+| | Conservative (overcommit=150%) | 246870 | 90.45% | 92.54% | 19.09% |
+
+  - §5.3 explains the overcommit setting: "overcommit=150% means that the scheduler assumes 1.5 times the actual memory capacity, we reduce the overcommit ratio for the Conservative scheduler in Distribution-2 due to too many evictions."
+  - §5.3, "Effect on Request Eviction": "(93.74% on decode-heavy Distribution-1 for aggressive scheduler with watermark=99%)".
+- **The datasets are synthetic uniform distributions** (§5.1): "input/output length uniform distributions of 32-4k/2k-4k, 3k-5k/3k-5k, and 2k-4k/32-4k".
+
+**How the paper argues Past-Future avoids both failures.** The claim is "reserve for the predicted future peak, so memory can be filled to near capacity without the peak exceeding it". It is not "fill tightly" by itself.
+- §1: "This scheduler takes into account both the historical output length distribution and the future required memory demand of the running batch, allowing it to schedule queued requests at optimal time points." Also: "our method maintains high hardware memory utilization, with future required memory always approaching hardware capacity, while preventing evictions."
+- §3.2, on the length prediction: "the predicted values are always approaching the real output length distribution and the predicted length is larger than the actual output length as much as possible. Therefore, it can not only accommodate as many requests as possible, but also ensures sufficient memory to guarantee the completion of requests, thereby avoiding request eviction."
+- §3.3 / Fig. 6, a worked example with "a total capacity of 21 tokens":
+  - the aggressive scheduler admits at t and finds "M_{t+2}=22>21", which forces an eviction;
+  - the conservative one waits until t+2;
+  - Past-Future "schedules requests at the most appropriate time (at t+1), allowing requests to wait for a few decoding steps to avoid eviction."
+- §5.2: "our Past-Future scheduler accurately estimates the maximum memory demand of each running batch, ensuring that all scheduled requests are completed successfully."
+- §5.3, "Effect on Memory Utilization": the scheduler "can achieve high GPU memory utilization close to the theoretical optimum on all datasets. The theoretical optimum represents the optimal case where the memory is optimally utilized when the request output length is known, which is impossible in real-world service."
+
+**Utilization and eviction actually reported.** The only numbers are in Table 1 above.
+- Past-Future's average consumed memory is 85.26 %-94.50 % across the three reserve settings and three datasets, against the oracle's 92.57 %-96.60 %.
+- Its eviction rate is non-zero in eight of the nine Past-Future rows: from 0.87 % to 7.42 %, with 0.00 % only at reserved=10 % on Distribution-3.
+- **[inference]** So the §1 phrase "while preventing evictions" and the §5.2 phrase "ensuring that all scheduled requests are completed successfully" are stronger than the paper's own Table 1, where the 3 % reserve evicts 6.86 % / 7.42 % / 2.59 % of requests.
+
+**Is the claim "never conservative or aggressive", or "in between with a tunable reserve"?**
+- The text makes both kinds of statement. The absolute phrasing is quoted above.
+- §5.3 makes the trade-off explicit and admits the reserve: "Although it incorporates a percentage of reserved memory in its scheduling decisions to handle minor fluctuations in request distribution, it consistently outperforms other schedulers across all reserved ratio configurations, and the eviction rate exhibits smoother variation within an appropriate range."
+- On the baselines' knobs: "Tuning the watermark or overcommit ratio helps to reduce evicted requests, but decoding steps also increase. At the same time, this tuning is more difficult to adapt to the workload with variable distribution [...] as shown in Figure 8, both aggressive and conservative have difficulty in balancing the evicted requests and decoding steps, and cannot achieve the effect of Past-Future scheduler by parameter tuning. Since aggressive and conservative schedulers are not able to sense the actual load, their evicted requests increase rapidly when approaching the memory capacity threshold."
+- Fig. 8: "Comparison of different scheduler parameters on a varying load consisting of ShareGPT-o1 and Distribution-1 to 3", built "by concatenating the ShareGPT-01 dataset followed by the Distribution-1, Distribution-2, and Distribution-3 in sequence".
+- So the tested claim is a **better eviction-versus-decoding-steps trade-off for every setting of its own reserve**, compared with every tested watermark or overcommit setting, including under a workload whose length distribution changes. It is not a claim of zero evictions. The reserve values themselves (3/5/10 %) come from Table 1; §4 names no default, and the branch hard-codes 5 % (`PF:req_queue.py:144`).
+
+**Limitations the paper itself admits or implies** (there is no dedicated limitations section):
+- **Distribution stability is assumed, with stated evidence and an explicit belief.** §3.2: "the distribution of output lengths for other hybrid task or API services may vary over a long time period (hours or days), but still tends to be stable within a short time period (minutes)." Also: "We believe that the services in the above datasets cover the vast majority of current scenarios of LLM service, and thus this distribution similarity of adjacent time windows is universal." And: "to the best of our knowledge, there are no more publicly available trace datasets for LLM API services or hybrid tasks yet."
+- **Window size depends on the workload type.** §3.2: "Variations in the historical window size exhibit distinct trends for different request types, but a size of 1,000 balances both types effectively."
+- **Small batches.** §4: "When the size of the running batch is low, the sampling prediction is repeated several times to improve accuracy."
+- **Cold start.** §4: "at the initial stage of service startup, we initialize the output length distribution using the preset maximum output length, which can be updated quickly in a few minutes."
+- **A single distribution for all requests.** §3.2: "we first simplify the task to predict the output length distribution for all current requests, instead of seeking to accurately predict individual requests."
+- **Long outputs** are presented as the case where the aggressive scheduler fails (§1, "decode-heavy LLM services that require longer outputs, such as the popular ChatGPT o1-preview"), not as a limitation of Past-Future.
+- **Old framework versions.** Footnote 1: "The performance data for each framework, including LightLLM, in Figure 9 is based on the version from December 2023."
+- **Not discussed:**
+  - bursty arrivals (the burstiness of the arrival process, as opposed to BurstGPT used as a length trace);
+  - request-level SLO heterogeneity;
+  - the latency cost of the waiting that Fig. 6 introduces ("allowing requests to wait for a few decoding steps");
+  - stalls caused by prefill interference or a growing batch rather than by eviction.
+
+**Relevance to FluidServe [inference].**
+1. The paper's mechanism-to-SLA links (over-reservation → TTFT, eviction → MTPOT) are the same two failure modes that FluidServe's 메모리 예측 판정 and 지금 쥔 양 판정 target. FluidServe additionally models the third cause the paper leaves out: the step-time and prefill-interference effect on the per-token deadline, through 토큰 간격 판정.
+2. Their Table 1 is direct evidence for ticket C6. Even an estimate built from sampled realisations, with a 3 % reserve, leaves 2.59 %-7.42 % of requests evicted, and the eviction rate falls only as the reserve grows (5 %: 0.87 %-4.39 %; 10 %: 0.00 %-1.58 %). A peak-of-expectation test with no reserve should therefore be expected to under-reserve at least as much.
+3. Their load is a client-count sweep with no rejection. A reviewer comparing goodput curves should be told that FluidServe's open-loop trace plus rejection counts rejected requests as SLO misses. The two goodput definitions are not interchangeable.
