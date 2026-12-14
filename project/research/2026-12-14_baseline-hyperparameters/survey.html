@@ -61,8 +61,8 @@ details .tbl{border:0}
 <main>
 <header>
 <div class="eyebrow">FluidServe 리비전 · 비교 시스템 조사 · 2026-12-14</div>
-<h1>일곱 시스템과 FluidServe의 routing·admission 파라미터와 SLO 지원</h1>
-<p class="lede">llm-d, PolyServe, vLLM router, Llumnix, SGLang router, NVIDIA Dynamo, LMetric을 소스 코드 기준으로 읽고, 같은 기준으로 지금 개발 중인 FluidServe v0.7-alpha-6도 넣었습니다. 요청을 어느 인스턴스로 보낼지(routing)와 받을지 말지(admission), 그리고 인스턴스 수(scaling)에 영향을 주는 파라미터만 모았고, 각 값은 그 저장소의 파일과 행에서 확인했습니다.</p>
+<h1>여덟 시스템과 FluidServe의 routing·admission 파라미터와 SLO 지원</h1>
+<p class="lede">llm-d, PolyServe, vLLM router, Llumnix, SGLang router, NVIDIA Dynamo, LMetric, LightLLM을 소스 코드 기준으로 읽고, 같은 기준으로 지금 개발 중인 FluidServe v0.7-alpha-6도 넣었습니다. 요청을 어느 인스턴스로 보낼지(routing)와 받을지 말지(admission), 그리고 인스턴스 수(scaling)에 영향을 주는 파라미터만 모았고, 각 값은 그 저장소의 파일과 행에서 확인했습니다.</p>
 <div class="chips">
   <span class="chip"><b>llm-d</b> llm-d-inference-scheduler c0cc808</span>
   <span class="chip"><b>vLLM router</b> vllm-project/router 6c23542 · production-stack 405a2fa</span>
@@ -71,6 +71,7 @@ details .tbl{border:0}
   <span class="chip"><b>Llumnix</b> upstream aa9097c (Alibaba 마지막 커밋)</span>
   <span class="chip"><b>PolyServe</b> 논문 arXiv 2507.17769 · 이 저장소의 이식판</span>
   <span class="chip"><b>LMetric</b> 논문 arXiv 2603.15202 · blitz-router a005ceb</span>
+  <span class="chip"><b>LightLLM</b> ModelTC/lightllm c3c694a · Past-Future 브랜치 f50e841 · ASPLOS '25</span>
   <span class="chip"><b>FluidServe v0.7-alpha-6</b> 브랜치 v07-alpha 1c622b1 · 실측 arm fsxv07af</span>
 </div>
 <p class="cap">원문 보고서(영어, file:line 인용 포함)는 저장소 <code>project/research/2026-12-14_baseline-hyperparameters/reports/</code>에 있습니다. 웹 문서는 열지 않았고, 각 저장소 안의 문서와 코드만 읽었습니다. 코드에서 확인하지 못한 항목은 그렇게 적었습니다.</p>
@@ -103,6 +104,7 @@ details .tbl{border:0}
 <tr><th>SGLang gateway (lib/sglang, 우리가 링크하는 것)</th><td><span class="v no">없음</span></td><td>—</td><td>—</td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td></tr>
 <tr><th>vLLM router (Rust)</th><td><span class="v no">없음</span></td><td>정수 priority와 deadline (Program scheduling 대기열에서 다시 내보내는 순서와 대기 한도에만 씀)</td><td>—</td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td><td><span class="v no">없음</span></td></tr>
 <tr><th>vLLM production-stack</th><td><span class="v no">없음</span></td><td>정수 priority (<code>--routing-logic priority</code>일 때)</td><td>—</td><td><span class="v no">없음</span></td><td><span class="v part">priority만</span> (문턱보다 중요한 요청은 가장 한가한 엔진, 나머지는 round-robin)</td><td><span class="v no">없음</span></td></tr>
+<tr><th>LightLLM (Past-Future)</th><td><span class="v no">없음</span> (논문의 "SLA"는 평가 기준일 뿐: 한 run 전체에 P99 TTFT와 P99 최대 토큰 간격 하나씩)</td><td>—</td><td>—</td><td><span class="v no">없음</span></td><td><span class="v no">없음</span> (PD master가 미래 KV 최댓값 비율을 부하 가중치로만 씀)</td><td><span class="v no">없음</span> (PD 모드에서 자원 대기 20 s 뒤 server busy)</td></tr>
 <tr style="background:var(--accent-soft)"><th>FluidServe v0.7-alpha-6 (우리)</th><td><span class="v yes">이종</span></td><td>TTFT는 요청마다(요청의 priority 칸에 TTFT × 1000 + 클래스 번호로 담음), 토큰당 예산은 클래스마다(<code>--fluidserve-class-budgets</code>: swe 75, chat 50, deepresearch 100 ms)</td><td><span class="v yes">씀</span> (이 정책 자체가 SLO로 판정)</td><td><span class="v no">없음</span> (나누는 장치가 없고, 결과로도 나뉘지 않음 C20)</td><td><span class="v part">간접</span> (routing 손실의 GPU 시간 항에 q와 처리 중 요청의 토큰당 예산이 들어감, TTFT는 안 들어감)</td><td><span class="v yes">있음</span> (받을 곳이 없고 TTFT 안에 첫 토큰을 낼 시간이 없으면 거절)</td></tr>
 </tbody></table></div>
 <p class="cap">"간접"은 스케줄러가 거절하지 않고 "보낼 인스턴스가 없다"고만 답하고, gateway가 같은 요청을 1 s마다 다시 묻다가 5 s 뒤 503을 돌려주는 것을 말합니다. 우리 실험에서는 Llumnix·Llumnix SLO·PolyServe arm이 이 기본값 5 s를 그대로 쓰고, FluidServe arm만 35 s를 씁니다.</p>
@@ -173,6 +175,10 @@ details .tbl{border:0}
 <tr><th rowspan="2">SGLang router</th><td>bucket <code>ttft_ms</code>, <code>tokens_per_second</code></td><td>없음 (운영자가 적음)</td><td>정적 서비스 추정치, bucket 순서에만 씀</td><td>측정으로 갱신하지 않음</td></tr>
 <tr><td><code>estimated_prefill_queue_ms</code></td><td>계산값</td><td>대기 중인 미캐시 토큰 / 측정한 prefill 처리량. 엔진 순위의 첫 기준</td><td>—</td></tr>
 <tr><th>LMetric</th><td>BS에 더하는 1 (코드만)</td><td>1</td><td>P-token × (BS + 1). 논문은 P-token × BS. 빈 인스턴스가 모두 0점이 되는 것을 막음</td><td>논문의 주장: 조정할 것 없음</td></tr>
+<tr><th rowspan="4">LightLLM</th><td>출력 길이 창 <code>WINDOW_SIZE</code> (Past-Future 브랜치)</td><td>200 (논문 1,000)</td><td>최근 완료된 요청들의 출력 길이 히스토그램. 처리 중 요청은 이미 낸 토큰 수로 조건을 건 분포에서, 대기 요청은 전체 분포에서 한 번씩 뽑음</td><td>논문: 요청 종류마다 경향이 달라 창 크기를 정해야 함 (그림 4)</td></tr>
+<tr><td>예약 메모리 <code>REVERSED</code></td><td>0.05 (KV 용량의 95 %만 씀)</td><td>뽑은 길이로 계산한 미래 KV 최댓값이 이 안에 들어오면 받음. 작은 batch에서는 최대 5번 뽑아 가장 큰 최댓값을 씀</td><td>논문 표 1이 3 / 5 / 10 %를 비교. 3 %에서도 요청의 2.6~7.4 %가 쫓겨남</td></tr>
+<tr><td>main의 출력 길이 추정 (HEAD)</td><td>지수 이동 평균, 처음 2,048 토큰, 처리 중 요청은 이미 낸 토큰 × 1.1 이상, 요청마다 고정 여유 토큰</td><td>Past-Future의 표본 추출 대신 점 추정으로 같은 최댓값 식을 계산</td><td>—</td></tr>
+<tr><td><code>--router_token_ratio</code> (HEAD)</td><td>0.85 (문서는 0.0)</td><td>KV 사용률이 이 이상이면 모든 요청의 길이를 <code>max_new_tokens</code>로 잡는 보수 모드로 바꿈</td><td>문서 기본값이 코드와 다름</td></tr>
 <tr><th rowspan="8" style="background:var(--accent-soft)">FluidServe v0.7-alpha-6</th><td>decode step 법칙 c0, c_kv, c_n</td><td>70B: 16.36 ms, 1.28e-5 ms/token, 0.0764 ms/요청 (8B: 4.29 ms, 6.78e-6, 0.0312)</td><td>step 시간 = corr × (c0 + c_kv × KV 토큰 + c_n × 요청 수). 판정과 손실이 모두 이것으로 계산</td><td>모델·GPU마다 다시 재야 함 (프로파일)</td></tr>
 <tr><td>prefill step 표</td><td><code>ttft.json</code>의 p50, 선형 보간</td><td>prefill이 낀 step의 추가 시간</td><td>모델·GPU마다 (Llumnix와 같은 표)</td></tr>
 <tr><td>지연 보정 corr</td><td>인스턴스마다 측정, 반영 비율 0.002, 범위 [0.5, 3]</td><td>예측 step 시간에 곱하는 보정. 측정 평균 ÷ v0.62의 100 step 평균 예측으로 갱신해서, v0.62의 h가 여기로 간접적으로 들어옴</td><td>스스로 보정되지만 상수 0.002·0.5·3은 v0.7 이전에 정한 것</td></tr>
@@ -190,15 +196,15 @@ details .tbl{border:0}
 <h2>4. 나머지 분류별 대표 파라미터</h2>
 <p class="col">분류 b~j에서 결정에 직접 닿는 것만 골랐습니다. 전체 목록은 아래 5절의 시스템별 표와 원문 보고서에 있습니다.</p>
 <div class="tbl"><table>
-<thead><tr><th>분류</th><th>Llumnix</th><th>PolyServe (이식판)</th><th>LMetric</th><th>llm-d</th><th>Dynamo</th><th>SGLang router</th><th>vLLM router</th><th style="background:var(--accent);color:var(--surface)">FluidServe v0.7-alpha-6</th></tr></thead>
+<thead><tr><th>분류</th><th>Llumnix</th><th>PolyServe (이식판)</th><th>LMetric</th><th>llm-d</th><th>Dynamo</th><th>SGLang router</th><th>vLLM router</th><th>LightLLM</th><th style="background:var(--accent);color:var(--surface)">FluidServe v0.7-alpha-6</th></tr></thead>
 <tbody>
-<tr><th>c 점수 결합</th><td>지표 하나의 최솟값</td><td>max(TTFT/예산, 반복 시간/예산)</td><td>P-token × (BS+1), 가중치 없음</td><td>queue 2 + KV 2 + prefix 3, 합으로 결합</td><td>prefill block × 1.0 + decode block (+ 처리 중 요청 × 0)</td><td>사전식 순서 (prefill 대기 시간 → 대기 토큰 → 대기 수 → 처리 수)</td><td>cache_aware: prefix 일치율 또는 처리 중 요청 수</td><td>max(KV 사용, GPU 시간 사용), 둘 다 인스턴스·ms, 가중치 없음</td></tr>
-<tr><th>d 부하 문턱</th><td>neutral 8192 토큰 (첫 단계만, 결국 거절 없음)</td><td>KV ≤ 용량</td><td>hotspot: x/x̄ &gt; |M|/|M̄| (공개 코드에 없음)</td><td>대기 5, KV 0.8 (기본으로 켜진 filter)</td><td>busy 문턱 (기본 없음)</td><td>balanced 모드 load factor, gap</td><td>불균형: 차이 &gt; 64 그리고 최대 &gt; 1.5 × 최소</td><td>없음 (판정 네 개가 문턱 역할, 기준은 SLO와 KV pool)</td></tr>
-<tr><th>e prefix</th><td>cache-aware 꺼짐, 최소 1024 토큰</td><td>—</td><td>P-token에 hit 반영</td><td>block 64, 가중 prefix 점수, 고정 filter 0.99 / 0.80</td><td>overlap credit 1.0, host 0.75, disk 0.25</td><td>소유 엔진 최소 일치 1024 토큰</td><td>cache_threshold 0.3 (문서는 0.5)</td><td>스케줄러가 보낸 기록으로 hit 추정, block 16 토큰, 색인 500,000 block. 손실과 판정의 prefill 양에 반영</td></tr>
-<tr><th>f 주기</th><td>엔진 보고 40 ms, CMS pull 50 ms (예시 yaml 5000 ms)</td><td>재분할 10 s</td><td>응답에 얹어 받음, 1분 창</td><td>지표 수집 50 ms, 오래됨 기준 200 ms</td><td>부하 publish 1 s, Planner 5 s / 180 s</td><td>엔진 보고 한 번 늦음</td><td>부하 polling 실제 30 s</td><td>엔진 보고 40 ms, CMS pull 500 ms, 진행 보고 100 ms, 궤적은 엔진 상태가 올 때만 다시 계산</td></tr>
-<tr><th>g 무작위</th><td>top-K 1, 동점은 map 순서</td><td>동점은 인스턴스 ID</td><td>동점은 첫 번호</td><td>max-score 동점 round-robin, 음수 여유 탐색 0.01</td><td>온도 0, 동점 무작위</td><td>power of two 표본</td><td>온도 0, 동점 무작위</td><td>없음, 동점은 인스턴스 번호</td></tr>
-<tr><th>h admission</th><td>gateway 대기 5 s, 재질문 1 s</td><td>대기 후 TTFT 마감이면 거절</td><td>없음</td><td>priority &lt; 0이고 포화 ≥ 1.0일 때만 429</td><td>대기열 꺼짐, 상한·controlled_delay는 설정 시</td><td>상한 모두 꺼짐, 대기열 없음, 실패하면 503</td><td>전역 동시 상한 + FIFO 100개 / 60 s</td><td>판정 네 개를 모두 통과해야 받음. 받을 곳이 없으면 재질문 500 ms로 대기(최대 35 s), TTFT 안에 못 내면 거절. 강제 배치 꺼짐</td></tr>
-<tr><th>i scaling</th><td>adaptive PD (꺼짐)</td><td>elastic pool, 빈 tick 2번이면 반납</td><td>—</td><td>—</td><td>Planner: GPU 상한 8, 최소 1</td><td>—</td><td>—</td><td>— (인스턴스 수 고정)</td></tr>
+<tr><th>c 점수 결합</th><td>지표 하나의 최솟값</td><td>max(TTFT/예산, 반복 시간/예산)</td><td>P-token × (BS+1), 가중치 없음</td><td>queue 2 + KV 2 + prefix 3, 합으로 결합</td><td>prefill block × 1.0 + decode block (+ 처리 중 요청 × 0)</td><td>사전식 순서 (prefill 대기 시간 → 대기 토큰 → 대기 수 → 처리 수)</td><td>cache_aware: prefix 일치율 또는 처리 중 요청 수</td><td>엔진: 결합 없음(받는다/못 받는다). PD master decode 쪽: 가중치 max(1 − 미래 KV 최댓값 비율, 0.02)로 무작위 선택</td><td>max(KV 사용, GPU 시간 사용), 둘 다 인스턴스·ms, 가중치 없음</td></tr>
+<tr><th>d 부하 문턱</th><td>neutral 8192 토큰 (첫 단계만, 결국 거절 없음)</td><td>KV ≤ 용량</td><td>hotspot: x/x̄ &gt; |M|/|M̄| (공개 코드에 없음)</td><td>대기 5, KV 0.8 (기본으로 켜진 filter)</td><td>busy 문턱 (기본 없음)</td><td>balanced 모드 load factor, gap</td><td>불균형: 차이 &gt; 64 그리고 최대 &gt; 1.5 × 최소</td><td>KV 사용률 0.85에서 보수 모드 (HEAD), prefill 쪽 부하 비율 1.5 (1.0~2.0에서 적중률로 조정)</td><td>없음 (판정 네 개가 문턱 역할, 기준은 SLO와 KV pool)</td></tr>
+<tr><th>e prefix</th><td>cache-aware 꺼짐, 최소 1024 토큰</td><td>—</td><td>P-token에 hit 반영</td><td>block 64, 가중 prefix 점수, 고정 filter 0.99 / 0.80</td><td>overlap credit 1.0, host 0.75, disk 0.25</td><td>소유 엔진 최소 일치 1024 토큰</td><td>cache_threshold 0.3 (문서는 0.5)</td><td>엔진 radix cache, PD master: 일치율 0.5, 512 글자 간격 표본</td><td>스케줄러가 보낸 기록으로 hit 추정, block 16 토큰, 색인 500,000 block. 손실과 판정의 prefill 양에 반영</td></tr>
+<tr><th>f 주기</th><td>엔진 보고 40 ms, CMS pull 50 ms (예시 yaml 5000 ms)</td><td>재분할 10 s</td><td>응답에 얹어 받음, 1분 창</td><td>지표 수집 50 ms, 오래됨 기준 200 ms</td><td>부하 publish 1 s, Planner 5 s / 180 s</td><td>엔진 보고 한 번 늦음</td><td>부하 polling 실제 30 s</td><td>admission을 decode 10 step마다 (브랜치), router 주기 5 ms, 부하 보고 6 s (HEAD)</td><td>엔진 보고 40 ms, CMS pull 500 ms, 진행 보고 100 ms, 궤적은 엔진 상태가 올 때만 다시 계산</td></tr>
+<tr><th>g 무작위</th><td>top-K 1, 동점은 map 순서</td><td>동점은 인스턴스 ID</td><td>동점은 첫 번호</td><td>max-score 동점 round-robin, 음수 여유 탐색 0.01</td><td>온도 0, 동점 무작위</td><td>power of two 표본</td><td>온도 0, 동점 무작위</td><td>길이 표본 추출이 무작위(seed 없음), decode 노드 무작위 선택</td><td>없음, 동점은 인스턴스 번호</td></tr>
+<tr><th>h admission</th><td>gateway 대기 5 s, 재질문 1 s</td><td>대기 후 TTFT 마감이면 거절</td><td>없음</td><td>priority &lt; 0이고 포화 ≥ 1.0일 때만 429</td><td>대기열 꺼짐, 상한·controlled_delay는 설정 시</td><td>상한 모두 꺼짐, 대기열 없음, 실패하면 503</td><td>전역 동시 상한 + FIFO 100개 / 60 s</td><td>엔진 FCFS, 미래 KV 최댓값이 안 맞는 첫 요청에서 멈춤(뒤 요청도 기다림), 거절 없음. 동시 요청 상한 256 (HEAD)</td><td>판정 네 개를 모두 통과해야 받음. 받을 곳이 없으면 재질문 500 ms로 대기(최대 35 s), TTFT 안에 못 내면 거절. 강제 배치 꺼짐</td></tr>
+<tr><th>i scaling</th><td>adaptive PD (꺼짐)</td><td>elastic pool, 빈 tick 2번이면 반납</td><td>—</td><td>—</td><td>Planner: GPU 상한 8, 최소 1</td><td>—</td><td>—</td><td>—</td><td>— (인스턴스 수 고정)</td></tr>
 </tbody></table></div>
 </section>
 
@@ -263,6 +269,17 @@ details .tbl{border:0}
 </ul>
 </details>
 
+<details><summary>LightLLM (Past-Future Scheduler, ASPLOS '25)</summary>
+<ul>
+<li><b>무엇을 정하나</b>: 엔진 하나 안의 batch admission입니다. 인스턴스 사이 routing은 하지 않습니다. 최근 완료된 요청들의 출력 길이 분포(과거)로 처리 중 요청과 대기 요청의 남은 길이를 뽑고, 남은 길이 순으로 정렬해 "i번째 요청이 끝날 때의 KV = 앞선 요청들의 KV 합 + 남은 길이 × 남은 요청 수"의 최댓값(미래)을 구합니다. 이 최댓값이 용량의 95 % 안이면 FCFS로 받고, 안 맞는 첫 요청에서 멈춥니다.</li>
+<li><b>배포판에는 논문 알고리즘이 없습니다</b>: 논문의 표본 추출 방식은 <code>future_past_router</code> 브랜치(f50e841, 2024-03)에만 있고 main에 merge되지 않았습니다. 지금 main(c3c694a)은 같은 최댓값 식을 지수 이동 평균 점 추정으로 계산하고, KV 사용률 0.85 이상에서는 <code>max_new_tokens</code>로 잡는 보수 모드로 바꿉니다.</li>
+<li><b>예측이 틀렸을 때</b>: 논문은 말하지 않고, 브랜치는 가장 나중에 받은 요청을 쫓아내 다시 계산합니다. main은 한 번에 최대 2개를 쫓아내고, 쫓겨난 요청이 있는 동안 새 요청을 받지 않습니다.</li>
+<li><b>여러 인스턴스</b>: PD master가 prefill 노드는 prefix 일치와 부하로, decode 노드는 미래 KV 최댓값 비율을 가중치로 무작위 선택합니다. 판정이나 SLO는 없습니다.</li>
+<li><b>SLO</b>: 스케줄링에는 없습니다. 논문의 SLA(P99 TTFT, P99 최대 토큰 간격, 7B·13B는 10 s·1.5 s, 70B는 15 s·5 s)는 run 전체에 하나이고 평가에만 씁니다.</li>
+<li>원문: <code>reports/lightllm.md</code> (논문 주장과 FluidServe 대응 13행 표 포함).</li>
+</ul>
+</details>
+
 <details open><summary>FluidServe v0.7-alpha-6 (우리, 개발 중)</summary>
 <ul>
 <li><b>결정 순서</b>: 인스턴스마다 q가 없는 궤적(엔진 상태가 올 때만 다시 계산)에 q의 몫을 더해 판정 네 개를 봅니다. 토큰 간격 판정(지금 여유만 쓰는 판정), 첫 토큰 판정, 메모리 예측 판정, 지금 쥔 양 판정입니다. 모두 통과한 인스턴스 가운데 손실이 가장 작은 곳으로 보냅니다. v0.62의 사용량 문턱 판정(판정 5)은 결정에 쓰이지 않는 것을 코드에서 확인했습니다.</li>
@@ -302,10 +319,41 @@ details .tbl{border:0}
 <p>여기부터는 조사 결과에서 제가 읽은 것이고, 논문 문장으로 쓰기 전에 함께 검토가 필요합니다.</p>
 <ol>
 <li><b>Llumnix SLO 수정판을 baseline으로 쓰는 근거가 하나 생겼습니다.</b> llm-d의 예측 지연 stack이 "새 요청의 예측 TPOT를 그 인스턴스 처리 중 요청의 가장 빡빡한 TPOT 예산과 비교"하는 같은 판정을 씁니다. 리뷰어가 "수정판은 저자들이 임의로 만든 baseline"이라고 물으면, 실제 배포 시스템(llm-d)에 같은 판정이 있다고 답할 수 있습니다. 계수는 llm-d 1.0, 우리 0.9입니다.</li>
-<li><b>"처리 중 요청들의 앞으로의 토큰 마감을 지키는 admission"은 비어 있는 자리입니다.</b> 일곱 시스템 중 새 요청이 이미 받은 요청들의 TBT 마감을 깨는지 미래까지 보고 받을지 정하는 것은 없습니다. llm-d는 현재 예측 TPOT로 후보만 거르고, Dynamo는 대기열 안의 TTFT 마감만 봅니다. 이것이 v0.7-alpha의 토큰 간격 판정이 하려는 일과 정확히 겹칩니다.</li>
+<li><b>"처리 중 요청들의 앞으로의 토큰 마감을 지키는 admission"은 비어 있는 자리입니다.</b> 여덟 시스템(LightLLM 포함) 중 새 요청이 이미 받은 요청들의 TBT 마감을 깨는지 미래까지 보고 받을지 정하는 것은 없습니다. llm-d는 현재 예측 TPOT로 후보만 거르고, Dynamo는 대기열 안의 TTFT 마감만 봅니다. 이것이 v0.7-alpha의 토큰 간격 판정이 하려는 일과 정확히 겹칩니다.</li>
 <li><b>클래스 분리를 부하에 따라 만드는 시스템은 없습니다.</b> PolyServe는 고정 TPOT 단계, Dynamo와 SGLang은 운영자가 미리 나눈 pool·bucket입니다. FluidServe가 분리를 만들 수 있다면 차별점이지만, 지금 v0.7-alpha의 손실 기반 routing은 클래스를 나누지 못하고 있습니다(C20). 이 비교를 주장하려면 C20이 먼저 풀려야 합니다.</li>
 <li><b>"조정할 숫자가 없다"는 주장은 비교 대상이 모두 그런 숫자를 갖고 있다는 점에서 의미가 있습니다.</b> 3절의 표처럼 다른 시스템은 0.85·0.9·0.95 같은 보수 계수나 한 배포에서 잰 상수를 갖고, 그 문서들이 수동 조정을 요구합니다. 다만 FluidServe v0.7-alpha-6도 3절 표처럼 상수를 갖고 있습니다. 성격은 둘로 나뉩니다. 하나는 측정으로 정해지는 입력(step 법칙, prefill 표, 생존 함수)으로, Llumnix·PolyServe의 프로파일 표와 같은 종류입니다. 다른 하나는 우리가 정한 상수로, 격자 256/16(C23), 숨은 chunk 상한 2, 첫 토큰 판정이 v0.62에서 물려받은 1.65와 300 ms, corr 갱신 상수 0.002·[0.5, 3]입니다. 이 주장을 쓰려면 두 번째 묶음을 "결과에 영향이 없다"고 보이거나 없애야 합니다. 1보다 작은 보수 계수가 판정에 없다는 점은 다른 시스템과 분명히 다릅니다.</li>
 <li><b>새로 해 볼 만한 생각 하나</b>: llm-d는 여유가 가장 작은 양수 인스턴스로 packing해서 빈 인스턴스를 남기고, PolyServe도 가장 많이 찬 서버를 고릅니다. 둘 다 "빈 인스턴스를 남겨 두면 빡빡한 요청을 받을 자리가 생긴다"는 같은 동기입니다. v0.7-alpha의 routing이 클래스를 나누지 못하는 문제(C20)에, 손실 최소화 대신 또는 동점일 때 이 packing 순서를 쓰면 분리가 생기는지를 시뮬레이터로 한 번 볼 수 있습니다. 숫자를 새로 정하지 않는 변경이라 설계 원칙과도 맞습니다.</li>
 </ol>
+</section>
+
+<section>
+<h2>8. LightLLM 논문과 FluidServe의 대조</h2>
+<p class="col">말씀하신 대로 Past-Future 논문은 우리 이야기와 겹치는 부분이 많습니다. 정확히는 <b>메모리 예측 판정의 핵심 생각이 이미 발표되어 있습니다</b>: "처리 중 요청들의 남은 출력 길이를 과거 분포에서 이미 낸 토큰 수로 조건을 걸어 예측하고, 그때의 미래 KV 최댓값이 용량 안이면 받는다." 우리 논문은 이것을 선행 연구로 인용하고, 이 생각 자체를 새것이라고 주장하면 안 됩니다. 다른 점은 아래 표에 있습니다.</p>
+<div class="tbl"><table>
+<thead><tr><th>항목</th><th>Past-Future (LightLLM)</th><th>FluidServe v0.7-alpha-6</th><th>같은가</th></tr></thead>
+<tbody>
+<tr><th>목표</th><td>미래 KV 최댓값이 용량 안일 때만 받아, 과대 예약(대기 증가)과 과소 예약(쫓아냄)을 함께 줄임</td><td>메모리 예측 판정: 생존 확률로 가중한 물리 KV 궤적의 최댓값 ≤ pool</td><td><span class="v yes">같음</span></td></tr>
+<tr><th>남은 길이를 진행으로 조건화</th><td>P(길이 | 길이 &gt; 이미 낸 토큰)에서 뽑음</td><td>S(j + t) / S(j)로 적분</td><td><span class="v yes">같은 원리</span></td></tr>
+<tr><th>길이 분포의 출처</th><td>최근 완료 요청 200개(논문 1,000개)의 창, 요청 전체에 분포 하나, 실행 중 계속 갱신</td><td>이전 run에서 만든 클래스별 생존 함수, 실행 중 갱신 없음</td><td><span class="v no">다름</span></td></tr>
+<tr><th>최댓값 계산</th><td>뽑은 한 번의 실현값의 최댓값(작은 batch는 최대 5번 중 가장 큰 값) + 5 % 예약</td><td>기댓값의 최댓값, 예약 없음</td><td><span class="v no">다름</span></td></tr>
+<tr><th>시간 모델</th><td>모든 요청이 step마다 한 토큰씩, 받을 때 prompt 전체를 셈</td><td>prefill을 chunk로 나눠 언제 KV를 쥐는지 계산, prefix 공유 반영, 격자 256/16</td><td><span class="v part">같은 양, 세부 다름</span></td></tr>
+<tr><th>미래 도착</th><td>모델링하지 않음</td><td>모델링하지 않음</td><td><span class="v yes">같음</span></td></tr>
+<tr><th>어디서 무엇을 정하나</th><td>엔진 안 FCFS, 안 맞는 첫 요청에서 멈춤, 거절 없음</td><td>클러스터 router: 인스턴스를 고르고, 받을 곳이 없으면 대기 또는 거절</td><td><span class="v no">다름</span></td></tr>
+<tr><th>예측이 틀렸을 때</th><td>스스로 쫓아낼 요청을 고르고, 쫓아낸 뒤 새 요청을 멈춤</td><td>받은 뒤에는 아무것도 하지 않음, vLLM이 알아서 preemption</td><td><span class="v no">다름</span></td></tr>
+<tr><th>지연 마감</th><td>없음. 쫓아냄이 줄면 최대 토큰 간격이 줄어든다는 간접 효과만</td><td>첫 토큰 판정, 토큰 간격 판정(클래스마다 다른 예산, 처리 중 요청의 마감 보호)</td><td><span class="v no">Past-Future에 없음</span></td></tr>
+<tr><th>step 시간 모델</th><td>없음 (동시 요청 상한만)</td><td>c0 + c_kv × KV + c_n × 요청 수, prefill 표, 측정 보정</td><td><span class="v no">Past-Future에 없음</span></td></tr>
+<tr><th>SLA / SLO</th><td>run 전체에 하나, 평가에만 (P99 TTFT, P99 최대 토큰 간격)</td><td>요청·클래스마다, 판정에 씀 (ladder95로 채점)</td><td><span class="v no">다름</span></td></tr>
+</tbody></table></div>
+
+<h3 class="col">리뷰어가 물을 수 있는 것</h3>
+<ol class="col">
+<li><b>선행 연구</b>: 메모리 예측 판정은 Past-Future가 먼저 냈습니다. 우리 기여는 이것을 클러스터 routing·admission으로 옮기고, 이종 SLO의 지연 마감 판정과 합친 데 있다고 써야 합니다.</li>
+<li><b>기댓값의 최댓값은 최댓값의 기댓값보다 작습니다</b>: 우리 메모리 예측 판정은 KV가 가득 찬 상태까지 받아서 preemption이 많습니다(C6). Past-Future는 실현값을 뽑고 예약을 두어 이 문제를 다룹니다. 다만 그들 표 1에서도 예약 3 %일 때 요청의 2.6~7.4 %가 쫓겨나므로, 예약만으로 해결되지는 않습니다. C6을 풀 때 이 논문의 방식(표본, 분위수, 예약)이 바로 비교 대상이 됩니다.</li>
+<li><b>분포 변화</b>: 우리 길이 분포는 실행 중에 바뀌지 않고, 그들 것은 몇 분 안에 따라갑니다. 워크로드가 바뀌면 어떻게 되는지 물을 수 있습니다.</li>
+<li><b>빠진 비교 대상</b>: 엔진 수준 Past-Future, 그들의 보수·공격 변형, 출력 길이를 미리 아는 변형(oracle).</li>
+<li><b>엔진은 여전히 공격적입니다</b>: FluidServe 아래 vLLM은 그들 분류로 공격적 스케줄러라서, 엔진 안 대기열에서 과하게 받아 preemption이 남을 수 있습니다.</li>
+<li><b>지표</b>: 그들의 P99 최대 토큰 간격은 멈춤에 대해 ladder95보다 엄격합니다. 같이 보여 달라는 요청이 나올 수 있습니다.</li>
+</ol>
+<p class="col">제 생각으로는 이 논문이 오히려 이야기를 정리해 줍니다. "엔진 하나의 메모리 admission은 Past-Future가 풀었다. 여러 인스턴스에, 서로 다른 지연 SLO가 섞이면 메모리만으로는 부족하고, 이미 받은 요청들의 토큰 마감과 첫 토큰 마감을 같이 봐야 한다"는 순서로 쓸 수 있습니다.</p>
 </section>
 </main>
