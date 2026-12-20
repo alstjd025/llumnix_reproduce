@@ -1,0 +1,43 @@
+번호: D4
+제목: FluidServe를 Llumnix에서 분리해 독립 admission·routing proxy로 다시 구현한다
+종류: 결정
+상태: 작업중
+상위: -
+관련: D3, C13, C23, Q5
+근거: 사용자와의 대화 2026-12-18~20; 설계 페이지 https://claude.ai/artifact/VrMt41ErTdMbezSBikFDCP (사본 /home/nxclab/FluidServe/docs/design-20261220.html); vLLM 0.34.0·0.35.0 릴리스 노트; llm-d v1.1.0 릴리스(2026-12-07); NVIDIA Dynamo v1.8.0 릴리스 노트
+관련 페이지: https://claude.ai/artifact/VrMt41ErTdMbezSBikFDCP
+갱신: 2026-12-20
+
+## 배경
+
+NSDI '27 리뷰(2026-12-18 도착)에서 두 리뷰어 모두 기여가 기존 기법(SLO 기반 그룹핑, lookahead 예측, admission control)의 조합으로 보인다고 했고,
+리뷰어 B는 SGLang·Dynamo router를 관련 연구로 들며 더 강한 기준선과 더 큰 클러스터를 요구했다. 최신 기준선(llm-d, Dynamo)과 같은 엔진에서
+비교하려고 검토해 보니, 지금 구현은 Llumnix fork 위에 있어 엔진이 Llumnix가 패치한 vLLM 0.12.1에 묶여 있다.
+- Llumnix upstream이 제공하는 vLLM 패치는 0.12.0과 0.18.0 두 개뿐이다(약 1,000줄, 파일 23개, 대부분 엔진 core·scheduler·KV connector).
+- Dynamo의 Sidecar(수정하지 않은 엔진 앞에 Dynamo를 세우는 방식)는 vLLM 0.32부터 들어간 gRPC frontend가 필요해서 0.12 엔진에는 붙지 않는다(엔진 이미지에서 확인).
+- FluidServe가 Llumnix에서 실제로 쓰는 것은 엔진 상태 보고 통로와 gateway·scheduler 뼈대뿐이고, Llumnix의 본래 기여(KV migration 기반 재배치)는 쓰지 않는다(migration을 끄고 쓴다).
+
+## 결정 기록
+
+- 2026-12-20, 사용자 결정:
+  - FluidServe를 **완전히 독립된 proxy**로 새로 구현한다. llm-d의 데이터 경로(Envoy + Endpoint Picker plugin)는 쓰지 않는다.
+  - 엔진은 **stock vLLM 0.34.0**(2026-11-16, CUDA 13.0, llm-d v1.1.0과 같은 버전). 0.35.0은 CUDA 13.2라서 드라이버 580과의 호환을 따로 확인해야 하고, 나온 지 2주가 안 됐다.
+  - 결정 로직은 **v0.7-alpha-6**(Llumnix fork `v07-alpha` `1c622b1`, arm `fsxv07af`)을 기준으로 옮긴다. v0.62 경로(예측 범위 h, 사용량 문턱 판정, instance cap 등)는 옮기지 않는다.
+  - **Llumnix와 Llumnix SLO는 더 이상 기준선으로 고려하지 않는다.**
+  - 엔진은 고치지 않는다. 엔진 상태는 proxy가 중계하는 응답 스트림, proxy 자체 집계, vLLM `/metrics`에서 얻고, 모자라면 vLLM 코드를 고치지 않는 plugin을 먼저 쓴다.
+  - 저장소: `/home/nxclab/FluidServe`(사용자가 만듦). push는 사용자가 한다.
+  - ATC 제출은 목표로 하지 않는다. 일정보다 연구의 깊이와 완성도를 우선한다.
+
+## 지금까지 알게 된 것
+
+- 설계: 입출력이 없는 결정 코어(`pkg/core`)를 proxy·시뮬레이터 host·테스트가 같이 부른다. 결정은 goroutine 하나(결정 루프)가 차례로 하고,
+  응답 스트림 중계는 요청마다 goroutine을 따로 둔다. 자세한 구조와 입출력은 설계 페이지 1~7절.
+- 이식이 맞았는지(결정 하나하나가 v0.7-alpha-6과 같은지)와 정보 출처가 바뀐 영향을 따로 확인한다(설계 페이지 7절 "동등성 확인").
+
+## 다음에 할 일
+
+- P1 결정 코어 이식과 동등성 확인, P2 관찰 기반 상태를 시뮬레이터에서 검증(실험 기록을 먼저 씀), P3 proxy 데이터 경로(가짜 엔진으로 시험),
+  P4 vLLM 0.34 기동과 프로파일, P5 통합 smoke, P6 본 실험 준비. 2026-12-20 P1·P3와 동등성 비교 도구를 병렬로 시작했다.
+- **아직 사용자가 정하지 않은 값**(설계 페이지 9절): 엔진 고정 인자(KV block 크기, batch당 토큰 상한, `max-num-seqs`, FlashInfer all-reduce, generation-config; P4 전),
+  엔진 지표 수집 주기(제안 100 ms; P2에서 비교 후), stream chunk 간격으로 step 시간을 추정하는 통계(P2 후), 새 구현의 버전 이름.
+  P1·P3는 v0.7-alpha-6의 값을 그대로 쓴다(재평가 500 ms마다, 최대 35초).
