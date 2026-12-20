@@ -3,6 +3,9 @@
 #
 #   ms_dev/scripts/gpu_idle.sh start     엔진을 내리고 Sionna를 띄운다
 #   ms_dev/scripts/gpu_idle.sh stop      Sionna를 끄고 엔진을 되돌린 뒤, 엔진 4대 응답·바이너리·GPU 온도까지 확인한다
+#   ms_dev/scripts/gpu_idle.sh stop --no-engine
+#                                        Sionna만 끄고 GPU 메모리·전력 제한·온도를 확인한다. Llumnix 엔진(LWS)은 0으로 둔다
+#                                        (2026-12-20: 독립 FluidServe proxy용 stock vLLM 엔진을 namespace fluidserve에 띄우기 위해)
 #   ms_dev/scripts/gpu_idle.sh status
 #
 # 왜 필요한가 (2026-10-13): 서버 공지 — GPU를 연구에 쓰지 않는 동안에는 Sionna 워크로드
@@ -81,6 +84,12 @@ start() {
 }
 
 stop() {
+  local no_engine=0
+  case "${1:-}" in
+    "") ;;
+    --no-engine) no_engine=1 ;;
+    *) die "stop의 인자는 --no-engine 하나뿐이다: ${1}" ;;
+  esac
   if [ "$(workers)" -gt 0 ]; then
     say "Sionna를 끈다"
     # 종료 스크립트는 신호를 보낸 뒤 1~2초만 보고 "남아 있다"고 실패한다. worker는 GPU 메모리를 내려놓느라
@@ -98,6 +107,12 @@ stop() {
   fi
   for i in $(seq 1 60); do [ "$(gpu_mem_max)" -lt 2048 ] && break; sleep 5; done
   [ "$(gpu_mem_max)" -lt 2048 ] || say "경고: GPU 메모리가 아직 비지 않았다 (최대 $(gpu_mem_max) MiB) — 다른 프로세스가 GPU를 쓰고 있을 수 있다"
+
+  if [ "$no_engine" -eq 1 ]; then
+    say "--no-engine: Llumnix 엔진 LWS는 그대로 둔다 (replicas $(replicas)). 엔진 응답과 스케줄러 바이너리는 확인하지 않는다"
+    check_power_and_cool
+    return
+  fi
 
   if [ "$(replicas)" != "1" ]; then
     say "엔진을 되돌린다: kubectl scale lws $LWS --replicas=1"
@@ -126,8 +141,13 @@ stop() {
   got=$(kubectl -n $NS exec "$pod" -- md5sum /proc/1/exe 2>/dev/null | cut -c1-8)
   [ "$want" = "$got" ] && say "스케줄러 바이너리 $got = bin/scheduler-exp07" || say "경고: 스케줄러 /proc/1/exe $got ≠ bin/scheduler-exp07 $want"
 
+  check_power_and_cool
+}
+
+# 전력 제한과 GPU 온도 확인. stop과 stop --no-engine이 같이 쓴다.
+check_power_and_cool() {
   # 전력 제한: 다른 프로젝트가 바꿨다 되돌리는 값이라 확인한다
-  local bad; bad=$(nvidia-smi --query-gpu=index,power.limit --format=csv,noheader,nounits | awk -F', ' -v w="$EXPECT_POWER_W" '$2+0 != w+0 {print "GPU"$1"="$2"W"}')
+  local bad t0; bad=$(nvidia-smi --query-gpu=index,power.limit --format=csv,noheader,nounits | awk -F', ' -v w="$EXPECT_POWER_W" '$2+0 != w+0 {print "GPU"$1"="$2"W"}')
   [ -z "$bad" ] && say "GPU 전력 제한 모두 ${EXPECT_POWER_W} W" || say "경고: 전력 제한이 ${EXPECT_POWER_W} W가 아니다: $bad"
 
   say "GPU 온도가 ${COOL_C} °C 이하가 될 때까지 기다린다(최대 ${COOL_TIMEOUT}초). 지금 최고 $(gpu_temp_max) °C"
@@ -139,7 +159,7 @@ stop() {
 
 case "${1:-status}" in
   start) shift; start "${1:-}" ;;
-  stop) stop ;;
+  stop) shift; stop "${1:-}" ;;
   status) status ;;
-  *) echo "usage: $0 start [--force] | stop | status"; exit 2 ;;
+  *) echo "usage: $0 start [--force] | stop [--no-engine] | status"; exit 2 ;;
 esac
