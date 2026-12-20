@@ -32,6 +32,8 @@ NSDI '27 리뷰(2026-12-18 도착)에서 두 리뷰어 모두 기여가 기존 �
   전체 목록은 실험 기록 SIM-20의 "규칙" 절. 4·8·11·12번은 진행하면서 정확히 확인한다(사용자 지시).
 - 2026-12-20, 사용자 결정(P4 엔진 고정 인자, 지금 엔진과 같게): KV block 16, `max-num-batched-tokens` 8192, `max-num-seqs`는 0.12 엔진 로그의 실제 값,
   `gpu-memory-utilization` 0.9, custom all-reduce 끔, FlashInfer all-reduce 끔, `--generation-config vllm`. GPU 사용 허용.
+- 2026-12-21, 사용자 결정(P4a에서 찾은 0.34 동작 차이): all-reduce+RMSNorm 합성 kernel 끔, CUDA graph 캡처 최대 512 토큰(0.12와 같게), 대기 요청을 받아들일 때 prompt 전체의 KV block을 요구하는 0.34 기본 동작은 그대로, KV pool(0.12보다 1.44 % 작음)은 그대로.
+  성능에 영향을 줄 수 있는 설정은 전부 FluidServe `docs/settings-log.md`에 값·정한 사람·날짜·이유·적용 근거와 함께 적는다(사용자 지시 2026-12-21).
 
 ## 지금까지 알게 된 것
 
