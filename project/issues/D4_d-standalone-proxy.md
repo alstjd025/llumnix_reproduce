@@ -30,6 +30,8 @@ NSDI '27 리뷰(2026-12-18 도착)에서 두 리뷰어 모두 기여가 기존 �
 - 2026-12-20, 사용자 결정(P2 엔진 상태 대체 규칙): 지표 수집 주기 100 ms, step 번호는 `vllm:iteration_tokens_total` 관찰 횟수, prefill 대기 토큰과 decode 중인 요청은 proxy 기록에서 계산,
   preemption은 보이지 않는 것으로 두고 정답과 비교해 영향을 잼, 보정 상수는 fork 값, 요청 도착 시각은 proxy가 받은 시각, 인스턴스는 이름순, tokenizer 없으면 기동 거부 등 16개.
   전체 목록은 실험 기록 SIM-20의 "규칙" 절. 4·8·11·12번은 진행하면서 정확히 확인한다(사용자 지시).
+- 2026-12-20, 사용자 결정(P4 엔진 고정 인자, 지금 엔진과 같게): KV block 16, `max-num-batched-tokens` 8192, `max-num-seqs`는 0.12 엔진 로그의 실제 값,
+  `gpu-memory-utilization` 0.9, custom all-reduce 끔, FlashInfer all-reduce 끔, `--generation-config vllm`. GPU 사용 허용.
 
 ## 지금까지 알게 된 것
 
