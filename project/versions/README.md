@@ -32,3 +32,4 @@
 | v0.7-alpha | 2026-12-07 | 개발 중, 지금 단계 v0.7-alpha-6(2026-12-13); 시뮬레이터 SIM-10~17, 실측 EXP-181·182 | | 궤적 판정 + capacity 손실 최소 routing, h·판정 5 없음. 단계 -1~-6과 판정 이름은 버전 문서. 설계 D3 | [fluidserve-v0.7-alpha.md](fluidserve-v0.7-alpha.md) |
 
 **같은 버전 안의 단계(2026-12-14 사용자 결정)**: 버전을 올리지 않고 실험·수정으로 구현이 바뀌면 `v0.7-alpha-1`, `-2`, …처럼 번호를 붙여 부르고, 단계와 커밋의 대응은 그 버전 문서에 적는다.
+| **v0.10** | 2026-12-21~ | FluidServe 저장소 (독립 proxy, stock vLLM 0.34) | | Llumnix에서 분리한 독립 admission·routing proxy. 결정 로직은 v0.7-alpha-6에서 출발, 단계 v0.10-alpha-1(이식, 결정이 v0.7-alpha-6과 같음)·-2(관찰 방식 엔진 상태). 개발 중 | [fluidserve-v0.10.md](fluidserve-v0.10.md) |
